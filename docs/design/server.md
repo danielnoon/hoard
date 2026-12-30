@@ -1698,29 +1698,35 @@ caller sees the item is decided once, at the start; once it is found, every chan
 the body applies, so a caller who does not see sensitive items can mark one sensitive
 and trash it in one request, though they no longer see it afterwards. Edits to fields,
 built-in ones included, are [`PATCH /api/items/{id}/fields`](#fields); a change over a
-selection is [`PATCH /api/items`](#many-items-at-once), designed and not built.
+selection is [`PATCH /api/items`](#many-items-at-once).
 `POST /api/items` is [Ingest](#ingest)'s.
 
 ### Many items at once
 
 Designed by `design-gnome-selection` on 2026-12-28 for
-[a selection](interaction.md#a-selection), and **not built** but for
-[the IDs of a range](#many-items-at-once), below. The slices that build the rest write
-the exact schemas into this section and measure it.
+[a selection](interaction.md#a-selection). Built: a selection, `PATCH /api/items` with
+its three changes of state (`change-items`), and the IDs of a range. **Not built:** the
+edits over a selection and what a selection has in common, below, whose slices write
+their exact schemas here and measure them.
 
-**A selection, as a request names it** (`hoard_api::Selection`), is one of:
+**A selection, as a request names it** (`hoard_api::Selection`; `items::selection`
+resolves it), is one of:
 
 | Form | Names |
 |---|---|
 | `{"items": [id, …]}` | Those items |
 | `{"all": {"in": …, "sort": …, "until": …, "except": [id, …]}}` | Everything a grid holds, less `except` |
 
-- `in` says which grid: `{"place": "all"}`, `"inbox"` or `"trash"`; `{"tag": id}`;
-  `{"collection": id}`, regular or smart; or `{"search": {"q": …, "scope": …,
-  "utc_offset": …}}`, each as [Grids](#grids), [Tags](#tags),
+- `in` (`hoard_api::Within`) says which grid: `{"place": "all"}`, `"inbox"` or
+  `"trash"`; `{"tag": id}`; `{"collection": id}`, a regular one, or `{"collection": id,
+  "query": …, "utc_offset": …}`, a smart one; or `{"search": {"q": …, "scope": …,
+  "utc_offset": …}}`, whose parts default as a search's do; each as [Grids](#grids),
+  [Tags](#tags),
   [Collections](#collections) and [Search](#search) read it. It holds what that grid's
   range holds for the caller when the request is carried out: the place's or the
-  search's condition, ready items only, through the sensitive filter.
+  search's condition, ready items only, through the sensitive filter. The condition is
+  made by the code that makes the range's (`items::grid::holds`, `search::holds`), and a
+  sort the grid would refuse is refused here.
 - `until` is the snapshot the client's grid was answered ([Grids](#grids)), and is
   required: what the snapshot leaves out of a range is left out here, so items added
   after the grid was read are not named. What the snapshot does not hold still is
@@ -1729,25 +1735,29 @@ the exact schemas into this section and measure it.
   takes it, and its default when absent. It orders nothing here: it says what `until`
   bounds, which in a collection's own order is a position and anywhere else a date
   ([Grids](#grids), "The snapshot").
-- A smart collection is named with the query its grid was read by: `{"collection":
-  id, "query": …}`. When the collection's query is another by the time of the request,
+- A smart collection is named with the query its grid was read by, and with the
+  `utc_offset` its dates were read at, 0 when left out, since another would name other
+  items than the grid showed; without `query` it is `invalid_request`. When the
+  collection's query is another by the time of the request,
   "everything" is no longer what the person saw: nothing is changed and the answer is
-  `result_changed`, a new code. A regular collection takes no `query`.
+  `result_changed`. A regular collection takes no `query`: `invalid_request`.
 - `except` holds the items taken out of "everything". An ID in it that the grid does
   not hold is ignored.
 - A tag or a collection that is not there is `not_found`; a query with mistakes is
   `invalid_query`; `all` with no `until`, and either form with an unknown field, is
   `invalid_request`.
-- **The limit on IDs.** `items` and `except` take at most `hoard_api::SELECTION_IDS`
-  IDs, a constant the building slice sets with its measurement, not under 100,000;
-  more is `invalid_request`. `all` has no limit on how many items it names. A client
+- **The limit on IDs.** `items` and `except` each take at most
+  `hoard_api::SELECTION_IDS` IDs, 100,000; more is `invalid_request`. The operation's
+  route alone takes a body larger than axum's default of 2 MB, which every other JSON
+  body keeps: 64 bytes for each of that many IDs and 64 KiB beside
+  (`api::items::SELECTION_BODY`). `all` has no limit on how many items it names. A client
   knows the constant, so it never sends more: what it does with a selection above it
   is [core.md](core.md#a-selection)'s.
 
 **`PATCH /api/items`** (operation `change_items`) changes one thing for every item of
 a selection ([decision
 0110](../decisions/0110-a-change-over-many-items-is-one-request-and-one-write.md)).
-Its body is `of`, a selection, and exactly one change:
+Its body, `hoard_api::SelectionChange`, is `of`, a selection, and exactly one change:
 
 | Change | Requires | Does |
 |---|---|---|
@@ -1755,8 +1765,10 @@ Its body is `of`, a selection, and exactly one change:
 | `sensitive`, a boolean | `triage` | The same |
 | `trashed`, a boolean | `triage` | The same |
 
-- **One write, all or none.** The selection is resolved and the change made in the
-  same write. A body with no change or with two is `invalid_request`.
+- **One write, all or none.** The selection is resolved to a condition over `items`
+  (`selection::resolve`, which only reads) and the change made in the same write, by one
+  `UPDATE … RETURNING` where the condition holds and the state differs
+  (`selection::change_state`). A body with no change or with two is `invalid_request`.
 - **Passed over, and no error:** an item already in the state asked for; an ID that is
   no item; an item the caller does not see, by the rules of `PATCH /api/items/{id}` (a
   sensitive one for a caller who does not see them, decided at the start of the write,
@@ -1784,11 +1796,28 @@ Its body is `of`, a selection, and exactly one change:
   ([Collections](#arranging-and-filing-many)), with the capability its single
   operation needs. A caller is checked for the capability of the change it sends and
   no other.
-- **Budget.** The slice that builds it measures a change of 100,000 items in a library
-  of 1,000,000, by `items` and by `all`, with its answer, on the owner's desktop, and
-  writes the figures and the budget here. One write of that size holds every other
-  write meanwhile; if that proves too long, the question goes back to the owner
+- **Budget:** 2 s for a change of 100,000 items in a library of 1,000,000, from the
+  request to its whole answer. One write of that size holds every other write meanwhile;
+  if that proves too long, the question goes back to the owner
   ([decision 0110](../decisions/0110-a-change-over-many-items-is-one-request-and-one-write.md)).
+
+`crates/hoard-server/tests/selection_at_scale.rs` (ignored; run by hand in release mode,
+its library on a disk) measures it through the API over the local socket, in the library
+of [`grid_at_scale.rs`](#measured-at-1m-items) with a tag on every tenth item, as a caller
+who sees sensitive items, every item of the selection being changed. Measured on
+2026-12-29 on the owner's desktop (AMD Ryzen 5 5600X, Bazzite, btrfs on NVMe), release
+build, medians of five:
+
+| Selection of 100,000 | `inbox` | `sensitive` | `trashed` |
+|---|---|---|---|
+| `items`, every tenth of the library | 1.19 s | 1.65 s | 1.69 s |
+| `all`, a tag on every tenth of the library | 1.22 s | 1.42 s | 1.71 s |
+| `all`, the oldest of All | 0.37 s | 0.53 s | 0.48 s |
+
+An undo by `items` takes about as long as its change (1.15 to 1.77 s over the scattered
+items). Every median is within the budget, but of the 90 changes timed two were over it,
+undos of `trashed` at 2.02 and 2.34 s. Items that lie together, as those of one import do,
+cost a third of items scattered over the whole library.
 
 **Edits over a selection** (designed by `design-gnome-selection-edits` on 2026-12-28,
 not built; [interaction.md](interaction.md#edits-over-a-selection)) are four more
@@ -1841,8 +1870,10 @@ range, by the same `sort`, `until`, `offset` and filter, answered as `hoard_api:
 with `total`, `offset`, `until` and `ids`, and nothing else: no sort, no items and no
 `unseen`. `limit` is then 1 to 10,000, default 1,000 (`items::grid::checked_limit`). The
 snapshot, the count, the conditions and the order are the same code as the range's; only
-the last query's columns differ, so no item is built. A range of 10,000 IDs is not yet
-measured at scale. This is how a client learns which items a range made by hand
+the last query's columns differ, so no item is built. A range of 10,000 IDs of All in
+the library measured above, of 980,000 untrashed items, takes 36 ms at its start and
+55 ms at its end (medians of five, 2026-12-29, the same test).
+This is how a client learns which items a range made by hand
 covers when it has not loaded them ([core.md](core.md#a-selection)).
 
 **Deleting a selection for good** is [Trash](#trash)'s `POST /api/trash/delete`.
@@ -2827,6 +2858,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `not_media` | 410 | `GET /api/items/{id}` of an item refused in the last 30 days because its file is not media Hoard takes ([Refusing](#from-a-file-to-a-ready-item)) |
 | `not_convertible` | 410 | `GET /api/items/{id}` of an item refused in the last 30 days because the library could not read or convert its file |
 | `not_trashed` | 409 | `DELETE /api/items/{id}` of an item that is not in the Trash ([Trash](#trash)) |
+| `result_changed` | 409 | A selection names everything in a smart collection by a query that is not the collection's any more; nothing is changed ([Many items at once](#many-items-at-once)) |
 | `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
 | `upload_too_large` | 413 | The upload's length exceeds the maximum (`i64::MAX`) or the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
@@ -2935,7 +2967,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 
   | `type` | Carries |
   |---|---|
-  | `items_changed` | `items`, the IDs, 500 at most; `many`, designed and not built: true, with `items` empty, when the change is of more ([Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
+  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
   | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted. `version_refused` is the same for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
@@ -3019,7 +3051,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   committed, `publish` with what the write returned, both in a task of their own, so a
   request dropped meanwhile (its client gone, or the drain's deadline passed) still has
   its change announced. Its `publish` calls
-  `events.items_changed(ItemsChange { items, places, device, hidden })`, only when
+  `events.items_changed(ItemsChange { items, many, places, device, hidden })`, only when
   something changed. The account and user endpoints publish `accounts_changed` the same
   way, and `POST /api/codes/use` publishes `events.code_used(maker, code, used_by)`.
   `places` is the union of
@@ -3055,7 +3087,11 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   /api/collections/{id}`), as does a `PATCH` of a tag or field that rewrote a smart
   collection's query, after its own notice, and a field definition's `fields_changed`, each with the
   device and each only once its write commits (a refused write publishes nothing, a
-  `PATCH` that changes nothing may). `PATCH /api/users/{id}` publishes `me_changed` for
+  `PATCH` that changes nothing may). `PATCH /api/items` publishes at most two, made by
+  `items::selection::Changed::notices`: one of the items sensitive both before and after,
+  `hidden`, and one of the others, each `many` by its own number of items; its processing
+  items are in neither, and only it sends `many`.
+  `PATCH /api/users/{id}` publishes `me_changed` for
   the changed user, and `PATCH /api/me/device` for the device's user, beside
   `accounts_changed`: `events.me_changed(user, device)` publishes with the user as the
   event's audience, so the ring and a stream that resumes filter it as a `code_used`. The
@@ -3468,7 +3504,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code`; and what [proves the library](auth.md#proving-the-library): `Challenge`, `proof`, and `StrangerKeys`, the keys that answer for devices the library does not know |
-| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `api::items` has the handlers of both |
+| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `items::selection` has a [change over many items](#many-items-at-once): `resolve` (a selection to a condition over `items`), `change_state`, and `Changed`, what it did and its notices. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
 | `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |

@@ -5269,7 +5269,7 @@
                 "items": {
                   "$ref": "#/components/schemas/ItemId"
                 },
-                "description": "The items, at most 500; empty when `many`."
+                "description": "The items; empty when `many`."
               },
               "many": {
                 "type": "boolean",

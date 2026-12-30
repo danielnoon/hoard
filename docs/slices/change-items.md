@@ -135,9 +135,9 @@ items it touched.
 
 ## State
 
-Being implemented, 2026-12-29. Steps 1 to 7 are done: the types, the resolver, the write,
-the notices, the endpoint, the core's call and `hoard-dev items-change`, with their tests.
+Built, 2026-12-29: every step of the plan is done, measured within the budget, and
+documented. Not yet checked or reviewed by the orchestrator.
 
 ## Next step
 
-Step 8 of the plan, the measurement, then step 9, the documents.
+The orchestrator's check and review (`finish-slice`).

@@ -1773,7 +1773,7 @@ pub enum ServerEvent {
     /// Items changed. A grid of one of `places` may have changed; an item on screen
     /// among `items` should be fetched again.
     ItemsChanged {
-        /// The items, at most 500; empty when `many`.
+        /// The items; empty when `many`.
         items: Vec<ItemId>,
         /// Whether the change is of too many items to name: every grid of `places` may
         /// have changed, and any item on screen. Left out when false.

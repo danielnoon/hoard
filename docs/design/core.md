@@ -90,7 +90,7 @@ platform, and leaves rendering and navigation to each toolkit.
   `hoard_api::Sort` writes, and the developer client's `--sort` reads it with `Sort`'s
   parse before it is sent. The developer client has a command for each call; a change with many
   optional parts (`tag-change`, `collection-change`, `collection-items-change`,
-  `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
+  `items-change`, `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
   mistakes prints them. `item-tags` adds tags by ID with `--add <id>` and by name or
   alias with `--add-name <name>` (made when missing), so a tag named `1984` can be
   added; `commit` and `add` split `--tag` and `--tag-name` the same way. An answer

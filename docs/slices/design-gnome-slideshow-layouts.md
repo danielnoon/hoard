@@ -57,6 +57,7 @@ one view.
 
 ## Out of scope
 
+- Reordering overlays and moving a tile: issue #428.
 - Free rectangles, and overlays placed freely: not designed (answers 1 and 2).
 - More than eight views: not designed (answer 7).
 - Views that turn in step: not designed (answer 3).
@@ -127,10 +128,10 @@ Choices made while writing, put to the owner with the draft (2026-12-29):
 
 ## State
 
-Approved as a plan by the owner, 2026-12-29. The documents, five mockups, decisions
-0199 to 0202 and the roadmap's build slices are drafted. Not yet approved as a
-design or reviewed.
+Approved as a plan by the owner, 2026-12-29, and as a design the same day, as
+drawn, with the choices above kept (the controls act on every view; no reordering).
+Not yet reviewed.
 
 ## Next step
 
-Step 6 of the plan: the owner's review of the draft.
+Step 7 of the plan: `finish-slice`.

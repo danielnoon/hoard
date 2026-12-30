@@ -573,7 +573,8 @@ Built from `design-gnome-saved-slideshows`
 
 Built from `design-gnome-slideshow-layouts`
 ([interaction.md](design/interaction.md#a-layout),
-[gnome-screens.md](design/gnome-screens.md#layouts)). Layouts of several views,
+[gnome-screens.md](design/gnome-screens.md#layouts)), approved on 2026-12-29.
+Layouts of several views,
 after everything above, and free to move to a later milestone
 ([decision 0186](decisions/0186-a-slideshow-is-a-thing-of-its-own.md)):
 

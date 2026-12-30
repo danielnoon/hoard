@@ -3817,7 +3817,8 @@ that was paused stays paused.
   over that tile go with it. The view picked next is the one that took the room, or
   for an overlay what it lay over. It is unavailable for the only tile.
 - **Numbers** are the tiles' in reading order, then the overlays' in the order they
-  were added, and are counted again after each change.
+  were added, and are counted again after each change. Overlays are not reordered
+  and a tile is not moved to another place (issue #428).
 - **The show's controls** are away in the mode, the pointer is always shown, and
   Space still pauses and resumes. Left, Right and Home do nothing.
 - **Done** leaves the mode with the layout as it is.

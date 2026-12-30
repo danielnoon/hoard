@@ -952,7 +952,10 @@ and `details.rs`; `details_pane.rs` is the pane's widget.
   ([viewer-states](mockups/gnome/viewer-states.png) (1)).
 - An animation plays by itself from when it is opened until it is left, over and over, at
   whatever zoom it is given ([gnome.md](gnome.md#images)). Space or a click pauses it on the
-  frame it shows and resumes it; there is no button, no sign that it is paused and no bar.
+  frame it shows and resumes it; there is no button and no bar. While it is paused a play
+  glyph lies over its middle (`media-playback-start-symbolic`, 32 px, in a round `osd` of
+  64 px), which takes no pointer: a click goes to the picture. With the desktop's Reduced
+  Motion on, it opens paused on its first frame (owner, 2026-12-29).
   Tiles in the grid stay still, and Copy takes the first frame.
 
 ### Header
@@ -4523,10 +4526,12 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own. `AdwShortcutLabel` draws a key by
-  its keyval name, so Page Up and Page Down show as `Page_Up` and `Page_Down`: no
-  accelerator spelling (`Prior`, `KP_Prior`, `U21DE`) draws otherwise (seen 2026-12-15,
-  libadwaita 1.10), and an item with no accelerator shows "No Shortcut".
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own. `AdwShortcutLabel` would
+  draw Page Up and Page Down as `Page_Up` and `Page_Down`, in whatever spelling they are
+  given (seen 2026-12-15, libadwaita 1.10), and an item with no accelerator shows "No
+  Shortcut". So a row's subtitle says those two keys (owner, 2026-12-29): "Previous item" is
+  Left with "Or Page Up" under it, "Next item" is Right with "Or Page Down", and "Move
+  focus" has "Page Up and Page Down move by a screen".
 - **About Hoard** is the stock `AdwAboutDialog`: the icon, "Hoard", the version, the
   developer name "The Hoard contributors", links to the website and the issue tracker,
   and the licence. It has no Credits page. Its Troubleshooting

@@ -10,12 +10,13 @@ use tokio::sync::{Notify, broadcast, watch};
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 
 use super::{
-    Clock, Context, Event, Failure, Happened, JobId, Kind, Kinds, Outcome, Reason, now_ms,
-    retry_delay,
+    Clock, Context, Event, Failure, Happened, JobId, Kind, Kinds, Outcome, Reason, STEP_GRACE,
+    Steps, now_ms, retry_delay,
 };
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
 use crate::events::Events;
+use crate::probe::Programs;
 use crate::thumbnails::Thumbnails;
 
 /// How many events a subscriber may fall behind before it misses some.
@@ -27,6 +28,10 @@ const INTERRUPTED: &str = "interrupted: the server stopped while the job ran";
 /// How long the scheduler waits before trying again when the database fails it.
 const AFTER_A_DATABASE_ERROR: Duration = Duration::from_secs(1);
 
+/// How many times the write that ends an attempt is tried before the job is left marked
+/// running, for the stop or the next start to queue again.
+const ENDING_TRIES: u32 = 5;
+
 /// The jobs, recovered from the last run and ready to start.
 #[derive(Debug)]
 pub struct Runner {
@@ -34,12 +39,15 @@ pub struct Runner {
     blobs: BlobStore,
     thumbnails: Thumbnails,
     hub: Events,
+    programs: Programs,
     kinds: Arc<Kinds>,
     /// The highest job ID whose kind has been checked.
     checked: JobId,
     /// Made here, so that a subscriber made before the start misses nothing.
     events: broadcast::Sender<Event>,
     clock: Clock,
+    /// How long a stop waits past its deadline for the steps jobs began.
+    grace: Duration,
 }
 
 /// The running jobs. [`Jobs::stop`] stops them; dropping this without stopping aborts
@@ -76,10 +84,12 @@ impl Jobs {
             blobs,
             thumbnails,
             hub: events,
+            programs: Programs::default(),
             kinds,
             checked,
             events: broadcast::channel(EVENTS).0,
             clock: Clock::System,
+            grace: STEP_GRACE,
         })
     }
 
@@ -91,7 +101,11 @@ impl Jobs {
     /// Stops taking jobs and lets those running finish until `deadline` has passed;
     /// [`Context::stopping`] tells them. Those still running then are dropped, and they,
     /// and those that gave up with [`Failure::stopped`], go back to the queue with the
-    /// attempt refunded.
+    /// attempt refunded. A step one of them began ([`Context::step`]) has until
+    /// [`STEP_GRACE`] past the deadline to finish and is then cut off, so no step is running
+    /// when this returns, except one database write or one call already on a blocking
+    /// thread, which may be removing the thumbnails of a whole batch. A blocking call that a
+    /// dropped job made outside a step is not waited for either.
     pub async fn stop(mut self, deadline: Duration) -> Result<(), db::Error> {
         self.stop.send_replace(Some(Instant::now() + deadline));
         let scheduler = self.scheduler.take().expect("taken only here or on drop");
@@ -120,10 +134,22 @@ impl Runner {
         }
     }
 
+    /// The same runner whose jobs are given `programs`. Only a kind that reads them
+    /// from [`Context::programs`] runs them, which only `probe` does so far.
+    pub fn with_programs(self, programs: Programs) -> Runner {
+        Runner { programs, ..self }
+    }
+
     /// The same runner, reading the time from `clock`.
     #[cfg(test)]
     pub(crate) fn with_clock(self, clock: Clock) -> Runner {
         Runner { clock, ..self }
+    }
+
+    /// The same runner, whose stop waits `grace` for the steps jobs began.
+    #[cfg(test)]
+    pub(crate) fn with_grace(self, grace: Duration) -> Runner {
+        Runner { grace, ..self }
     }
 
     /// What happens to jobs from the start on, the first job included.
@@ -141,9 +167,12 @@ impl Runner {
             blobs: self.blobs,
             thumbnails: self.thumbnails,
             hub: self.hub,
+            programs: self.programs,
             kinds: self.kinds,
             checked: self.checked,
             clock: self.clock,
+            grace: self.grace,
+            steps: Steps::new(),
             events: events.clone(),
             stop: stopping,
             running: HashMap::new(),
@@ -163,9 +192,13 @@ struct Scheduler {
     blobs: BlobStore,
     thumbnails: Thumbnails,
     hub: Events,
+    programs: Programs,
     kinds: Arc<Kinds>,
     checked: JobId,
     clock: Clock,
+    grace: Duration,
+    /// The steps the jobs run in tasks of their own.
+    steps: Steps,
     events: broadcast::Sender<Event>,
     stop: watch::Receiver<Option<Instant>>,
     inserts: Arc<Notify>,
@@ -263,8 +296,10 @@ impl Scheduler {
             blobs: self.blobs.clone(),
             thumbnails: self.thumbnails.clone(),
             hub: self.hub.clone(),
+            programs: self.programs,
             events: self.events.clone(),
             stop: self.stop.clone(),
+            steps: self.steps.clone(),
         };
         let _ = self.events.send(Event {
             id: claimed.id,
@@ -292,10 +327,10 @@ impl Scheduler {
                     }
                 } => {
                     // Waits until the job has been dropped, so nothing it does lands
-                    // after its end is written down, except in a task it spawned:
-                    // `purge` and `reconcile` finish the batch or folder they began in
-                    // one, which is safe since each kind's work is the same when run
-                    // again and reconcile clears what a cut-off batch leaves.
+                    // after its end is written down, except a step it began
+                    // (`Context::step`), which the drain waits for. That is safe since
+                    // each kind's work is the same when run again and reconcile clears
+                    // what a cut-off batch leaves.
                     job.0.abort();
                     (&mut job.0).await
                 }
@@ -305,7 +340,6 @@ impl Scheduler {
                 Err(error) if error.is_cancelled() => Err(Failure::stopped()),
                 Err(error) => Err(Failure::retry(panic_message(error))),
             };
-            let stopping = stop.borrow().is_some();
             finish(
                 &database,
                 &clock,
@@ -318,7 +352,7 @@ impl Scheduler {
                     payload,
                 },
                 outcome,
-                stopping,
+                stop,
             )
             .await;
             kind.name
@@ -339,7 +373,8 @@ impl Scheduler {
 
     /// Waits for the running jobs until `deadline`, then drops those still running,
     /// which go back to the queue with the attempt refunded, as do jobs claimed as the
-    /// stop came.
+    /// stop came. The steps they began have the grace, counted from `deadline`, to finish
+    /// and are then cut off.
     async fn drain(mut self, deadline: Instant) -> Result<(), db::Error> {
         #[allow(clippy::disallowed_methods, reason = "the drain deadline")]
         let timeout = tokio::time::sleep_until(deadline.into());
@@ -359,6 +394,19 @@ impl Scheduler {
                     break;
                 }
             }
+        }
+        // Every job has ended or been dropped, so no step begins any more.
+        let grace_ends = tokio::time::Instant::from(deadline + self.grace);
+        if tokio::time::timeout_at(grace_ends, self.steps.none_running())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "a job's step was still running {:?} past the stop deadline and is cut off",
+                self.grace
+            );
+            self.steps.cut();
+            self.steps.none_running().await;
         }
         // Only a job whose end could not be written down is still marked running.
         let now = self.clock.now();
@@ -389,8 +437,12 @@ struct Attempt {
 
 /// Writes down how an attempt ended and publishes it. A job that succeeded or failed for
 /// good has ended: its kind's [`Job::ended`](super::Job::ended) writes in the same
-/// transaction, and what that answers is published on `hub` once it has committed. If
-/// that write fails, the job has not ended and is written down as to be retried.
+/// transaction, and what that answers is published on `hub` once it has committed.
+///
+/// If that write fails it alone is tried again, [`ENDING_TRIES`] times in all, waiting
+/// between them as between attempts. A stop ends the wait and leaves one more try. When
+/// none succeeds the row stays running and nothing is published: the stop or the next
+/// start queues the job again.
 async fn finish(
     database: &Database,
     clock: &Clock,
@@ -398,7 +450,7 @@ async fn finish(
     hub: &Events,
     attempt: Attempt,
     outcome: Result<(), Failure>,
-    stopping: bool,
+    mut stop: watch::Receiver<Option<Instant>>,
 ) {
     let Attempt {
         kind,
@@ -406,12 +458,7 @@ async fn finish(
         attempt,
         payload,
     } = attempt;
-    let now = clock.now();
-    let retry_at = || {
-        now.saturating_add(
-            i64::try_from(retry_delay(kind.first_retry, attempt).as_millis()).unwrap_or(i64::MAX),
-        )
-    };
+    let stopping = stop.borrow().is_some();
     let happened = match outcome {
         Ok(()) => Happened::Succeeded,
         Err(failure) if failure.reason == Reason::Stopped && stopping => Happened::Requeued,
@@ -421,7 +468,7 @@ async fn finish(
             }
         }
         Err(failure) => Happened::Retrying {
-            at: retry_at(),
+            at: after(clock.now(), retry_delay(kind.first_retry, attempt)),
             error: failure.message,
         },
     };
@@ -430,52 +477,45 @@ async fn finish(
         Happened::Failed { .. } => Some(Outcome::Failed),
         _ => None,
     };
-    let written = database
-        .write({
-            let happened = happened.clone();
-            move |tx| {
-                record(tx, id, &happened, now)?;
-                match ends {
-                    Some(outcome) => (kind.ended)(&payload, tx, outcome),
-                    None => Ok(None),
+    let mut tried = 0;
+    let mut last = false;
+    let notice = loop {
+        let written = database
+            .write({
+                let (happened, payload) = (happened.clone(), payload.clone());
+                let now = clock.now();
+                move |tx| {
+                    record(tx, id, &happened, now)?;
+                    match ends {
+                        Some(outcome) => (kind.ended)(&payload, tx, outcome),
+                        None => Ok(None),
+                    }
                 }
-            }
-        })
-        .await;
-    let (happened, notice) = match written {
-        Ok(notice) => (happened, notice),
-        Err(error) if ends.is_some() => {
-            // Nothing of that write is left, so the job is still running: it has not
-            // ended, whatever its attempts, and goes back to the queue.
-            let happened = Happened::Retrying {
-                at: retry_at(),
-                error: format!("its ending could not be written down: {error}"),
-            };
-            let written = database
-                .write({
-                    let happened = happened.clone();
-                    move |tx| record(tx, id, &happened, now)
-                })
-                .await;
-            if let Err(error) = written {
-                // The row stays running, and the next start finds it.
-                tracing::error!(
-                    job = id,
-                    kind = kind.name,
-                    "how the job ended could not be written down: {error}"
-                );
-                return;
-            }
-            (happened, None)
-        }
-        Err(error) => {
-            // The row stays running, and the next start finds it.
+            })
+            .await;
+        let error = match written {
+            Ok(notice) => break notice,
+            Err(error) => error,
+        };
+        tried += 1;
+        if last || tried == ENDING_TRIES {
+            // The row stays running, and the stop or the next start finds it.
             tracing::error!(
                 job = id,
                 kind = kind.name,
                 "how the job ended could not be written down: {error}"
             );
             return;
+        }
+        tracing::warn!(
+            job = id,
+            kind = kind.name,
+            "how the job ended could not be written down, to be tried again: {error}"
+        );
+        let due = after(clock.now(), retry_delay(kind.first_retry, tried));
+        tokio::select! {
+            () = clock.until(due) => {}
+            () = stopped(&mut stop) => last = true,
         }
     };
     match &happened {
@@ -500,6 +540,19 @@ async fn finish(
         kind: kind.name,
         happened,
     });
+}
+
+/// The time `delay` after `now`.
+fn after(now: i64, delay: Duration) -> i64 {
+    now.saturating_add(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Returns once the server is stopping.
+async fn stopped(stop: &mut watch::Receiver<Option<Instant>>) {
+    // An error means `Jobs` is gone, which aborts the caller.
+    if stop.wait_for(Option::is_some).await.is_err() {
+        std::future::pending::<()>().await;
+    }
 }
 
 /// A task that is aborted when this is dropped.

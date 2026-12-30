@@ -4,6 +4,7 @@
 //! its total and snapshot, through the sensitive filter.
 
 pub mod compile;
+pub mod names;
 pub mod validate;
 pub mod values;
 

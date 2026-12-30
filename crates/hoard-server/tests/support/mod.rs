@@ -33,6 +33,7 @@ use hoard_server::api::{self, AppState};
 use hoard_server::auth::Peer;
 use hoard_server::events::{Events, ItemsChange, Next, Subscription};
 use hoard_server::items::{self, Actor, NewAttachment, NewItem, NewVersion};
+use hoard_server::probe::Programs;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{Method, Request};
@@ -66,7 +67,7 @@ impl TestServer {
     /// Opens a fresh library and serves it on its socket only. Returns once the socket
     /// accepts connections.
     pub async fn start() -> TestServer {
-        TestServer::open(true, 0, None).await
+        TestServer::open(true, 0, |server| server).await
     }
 
     /// The same, with the network listener open on a free port.
@@ -85,19 +86,29 @@ impl TestServer {
     /// The same, with `events` as the server's event hub, such as one with a short
     /// keep-alive.
     pub async fn with_events(events: Events) -> TestServer {
-        TestServer::open(true, 0, Some(events)).await
+        TestServer::open(true, 0, |server| server.with_events(events)).await
+    }
+
+    /// The same, whose jobs are given `programs`, which only `probe` reads: `convert`
+    /// and `thumbnails` still run the programs on the `PATH`.
+    pub async fn with_programs(programs: Programs) -> TestServer {
+        TestServer::open(true, 0, |server| server.with_programs(programs)).await
     }
 
     /// The same, as `serve` with `--local-only` if `local_only`, and `--port port`.
     pub async fn start_with(local_only: bool, port: u16) -> TestServer {
-        TestServer::open(local_only, port, None).await
+        TestServer::open(local_only, port, |server| server).await
     }
 
     /// Opens a library, serves it, and waits until the hub has published the end of the
     /// reconcile that opening enqueues, so that its job events and its removals are not
     /// in the test's way.
-    async fn open(local_only: bool, port: u16, events: Option<Events>) -> TestServer {
-        let (server, mut hub) = TestServer::serve(local_only, port, events).await;
+    async fn open(
+        local_only: bool,
+        port: u16,
+        change: impl FnOnce(Server) -> Server,
+    ) -> TestServer {
+        let (server, mut hub) = TestServer::serve(local_only, port, change).await;
         let reconciled = async {
             loop {
                 let published = match hub.next().await {
@@ -126,10 +137,10 @@ impl TestServer {
     async fn serve(
         local_only: bool,
         port: u16,
-        events: Option<Events>,
+        change: impl FnOnce(Server) -> Server,
     ) -> (TestServer, Subscription) {
         let scratch = Scratch::new();
-        let mut server = Server::open(&ServeOptions {
+        let server = Server::open(&ServeOptions {
             library: scratch.path().join("library"),
             socket: None,
             local_only,
@@ -138,9 +149,7 @@ impl TestServer {
         })
         .await
         .expect("the server starts on a fresh library");
-        if let Some(events) = events {
-            server = server.with_events(events);
-        }
+        let server = change(server);
         let socket = server.socket().to_owned();
         let accepted = server.accepted();
         let state = server.state();

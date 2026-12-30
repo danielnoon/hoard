@@ -8,10 +8,10 @@
 //! announced as refused; so does the probe's own failure for good. Otherwise
 //! the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title, description, artist
-//! and rating where they are empty, from the first page's default version: a picture's
-//! from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
+//! and rating where they are empty, from the first page's default version: a picture's,
+//! an animation's or a video's from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
 //! fills its album too. A new sound's embedded cover becomes the item's `cover`
-//! attachment, and a new picture's keywords tag it with the tags the library has. It
+//! attachment, and a new file's keywords tag it with the tags the library has. It
 //! never touches the item's changed date or changed by: a probe is the library's own
 //! work, not an edit. It marks each judged default version outside the set as
 //! convertible, and the write that ends it enqueues a `convert` for each such page, or
@@ -36,6 +36,7 @@ use crate::blobs::{Pin, Stored};
 use crate::convert;
 use crate::embedded::{self, Embedded};
 use crate::events::{ItemsChange, Notice, Refusal};
+use crate::fields;
 use crate::formats::{self, Judgement};
 use crate::items::refuse::RefusalReason;
 use crate::items::{self, Actor};
@@ -55,6 +56,23 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 const FFMPEG: &str = "ffmpeg";
 const COVER_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_COVER_BYTES: u64 = 64 << 20;
+
+/// The names of the programs a probe runs, which its job gets from its context. The
+/// default is what the `PATH` has; a test names others.
+#[derive(Clone, Copy, Debug)]
+pub struct Programs {
+    pub ffprobe: &'static str,
+    pub ffmpeg: &'static str,
+}
+
+impl Default for Programs {
+    fn default() -> Programs {
+        Programs {
+            ffprobe: FFPROBE,
+            ffmpeg: FFMPEG,
+        }
+    }
+}
 
 /// The job: probe the files of one item. `time_zone` is the IANA name of the zone the
 /// uploading client is in, which a zoneless date is read in; UTC without one. `device` is
@@ -151,7 +169,7 @@ impl Job for Probe {
                     }
                     continue;
                 };
-                let Some(read) = read_file(&path, &zone).await? else {
+                let Some(read) = read_file(context.programs().ffprobe, &path, &zone).await? else {
                     if judged {
                         refused = Some(RefusalReason::NotMedia);
                         break 'pages;
@@ -166,7 +184,7 @@ impl Job for Probe {
                     continue;
                 };
                 let (mut width, mut height) = (read.facts.width, read.facts.height);
-                if kind == Kind::Image && read.orientation.is_some_and(swaps_axes) {
+                if kind == Kind::Image && read.turned {
                     std::mem::swap(&mut width, &mut height);
                 }
                 updates.push(Update {
@@ -186,13 +204,22 @@ impl Job for Probe {
                     if judged && kind == Kind::Audio && !has_cover {
                         covered = read.cover.map(|stream| (path, stream));
                     }
+                    let line = |text| cut(text, fields::MAX_LINE_CHARS);
                     meta = Meta {
-                        title: read.embedded.title.or(read.tags.title),
-                        description: read.embedded.description.or(read.tags.description),
-                        artist: read.embedded.artist.or(read.tags.artist),
-                        album: read.tags.album.filter(|_| kind == Kind::Audio),
+                        title: line(read.embedded.title.or(read.tags.title)),
+                        description: cut(
+                            read.embedded.description.or(read.tags.description),
+                            fields::MAX_TEXT_CHARS,
+                        ),
+                        artist: line(read.embedded.artist.or(read.tags.artist)),
+                        album: line(read.tags.album.filter(|_| kind == Kind::Audio)),
                         rating: read.embedded.rating,
-                        content_at: read.embedded.date.or(read.tags.date),
+                        // A video's container dates it better than its XMP does.
+                        content_at: if kind == Kind::Video {
+                            read.tags.date.or(read.embedded.date)
+                        } else {
+                            read.embedded.date.or(read.tags.date)
+                        },
                         // Only a new item's file tags it.
                         keywords: if judged {
                             read.embedded.keywords
@@ -205,14 +232,11 @@ impl Job for Probe {
         }
 
         if let Some(reason) = refused {
-            // A task of its own, so that a job dropped at the stop deadline still removes
-            // the files of the rows it deleted and announces it.
-            let task = tokio::spawn(refuse(context, item, reason, self.device));
-            return match task.await {
-                Ok(result) => result,
-                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-                Err(_) => Err(Failure::stopped()),
-            };
+            // A step, so that a job dropped at the stop deadline still removes the files
+            // of the rows it deleted and announces it.
+            return context
+                .step(refuse(context.clone(), item, reason, self.device))
+                .await;
         }
 
         let cover = match covered {
@@ -227,11 +251,11 @@ impl Job for Probe {
             None => None,
         };
 
-        // The write and its notice run in a task of their own, so that a job dropped at
-        // the stop deadline still announces a change it has committed. The cover's pin
-        // goes with them: it is held until its row is written.
+        // The write and its notice are one step, so that a job dropped at the stop
+        // deadline still announces a change it has committed. The cover's pin goes with
+        // them: it is held until its row is written.
         let (database, events) = (context.database().clone(), context.events().clone());
-        let task = tokio::spawn(async move {
+        let step = async move {
             let (cover, pin) = cover.map_or((None, None), |(cover, pin)| (Some(cover), Some(pin)));
             let changed = database
                 .write(move |tx| apply(tx, item, &updates, &meta, cover.as_ref()))
@@ -247,13 +271,8 @@ impl Job for Probe {
                 });
             }
             Ok(())
-        });
-        match task.await {
-            Ok(result) => result,
-            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-            // Only a runtime that is shutting down cancels the task.
-            Err(_) => Err(Failure::stopped()),
-        }
+        };
+        context.step(step).await
     }
 }
 
@@ -307,16 +326,28 @@ struct Read {
     facts: Facts,
     judgement: Judgement,
     tags: Tags,
-    /// What a picture says of itself; nothing for any other file.
+    /// What a picture, an animation or a video says of itself; nothing for a sound.
     embedded: Embedded,
-    orientation: Option<u32>,
+    /// Whether a picture is shown turned a quarter from the size read.
+    turned: bool,
     /// The stream that is a sound's cover.
     cover: Option<usize>,
 }
 
+/// The first `max` characters of `text`, trimmed; `None` when nothing is left.
+fn cut(text: Option<String>, max: usize) -> Option<String> {
+    let text = text?;
+    let end = text
+        .char_indices()
+        .nth(max)
+        .map_or(text.len(), |(at, _)| at);
+    let left = text[..end].trim();
+    (!left.is_empty()).then(|| left.to_owned())
+}
+
 /// Reads one file; `None` when `ffprobe` says it is not media.
-async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure> {
-    let Some(report) = ffprobe(path).await? else {
+async fn read_file(program: &str, path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure> {
+    let Some(report) = ffprobe_with(program, path).await? else {
         return Ok(None);
     };
     let mut facts = facts(&report);
@@ -328,40 +359,59 @@ async fn read_file(path: &Path, zone: &TimeZone) -> Result<Option<Read>, Failure
         }
     }
     if by_brand(&report).is_some_and(|(kind, _)| kind == Kind::Image)
-        && let Some((width, height)) = tile_grid(path).await
+        && let Some((width, height)) = tile_grid(program, path).await
     {
         // The streams of a HEIF or AVIF made of tiles are its tiles.
         (facts.width, facts.height) = (Some(width), Some(height));
     }
     let judgement = formats::judge(&report, &facts);
-    let (mut embedded, mut orientation) = (Embedded::default(), None);
-    if facts.kind == Some(Kind::Image) {
+    let (mut embedded, mut turned) = (Embedded::default(), false);
+    let video = facts.kind == Some(Kind::Video) && report.is_mp4_family();
+    if video || matches!(facts.kind, Some(Kind::Image | Kind::Animation)) {
         let (path, zone) = (path.to_owned(), zone.clone());
+        // A HEIF says how it is turned itself; its EXIF's orientation only informs.
+        let heif = by_brand(&report).is_some_and(|(kind, _)| kind == Kind::Image);
         // Blocking file work, off the async threads.
-        (embedded, orientation) = tokio::task::spawn_blocking(move || {
-            let exif = read_exif(&path);
+        (embedded, turned) = tokio::task::spawn_blocking(move || {
+            let exif = if video { None } else { read_exif(&path) };
+            let turned = if heif {
+                embedded::quarter_turned(&path).unwrap_or(false)
+            } else {
+                exif.as_ref()
+                    .and_then(exif_orientation)
+                    .is_some_and(swaps_axes)
+            };
             (
-                embedded::of_picture(&path, exif.as_ref(), &zone),
-                exif.as_ref().and_then(exif_orientation),
+                embedded::of_file(&path, video, exif.as_ref(), &zone),
+                turned,
             )
         })
         .await
-        .expect("reading a picture's metadata does not panic");
+        .expect("reading a file's metadata does not panic");
+    }
+    let mut tags = tags(&report, zone);
+    if tags.description.is_none() && matches!(report.format_name(), Some("flac" | "ogg")) {
+        let path = path.to_owned();
+        // Blocking file work, off the async threads.
+        tags.description =
+            tokio::task::spawn_blocking(move || embedded::vorbis::description(&path))
+                .await
+                .expect("reading a sound's comments does not panic");
     }
     Ok(Some(Read {
-        tags: tags(&report, zone),
+        tags,
         cover: report.cover(),
         facts,
         judgement,
         embedded,
-        orientation,
+        turned,
     }))
 }
 
 /// Takes the picture that is the stream `stream` out of the sound at `path` and stores
 /// it. The pin is held from before it is stored, and is to be until its row is written.
 async fn save_cover(context: &Context, path: &Path, stream: usize) -> Result<(Cover, Pin), String> {
-    let bytes = take_cover(FFMPEG, path, stream).await?;
+    let bytes = take_cover(context.programs().ffmpeg, path, stream).await?;
     let media_type = cover_type(&bytes).ok_or("it is neither a JPEG nor a PNG")?;
     let not_stored = |error: crate::blobs::Error| format!("it could not be stored: {error}");
     let pin = context.blobs().pin().await;
@@ -425,8 +475,8 @@ fn cover_type(bytes: &[u8]) -> Option<&'static str> {
 
 /// The size of the picture that the file at `path` holds as tiles; `None` when it is not
 /// in tiles, or `ffprobe` does not say (one before 7.0 cannot).
-async fn tile_grid(path: &Path) -> Option<(u32, u32)> {
-    let output = run_ffprobe(FFPROBE, &["-show_stream_groups"], path)
+async fn tile_grid(program: &str, path: &Path) -> Option<(u32, u32)> {
+    let output = run_ffprobe(program, &["-show_stream_groups"], path)
         .await
         .ok()?;
     main_tile_grid(&output.stdout)
@@ -521,7 +571,7 @@ struct Meta {
     album: Option<String>,
     rating: Option<u8>,
     content_at: Option<i64>,
-    /// A new picture's, which tag it with the tags the library has.
+    /// A new picture's, animation's or video's, which tag it with the tags the library has.
     keywords: Vec<String>,
 }
 
@@ -664,6 +714,8 @@ pub(crate) struct Stream {
     /// As text.
     nb_frames: Option<String>,
     pix_fmt: Option<String>,
+    /// How many frames its decoder holds back to put them in order: 0 without B-frames.
+    has_b_frames: Option<u32>,
     /// Whether and how the picture is interlaced: `progressive`, `tt`, `bb`, ...
     field_order: Option<String>,
     /// As text, `num:den`.
@@ -741,6 +793,11 @@ impl Stream {
             &self.color_range,
         ]
         .map(|tag| tag.as_deref().filter(|tag| *tag != "unknown"))
+    }
+
+    /// Whether its frames are decoded out of the order they are shown in.
+    pub(crate) fn has_b_frames(&self) -> bool {
+        self.has_b_frames.is_some_and(|held| held > 0)
     }
 
     pub(crate) fn channels(&self) -> Option<u32> {
@@ -827,11 +884,16 @@ impl Report {
         self.format.format_name.as_deref()
     }
 
+    /// Whether the file is of the MP4 family, MOV and 3GP included.
+    fn is_mp4_family(&self) -> bool {
+        let format = self.format_name().unwrap_or_default();
+        format.split(',').any(|part| part == "mov")
+    }
+
     /// The `major_brand` tag of a file of the MP4 family, trimmed; `None` for any other
     /// format.
     pub(crate) fn major_brand(&self) -> Option<&str> {
-        let format = self.format_name().unwrap_or_default();
-        if !format.split(',').any(|part| part == "mov") {
+        if !self.is_mp4_family() {
             return None;
         }
         Some(
@@ -1025,7 +1087,8 @@ pub(crate) fn by_brand(report: &Report) -> Option<(Kind, &'static str)> {
         "avif" => (Kind::Image, "image/avif"),
         "avis" => (Kind::Animation, "image/avif"),
         "heic" | "heix" | "heim" | "heis" => (Kind::Image, "image/heic"),
-        "mif1" => (Kind::Image, "image/heif"),
+        // The last three hold H.264, VVC and JPEG.
+        "mif1" | "avci" | "vvic" | "jpeg" => (Kind::Image, "image/heif"),
         "msf1" | "hevc" => (Kind::Animation, "image/heif-sequence"),
         _ => return None,
     })
@@ -1041,8 +1104,15 @@ fn media_type(report: &Report, kind: Kind) -> Option<&'static str> {
         return Some("image/vnd.microsoft.icon");
     }
     if has("mov") || has("mp4") {
+        let brand = report.major_brand().unwrap_or_default();
         return Some(if kind == Kind::Audio {
             "audio/mp4"
+        } else if brand == "qt" {
+            "video/quicktime"
+        } else if brand.starts_with("3g2") {
+            "video/3gpp2"
+        } else if brand.starts_with("3g") {
+            "video/3gpp"
         } else {
             "video/mp4"
         });
@@ -1262,6 +1332,20 @@ mod tests {
     fn picture(codec: &str, frames: Option<&str>) -> serde_json::Value {
         json!({"codec_type": "video", "codec_name": codec, "width": 64, "height": 48,
                "nb_frames": frames, "disposition": {"attached_pic": 0}})
+    }
+
+    #[test]
+    fn a_heif_of_h264_vvc_or_jpeg_is_a_still_by_its_brand() {
+        for brand in ["avci", "vvic", "jpeg"] {
+            let report = report(json!({
+                "streams": [picture("h264", None)],
+                "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+                           "tags": {"major_brand": brand}},
+            }));
+            let found = facts(&report);
+            assert_eq!(found.kind, Some(Kind::Image), "{brand}");
+            assert_eq!(found.media_type, Some("image/heif"), "{brand}");
+        }
     }
 
     #[test]
@@ -1609,6 +1693,29 @@ mod tests {
             (ico.kind, ico.media_type, ico.duration_ms),
             (Some(Kind::Image), Some("image/vnd.microsoft.icon"), None)
         );
+    }
+
+    #[test]
+    fn a_mov_and_a_3gp_have_types_of_their_own_and_sound_in_them_is_audio_mp4() {
+        let of = |brand: &str, codec_type: &str| {
+            facts(&report(json!({
+                "streams": [{"codec_type": codec_type, "codec_name": "h264",
+                             "width": 64, "height": 48}],
+                "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+                           "tags": {"major_brand": brand}},
+            })))
+            .media_type
+        };
+        for (brand, media_type) in [
+            ("qt  ", "video/quicktime"),
+            ("3gp4", "video/3gpp"),
+            ("3gp5", "video/3gpp"),
+            ("3g2a", "video/3gpp2"),
+            ("isom", "video/mp4"),
+        ] {
+            assert_eq!(of(brand, "video"), Some(media_type), "{brand}");
+            assert_eq!(of(brand, "audio"), Some("audio/mp4"), "{brand}");
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use hoard_server::blobs::BlobId;
 use hoard_server::local_endpoint;
+use hoard_server::probe::Programs;
 use hoard_server::thumbnails::Size;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
@@ -340,6 +341,30 @@ async fn each_file_is_read_for_its_kind_media_type_size_and_duration() {
         (Some(64), Some(48))
     );
     assert_eq!(v["duration_ms"], Value::Null);
+
+    let mov = make(
+        &dir,
+        "a.mov",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=5:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ],
+    );
+    let mov = item(&server, &commit(&server, &mov, None).await).await;
+    assert_eq!(mov["kind"], "video");
+    // A MOV is outside the set, so it is converted; the original keeps its type.
+    let original = mov["pages"][0]["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|version| version["media_type"] == "video/quicktime");
+    assert!(original.is_some(), "{mov}");
 
     // ffprobe reports an animated WebP as 0 by 0 with no frame count; its header says more.
     let webp = make(
@@ -1022,6 +1047,26 @@ async fn an_iphones_heic_has_the_size_of_its_picture_and_not_of_a_tile() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_heif_is_turned_by_its_irot_and_not_by_its_exif_orientation() {
+    let server = TestServer::start().await;
+    let iphone = sample("iphone.heic");
+    // Its `irot` box, angle 0, and its EXIF orientation, 1.
+    let irot = iphone.windows(4).position(|w| w == b"irot").unwrap() + 4;
+    let tag = [0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01];
+    let orientation = iphone.windows(8).position(|w| w == tag).unwrap() + 9;
+    assert_eq!((iphone[irot], iphone[orientation]), (0, 1));
+
+    let mut turned = iphone.clone();
+    turned[irot] = 1;
+    let mut exif_only = iphone;
+    exif_only[orientation] = 6;
+    for (bytes, shape) in [(turned, (4032, 3024)), (exif_only, (3024, 4032))] {
+        let (found, _) = probed_alone(&server, &bytes, None).await;
+        assert_eq!(size(version(&found)), (Some(shape.0), Some(shape.1)));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_avif_and_a_heif_sequence_are_animations() {
     let server = TestServer::start().await;
     let avif = sample("sequence.avif");
@@ -1102,6 +1147,94 @@ async fn a_description_and_a_rating_set_before_the_probe_ends_are_kept() {
     // Again, as a ready item: nothing changes.
     probe_again(&server, &by_hand, None).await;
     assert_eq!(item(&server, &by_hand).await, kept);
+}
+
+/// An XMP packet of a title, a date and the keyword `Heron`.
+const XMP: &[u8] = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'>\
+    <rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\
+    <rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' \
+    xmlns:xmp='http://ns.adobe.com/xap/1.0/' dc:title='Harbour' xmp:CreateDate='2004'>\
+    <dc:subject><rdf:Bag><rdf:li>Heron</rdf:li></rdf:Bag></dc:subject>\
+    </rdf:Description></rdf:RDF></x:xmpmeta>";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_videos_and_an_animations_xmp_fill_the_item_and_tag_it() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    make_tag(&server, "Heron", &[]).await;
+    let source = ["-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=1"];
+
+    let mut mp4 = make(
+        &dir,
+        "x.mp4",
+        &[
+            &source[..],
+            &["-c:v", "libx264", "-pix_fmt", "yuv420p"],
+            &["-metadata", "creation_time=2011-02-03T04:05:06Z"],
+        ]
+        .concat(),
+    );
+    // A `uuid` box of XMP at its end.
+    let uuid = *b"\xBE\x7A\xCF\xCB\x97\xA9\x42\xE8\x9C\x71\x99\x94\x91\xE3\xAF\xAC";
+    let size = u32::try_from(8 + uuid.len() + XMP.len()).unwrap();
+    mp4.extend([&size.to_be_bytes(), &b"uuid"[..], &uuid, XMP].concat());
+
+    let gif = make(&dir, "x.gif", &source);
+    // The XMP extension after the header, the logical screen and the palette.
+    let palette = 3 << ((gif[10] & 7) + 1);
+    assert_ne!(gif[10] & 0x80, 0);
+    let trailer: Vec<u8> = [1].into_iter().chain((0..=255).rev()).chain([0]).collect();
+    let mut with_xmp = gif[..13 + palette].to_vec();
+    with_xmp.extend(b"\x21\xFF\x0BXMP DataXMP");
+    with_xmp.extend(XMP);
+    with_xmp.extend(trailer);
+    with_xmp.extend(&gif[13 + palette..]);
+
+    for (bytes, kind, date) in [
+        // The container dates a video better than its XMP does.
+        (mp4, "video", "2011-02-03T04:05:06Z"),
+        (with_xmp, "animation", "2004-01-01T00:00:00Z"),
+    ] {
+        let id = commit(&server, &bytes, None).await;
+        let found = item(&server, &id).await;
+        assert_eq!(found["kind"], kind);
+        assert_eq!(found["title"], "Harbour", "{kind}");
+        assert_eq!(found["content_at"], at(date), "{kind}");
+        assert_eq!(tag_names(&found), ["Heron"], "{kind}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_files_long_texts_are_cut_at_their_bound() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let line = "é".repeat(999);
+    // The bound ends in the spaces, which are trimmed off.
+    let title = format!("title={line} é");
+    let artist = format!("artist={}", "a".repeat(1001));
+    let album = format!("album={}", "b".repeat(1001));
+    let description = format!("description={}", "d".repeat(10_001));
+    let bytes = sound(
+        &dir,
+        "long.mp3",
+        "libmp3lame",
+        &[
+            "-metadata",
+            &title,
+            "-metadata",
+            &artist,
+            "-metadata",
+            &album,
+            "-metadata",
+            &description,
+        ],
+    );
+    let id = commit(&server, &bytes, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["title"], line);
+    assert_eq!(found["artist"], "a".repeat(1000));
+    assert_eq!(found["album"], "b".repeat(1000));
+    assert_eq!(found["description"], "d".repeat(10_000));
 }
 
 /// A second of sound `name` with `codec`, and `tags` as ffmpeg's options.
@@ -1243,6 +1376,60 @@ async fn a_videos_and_a_sounds_description_tag_fills_the_description() {
     }
 }
 
+/// Renames the comment `XOMMENT` to `COMMENT` in a FLAC or an Ogg, since ffmpeg writes
+/// its own `comment` as `DESCRIPTION`. An Ogg's page checksums are made right again.
+fn with_a_comment(mut bytes: Vec<u8>) -> Vec<u8> {
+    let at = bytes.windows(8).position(|w| w == b"XOMMENT=").unwrap();
+    bytes[at] = b'C';
+    let mut page = 0;
+    while bytes.get(page..page + 4) == Some(b"OggS") {
+        let segments = usize::from(bytes[page + 26]);
+        let data: usize = bytes[page + 27..page + 27 + segments]
+            .iter()
+            .map(|size| usize::from(*size))
+            .sum();
+        let end = page + 27 + segments + data;
+        bytes[page + 22..page + 26].fill(0);
+        let mut crc = 0u32;
+        for byte in &bytes[page..end] {
+            crc ^= u32::from(*byte) << 24;
+            for _ in 0..8 {
+                crc = (crc << 1) ^ ((crc >> 31) * 0x04C1_1DB7);
+            }
+        }
+        bytes[page + 22..page + 26].copy_from_slice(&crc.to_le_bytes());
+        page = end;
+    }
+    bytes
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_oggs_and_a_flacs_description_fills_the_description_and_a_comment_does_not() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    // ffmpeg writes `comment` as `DESCRIPTION`.
+    let described = ["-metadata", "comment=By the sea"];
+    let commented = ["-metadata", "XOMMENT=A remark"];
+    for (name, codec) in [
+        ("a.flac", "flac"),
+        ("a.ogg", "libvorbis"),
+        ("a.opus", "libopus"),
+    ] {
+        for (tags, description) in [
+            (
+                [described, commented].concat(),
+                Value::String("By the sea".into()),
+            ),
+            (commented.to_vec(), Value::Null),
+        ] {
+            let bytes = with_a_comment(sound(&dir, name, codec, &tags));
+            let id = commit(&server, &bytes, None).await;
+            let found = item(&server, &id).await;
+            assert_eq!(found["description"], description, "{name}");
+        }
+    }
+}
+
 /// Asserts that the item is ready and its one attachment is a cover of these bytes.
 async fn has_cover(server: &TestServer, id: &str, bytes: &[u8], media_type: &str, name: &str) {
     let found = item(server, id).await;
@@ -1366,5 +1553,72 @@ async fn a_sound_whose_cover_cannot_be_kept_is_ready_without_one() {
     let found = item(&server, &id).await;
     assert_eq!(found["processing"], false, "{found}");
     assert_eq!(found["title"], "Song");
+    assert_eq!(found["attachments"], json!([]));
+}
+
+/// A program no `PATH` has.
+const NO_PROGRAM: &str = "hoard-no-such-program";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_ffprobe_a_new_item_is_refused_as_not_convertible() {
+    let server = TestServer::with_programs(Programs {
+        ffprobe: NO_PROGRAM,
+        ..Programs::default()
+    })
+    .await;
+    let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
+    let mut events = server.events(None).await;
+    let upload = upload(&server, &picture(&dir, "a.png", 1), &[]).await;
+    let reply = commit_body(&server, json!({"uploads": [upload]})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    let refusal = loop {
+        let event = events.data().await;
+        if event["type"] == "item_refused" {
+            break event;
+        }
+        assert_ne!(event["type"], "items_changed", "{event}");
+    };
+    assert_eq!(
+        refusal,
+        json!({"type": "item_refused", "item": id, "reason": "not_convertible", "device": device})
+    );
+    // Failed for good at once, not after its attempts: the refusal's write fails the job.
+    assert_eq!(
+        server
+            .sql_integer("SELECT count(*) FROM jobs WHERE kind = 'probe'")
+            .await,
+        1
+    );
+    assert_eq!(
+        server
+            .sql_integer(
+                "SELECT count(*) FROM jobs \
+                 WHERE kind = 'probe' AND state = 'failed' AND attempts = 1"
+            )
+            .await,
+        1
+    );
+    let reply = server.get(&format!("/api/items/{id}")).await;
+    assert_eq!(reply.status, 410, "{reply:?}");
+    assert_eq!(reply.json()["code"], "not_convertible", "{reply:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_ffmpeg_a_sound_with_a_cover_is_ready_without_one() {
+    let server = TestServer::with_programs(Programs {
+        ffmpeg: NO_PROGRAM,
+        ..Programs::default()
+    })
+    .await;
+    let dir = Scratch::new();
+    picture(&dir, "cover.jpg", 1);
+    let mp3 = sound_with_cover(&dir, "a.mp3", "libmp3lame", "cover.jpg", "Song");
+    let id = commit(&server, &mp3, None).await;
+    let found = item(&server, &id).await;
+    assert_eq!(found["processing"], false, "{found}");
+    assert_eq!(found["title"], "Song");
+    assert!(version(&found)["duration_ms"].is_u64(), "{found}");
     assert_eq!(found["attachments"], json!([]));
 }

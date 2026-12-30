@@ -324,6 +324,8 @@ fn configure(connection: &Connection, query_only: bool) -> Result<(), Error> {
 /// - `hoard_blank(text)`, 1 when the text trims to nothing;
 /// - `hoard_sort_key(text)`, the blob a text sorts by
 ///   ([`crate::items::order::sort_key`]), and null for null;
+/// - `hoard_base(text)`, a folded name without its accents, a final sigma read as `σ`
+///   ([`crate::names::base`]), for a tag suggestion;
 /// - `hoard_shuffle(seed, id)`, a random sort's key for an item
 ///   ([`crate::items::order::shuffle`]).
 pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
@@ -371,6 +373,11 @@ pub(crate) fn add_functions(connection: &Connection) -> Result<(), Error> {
         Ok(context
             .get::<Option<String>>(0)?
             .map(|text| sort_key(&text)))
+    })?;
+    connection.create_scalar_function("hoard_base", 1, flags, |context| {
+        Ok(context
+            .get::<Option<String>>(0)?
+            .map(|text| crate::names::base(&text.replace('ς', "σ")).into_owned()))
     })?;
     connection.create_scalar_function("hoard_shuffle", 2, flags, |context| {
         Ok(shuffle(context.get(0)?, &context.get::<Vec<u8>>(1)?))
@@ -724,40 +731,44 @@ mod tests {
         let wal = scratch.path().join(format!("{FILE}-wal"));
         let database = open(&scratch);
         let (started, has_started) = tokio::sync::oneshot::channel();
-        let returned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (let_go, held) = std::sync::mpsc::channel::<()>();
         let write = tokio::spawn({
-            let (database, returned) = (database.clone(), returned.clone());
-            let closing = database.clone();
+            let database = database.clone();
             async move {
                 database
                     .write(move |tx| {
                         started.send(()).unwrap();
-                        // Until the close has begun: it shuts the readers' pool first.
-                        let deadline = std::time::Instant::now() + HANG;
-                        while !closing.readers.available.is_closed() {
-                            assert!(std::time::Instant::now() < deadline, "closing began");
-                            #[allow(clippy::disallowed_methods, reason = "a poll inside a write: nothing announces that the pool began closing; a deadline bounds it")]
-                            std::thread::sleep(Duration::from_millis(1));
-                        }
-                        let updated = tx.execute("UPDATE counter SET n = 2", []);
-                        returned.store(true, std::sync::atomic::Ordering::SeqCst);
-                        updated
+                        held.recv_timeout(HANG).expect("the test lets the write go");
+                        tx.execute("UPDATE counter SET n = 2", [])
                     })
                     .await
             }
         });
         has_started.await.unwrap();
-        // The write sets the flag as it returns; the close's own future reads it when
-        // closing is done, so a close that did not wait would find it unset.
-        let close = tokio::spawn({
-            let (database, returned) = (database.clone(), returned.clone());
-            async move {
-                database.close().await;
-                returned.load(std::sync::atomic::Ordering::SeqCst)
-            }
-        });
-        write.await.unwrap().unwrap();
-        assert!(close.await.unwrap(), "closing did not wait for the write");
+        // With the writer held, one poll puts the close in its queue, which is fair, and
+        // one poll of a second write puts that behind the close.
+        let mut close = std::pin::pin!(database.close());
+        let mut after =
+            std::pin::pin!(database.write(|tx| tx.execute("UPDATE counter SET n = 3", [])));
+        tokio::select! {
+            biased;
+            () = &mut close => panic!("closing did not wait for the write"),
+            () = std::future::ready(()) => {}
+        }
+        tokio::select! {
+            biased;
+            done = &mut after => panic!("a write did not wait its turn: {done:?}"),
+            () = std::future::ready(()) => {}
+        }
+        let_go.send(()).unwrap();
+        let (write, (), after) =
+            tokio::time::timeout(HANG, async { tokio::join!(write, close, after) })
+                .await
+                .expect("all three ended");
+        write.unwrap().unwrap();
+        // A close that had not queued would have left the second write ahead of it.
+        let error = after.expect_err("the write asked for after the close");
+        assert!(error.to_string().contains("closed"), "{error}");
         // A clone is still held, and every connection is closed all the same.
         assert!(!wal.exists());
         let error = database.read(count).await.unwrap_err();

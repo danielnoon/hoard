@@ -503,6 +503,13 @@ async fn an_apng_keeps_each_frames_own_delay() {
     assert_eq!(durations.len(), 3, "{durations:?}");
     assert!(durations[0].abs_diff(100) <= 5, "{durations:?}");
     assert!(durations[1].abs_diff(400) <= 5, "{durations:?}");
+    // The version says how long it plays.
+    let ms = duration_ms(versions(&found).0);
+    assert_eq!(
+        ms,
+        u64::from(durations.iter().sum::<u32>()),
+        "{durations:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

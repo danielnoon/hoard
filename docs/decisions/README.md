@@ -133,7 +133,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0089](0089-windows-device-tokens-are-kept-in-credential-manager.md) | The Windows app keeps device tokens in Credential Manager | Accepted |
 | [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |
 | [0091](0091-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |
-| [0092](0092-what-a-files-own-metadata-fills.md) | What a file's own metadata fills: a photo's title, description, artist and rating, a sound's cover, and tags that exist | Accepted |
+| [0092](0092-what-a-files-own-metadata-fills.md) | What a file's own metadata fills: a photo's title, description, artist and rating, a sound's cover, and tags that exist | Accepted; what it says of an Ogg's or FLAC's description is superseded by 0161 |
 | [0093](0093-the-frame-of-the-windows-app.md) | The Windows app asks on a new install, pairs by link, and names its library at the head of the pane | Accepted |
 | [0094](0094-the-windows-app-draws-three-controls-itself.md) | The Windows app draws its search box, its player's bar and its short messages itself, and keeps GNOME's keys | Accepted |
 | [0095](0095-what-the-windows-app-shows-outside-its-window.md) | Outside its window the Windows app shows media controls, taskbar progress, a tray menu of three items, and can keep the PC awake | Accepted |
@@ -202,6 +202,8 @@ What this makes easy, what it makes hard, what must be watched.
 | [0158](0158-a-saved-search-is-changed-in-the-search-entry.md) | A saved search is changed in the search entry | Accepted |
 | [0159](0159-a-search-is-saved-as-either-kind-of-collection.md) | A search is saved as either kind of collection | Accepted |
 | [0160](0160-a-random-order-is-not-saved.md) | A random order is not saved with a search | Accepted |
+| [0161](0161-more-files-speak-for-themselves-within-a-bound.md) | More files speak for themselves (Vorbis descriptions, XMP in animations and videos), within a bound on texts | Accepted |
+| [0162](0162-an-avis-picture-with-b-frames-is-encoded-again.md) | An AVI's picture with B-frames is encoded again, not copied | Accepted |
 | [0163](0163-left-and-right-turn-pages-and-then-go-on-to-the-next-item.md) | Left and Right turn an item's pages and then go on to the next item | Accepted |
 | [0164](0164-an-items-pages-are-a-grid-of-their-own.md) | An item's pages are a grid of their own, and every page has a thumbnail | Accepted |
 | [0165](0165-combining-keeps-the-first-item-and-moves-the-others-to-the-trash.md) | Combining keeps the first item and moves the others to the Trash | Accepted |
@@ -227,3 +229,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0185](0185-a-saved-edit-is-made-as-a-pending-version.md) | A saved edit is made as a pending version | Accepted |
 | [0186](0186-a-slideshow-is-a-thing-of-its-own.md) | A slideshow is a thing of its own, saved on purpose | Accepted |
 | [0187](0187-the-server-alone-judges-a-names-length.md) | The server alone judges the length of a tag's or a collection's name | Accepted |
+| [0188](0188-a-saved-query-is-rewritten-when-a-name-in-it-changes.md) | A saved query is rewritten when a name in it changes | Accepted |

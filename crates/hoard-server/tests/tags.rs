@@ -886,6 +886,64 @@ async fn a_matched_run_is_in_bytes_of_the_shown_name_even_when_folding_changes_i
 }
 
 #[tokio::test]
+async fn suggestions_ignore_accents_and_mark_the_run_in_the_name_shown() {
+    let server = TestServer::start().await;
+    make(&server, "Pokémon", None).await;
+    make(&server, "\u{130}stanbul", None).await;
+    let run = |found: &Value| {
+        (
+            found[0]["name"].as_str().unwrap().to_owned(),
+            found[0]["matched"]["start"].as_u64().unwrap(),
+            found[0]["matched"]["end"].as_u64().unwrap(),
+        )
+    };
+    let found = suggestions(&server, "pokemon").await;
+    assert_eq!(run(&found), ("Pokémon".to_owned(), 0, 8));
+    let found = suggestions(&server, "ist").await;
+    assert_eq!(run(&found), ("\u{130}stanbul".to_owned(), 0, 4));
+    assert_eq!(suggestions(&server, "mon").await, json!([]));
+    assert_eq!(suggestions(&server, "stanbul").await, json!([]));
+    // A mark alone is no text.
+    assert_eq!(suggestions(&server, "%CC%81").await, json!([]));
+}
+
+#[tokio::test]
+async fn an_accent_typed_suggests_the_plain_name_and_the_accented_one_comes_first() {
+    let server = TestServer::start().await;
+    make(&server, "Pokemon", None).await;
+    let found = suggestions(&server, "pok%C3%A9mon").await;
+    assert_eq!(names(&found), ["Pokemon"]);
+    assert_eq!(found[0]["matched"], json!({"start": 0, "end": 7}));
+    make(&server, "Pok\u{e9}mon", None).await;
+    assert_eq!(
+        names(&suggestions(&server, "pok%C3%A9mon").await),
+        ["Pok\u{e9}mon", "Pokemon"]
+    );
+    assert_eq!(
+        names(&suggestions(&server, "pokemon").await),
+        ["Pokemon", "Pok\u{e9}mon"]
+    );
+}
+
+#[tokio::test]
+async fn a_mark_after_the_typed_letters_is_an_accent_the_text_did_not_type() {
+    let server = TestServer::start().await;
+    make(&server, "x", None).await;
+    let accented_x = make(&server, "x\u{304}", None).await;
+    make(&server, "i", None).await;
+    let accented_i = make(&server, "\u{130}", None).await;
+    let item = server.add_item(ItemSpec::default()).await;
+    assert_eq!(
+        add(&server, item, json!([accented_x, accented_i]))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(names(&suggestions(&server, "x").await), ["x", "x\u{304}"]);
+    assert_eq!(names(&suggestions(&server, "i").await), ["i", "\u{130}"]);
+}
+
+#[tokio::test]
 async fn suggestions_take_a_limit_of_1_to_50_and_text_of_up_to_128_characters() {
     let server = TestServer::start().await;
     for n in 0..12 {

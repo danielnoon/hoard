@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Semaphore, broadcast, mpsc};
+use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 
 use super::*;
 use crate::db::{self, Database};
@@ -37,6 +37,35 @@ enum Step {
     SucceedWhenAsked,
     /// Returns `Failure::stopped` at once.
     StoppedAnyway,
+    /// Runs [`Context::step`], which waits for the script's gate and notes in the script's
+    /// `apart` how far it got.
+    Apart,
+    /// Runs a [`Context::step`] that panics.
+    PanicApart(&'static str),
+}
+
+/// How far the step of a [`Step::Apart`] got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Apart {
+    NotBegun,
+    Waiting,
+    Finished,
+    Cut,
+}
+
+/// Notes a step dropped while it waited.
+struct NoteCut(Arc<Script>);
+
+impl Drop for NoteCut {
+    fn drop(&mut self) {
+        self.0.apart.send_if_modified(|apart| {
+            let cut = *apart == Apart::Waiting;
+            if cut {
+                *apart = Apart::Cut;
+            }
+            cut
+        });
+    }
 }
 
 /// One attempt that began.
@@ -52,6 +81,7 @@ struct Script {
     steps: Mutex<VecDeque<Step>>,
     runs: mpsc::UnboundedSender<Run>,
     gate: Semaphore,
+    apart: watch::Sender<Apart>,
     running: AtomicUsize,
     most_running: AtomicUsize,
 }
@@ -74,6 +104,7 @@ impl Scripted {
             steps: Mutex::new(steps.into_iter().collect()),
             runs,
             gate: Semaphore::new(0),
+            apart: watch::Sender::new(Apart::NotBegun),
             running: AtomicUsize::new(0),
             most_running: AtomicUsize::new(0),
         });
@@ -160,6 +191,20 @@ async fn run_script(number: u64, label: String, context: Context) -> Result<(), 
             Err(Failure::stopped())
         }
         Step::StoppedAnyway => Err(Failure::stopped()),
+        Step::PanicApart(message) => context.step(async move { panic!("{message}") }).await,
+        Step::Apart => {
+            let script = script.clone();
+            context
+                .step(async move {
+                    let noted = NoteCut(script.clone());
+                    script.apart.send_replace(Apart::Waiting);
+                    script.gate.acquire().await.unwrap().forget();
+                    script.apart.send_replace(Apart::Finished);
+                    drop(noted);
+                    Ok(())
+                })
+                .await
+        }
     };
     script.running.fetch_sub(1, Ordering::SeqCst);
     outcome
@@ -343,6 +388,25 @@ async fn start_with_clock(scratch: &Scratch, database: &Database, clock: &Clock)
         .start()
 }
 
+/// Started jobs whose stop gives the steps they began `grace`.
+async fn start_with_grace(scratch: &Scratch, database: &Database, grace: Duration) -> Jobs {
+    let (blobs, thumbnails, events) = services(scratch);
+    Jobs::recover(database.clone(), kinds(), blobs, thumbnails, events)
+        .await
+        .unwrap()
+        .with_grace(grace)
+        .start()
+}
+
+/// Waits until the step of `script`'s [`Step::Apart`] has begun.
+async fn step_waits(script: &Scripted) {
+    let mut apart = script.script.apart.subscribe();
+    tokio::time::timeout(HANG, apart.wait_for(|apart| *apart == Apart::Waiting))
+        .await
+        .expect("the step began")
+        .unwrap();
+}
+
 /// How many rows of `kind` are in `state`.
 async fn rows_of(database: &Database, kind: &str, state: &str) -> usize {
     rows(database)
@@ -415,6 +479,28 @@ async fn events_until(
         }
         let done = last(&event.happened);
         seen.push(event.happened);
+        if done {
+            return seen;
+        }
+    }
+}
+
+/// [`events_until`] for jobs that read the time from the manual `clock`: at each retry of
+/// `id`, moves the clock to when it is due.
+async fn events_until_retried(
+    events: &mut broadcast::Receiver<Event>,
+    clock: &Clock,
+    id: JobId,
+    last: fn(&Happened) -> bool,
+) -> Vec<Happened> {
+    let mut seen = Vec::new();
+    loop {
+        let happened = events_until(events, id, |_| true).await.remove(0);
+        if let Happened::Retrying { at, .. } = happened {
+            clock.advance(Duration::from_millis((at - clock.now()) as u64));
+        }
+        let done = last(&happened);
+        seen.push(happened);
         if done {
             return seen;
         }
@@ -535,11 +621,12 @@ async fn a_retryable_failure_is_retried_after_doubling_delays() {
 async fn a_job_whose_attempts_are_used_is_failed_with_its_last_error() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Retry("one"), Step::Retry("two"), Step::Retry("three")]);
     let id = enqueue(&database, script.job::<Plain>("hopeless")).await;
-    let seen = events_until(&mut events, id, failed).await;
+    let seen = events_until_retried(&mut events, &clock, id, failed).await;
     assert_eq!(
         seen.last(),
         Some(&Happened::Failed {
@@ -585,11 +672,12 @@ async fn a_permanent_failure_is_not_retried() {
 async fn a_panic_is_a_retryable_failure_and_the_runner_carries_on() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::Panic("a bug in a job"), Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("buggy")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         seen.iter().any(|happened| matches!(
             happened,
@@ -835,11 +923,12 @@ async fn a_job_of_a_kind_no_one_registered_is_failed_while_every_kind_is_busy() 
 async fn a_job_that_says_it_stopped_when_nothing_is_stopping_is_retried() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let mut script = Scripted::new([Step::StoppedAnyway, Step::Succeed]);
     let id = enqueue(&database, script.job::<Plain>("confused")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         seen.iter()
             .any(|happened| matches!(happened, Happened::Retrying { .. })),
@@ -1001,11 +1090,12 @@ async fn a_job_that_fails_for_good_ends_in_the_write_that_fails_it() {
 async fn a_retry_is_no_ending() {
     let scratch = Scratch::new();
     let database = open(&scratch);
-    let jobs = start(&scratch, &database).await;
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
     let mut events = jobs.subscribe();
     let script = Scripted::new([Step::Retry("busy"), Step::Succeed]);
     let id = enqueue(&database, script.job::<Ending>("flaky")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
     assert!(
         seen.iter()
             .any(|happened| matches!(happened, Happened::Retrying { .. })),
@@ -1030,46 +1120,324 @@ async fn a_requeue_is_no_ending() {
     assert_eq!(endings(&database).await, []);
 }
 
+/// Has the next endings of `script`'s [`Ending`] jobs fail their write, `times` times.
+fn fail_endings(script: &Scripted, times: usize) {
+    ENDS.lock()
+        .unwrap()
+        .insert(script.number, vec![End::Fail; times].into());
+}
+
+/// How many of the endings set for `script` have not been taken.
+fn endings_left(script: &Scripted) -> usize {
+    ENDS.lock().unwrap()[&script.number].len()
+}
+
+/// Waits until a failed finishing write waits on `clock` for its next try. The scheduler
+/// waits on it only for a queued job that is not due, and the tests here have none.
+async fn next_try_waits(clock: &Clock) {
+    let deadline = Instant::now() + HANG;
+    while clock.waiters() == 0 {
+        assert!(Instant::now() < deadline, "no finishing write waits");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll: nothing announces a failed finishing write; the deadline above bounds it"
+        )]
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn an_ending_whose_write_fails_leaves_the_job_to_be_retried_whatever_its_attempts() {
+async fn a_finishing_write_is_not_tried_again_before_its_delay() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Permanent("broken")]);
+    fail_endings(&script, 1);
+    let id = enqueue(&database, script.job::<Ending>("late")).await;
+    next_try_waits(&clock).await;
+    let due = clock.now() + Ending::FIRST_RETRY.as_millis() as i64;
+    // A moment before it is due, another job runs and ends, and this one has not.
+    clock.advance(Ending::FIRST_RETRY - Duration::from_millis(1));
+    let sentinel = Scripted::new([Step::Succeed]);
+    let sentinel_id = enqueue(&database, sentinel.job::<Plain>("sentinel")).await;
+    events_until(&mut events, sentinel_id, succeeded).await;
+    assert_eq!(rows_of(&database, "ending", "running").await, 1);
+    clock.advance(Duration::from_millis(1));
+    events_until(&mut events, id, failed).await;
+    // It failed when that was written down, not at the first try.
+    let failed_at: i64 = database
+        .read(move |connection| {
+            connection.query_row("SELECT failed_at FROM jobs WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(failed_at, due);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_whose_own_write_fails_is_written_down_by_a_later_try() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    // Fails the first write that notes a job's failure "busy".
+    let tried = Arc::new(AtomicUsize::new(0));
+    database
+        .write({
+            let tried = tried.clone();
+            move |tx| {
+                let flags = rusqlite::functions::FunctionFlags::SQLITE_UTF8;
+                tx.create_scalar_function("fail_once", 0, flags, move |_| {
+                    match tried.fetch_add(1, Ordering::SeqCst) {
+                        0 => Err(db::Error::UserFunctionError("not yet".into())),
+                        _ => Ok(0),
+                    }
+                })?;
+                tx.execute_batch(
+                    "CREATE TEMP TRIGGER fails_once BEFORE UPDATE ON main.jobs \
+                     WHEN OLD.state = 'running' AND NEW.last_error = 'busy' BEGIN SELECT fail_once(); END",
+                )
+            }
+        })
+        .await
+        .unwrap();
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Retry("busy"), Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("flaky")).await;
+    next_try_waits(&clock).await;
+    clock.advance(Plain::FIRST_RETRY);
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
+    assert!(
+        matches!(
+            &seen[..],
+            [
+                Happened::Started { attempt: 1 },
+                Happened::Retrying { error, .. },
+                Happened::Started { attempt: 2 },
+                Happened::Succeeded,
+            ] if error == "busy"
+        ),
+        "{seen:?}"
+    );
+    assert_eq!(tried.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finishing_write_that_fails_is_retried_without_running_the_job_again() {
     let scratch = Scratch::new();
     let database = open(&scratch);
     let (jobs, hub) = start_with_hub(&scratch, &database).await;
     let mut events = jobs.subscribe();
     let mut changes = hub.subscribe(None);
-    let script = Scripted::new([Step::Succeed, Step::Permanent("broken"), Step::Succeed]);
-    // Its kind has two attempts: the second fails for good, and its ending fails too.
-    ENDS.lock()
-        .unwrap()
-        .insert(script.number, VecDeque::from([End::Fail, End::Fail]));
+    let script = Scripted::new([Step::Succeed]);
+    fail_endings(&script, 2);
     let id = enqueue(&database, script.job::<Ending>("unlucky")).await;
-    let seen = events_until(&mut events, id, succeeded).await;
-    let retried: Vec<_> = seen
-        .iter()
-        .filter_map(|happened| match happened {
-            Happened::Retrying { error, .. } => Some(error.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(retried.len(), 2, "{seen:?}");
-    assert!(
-        retried.iter().all(|error| error.contains("no_such_table")),
-        "{seen:?}"
-    );
-    assert!(
-        !seen
-            .iter()
-            .any(|happened| matches!(happened, Happened::Failed { .. })),
-        "{seen:?}"
-    );
+    // One attempt began, and it is the one that succeeded.
     assert_eq!(
-        seen.iter()
-            .filter(|happened| matches!(happened, Happened::Started { .. }))
-            .count(),
-        3
+        events_until(&mut events, id, succeeded).await,
+        [Happened::Started { attempt: 1 }, Happened::Succeeded]
     );
-    // Only the third attempt's ending was written, and only it was published.
+    assert_eq!(endings_left(&script), 0);
     assert_eq!(endings(&database).await, [("unlucky".into(), None)]);
     assert_eq!(next_change(&mut changes).await, ended_change());
     assert_eq!(rows(&database).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_whose_finishing_write_fails_is_written_down_by_a_later_try() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let (jobs, hub) = start_with_hub(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let mut changes = hub.subscribe(None);
+    let script = Scripted::new([Step::Permanent("broken")]);
+    fail_endings(&script, 1);
+    let id = enqueue(&database, script.job::<Ending>("broken")).await;
+    let error = "broken".to_owned();
+    assert_eq!(
+        events_until(&mut events, id, failed).await,
+        [Happened::Started { attempt: 1 }, Happened::Failed { error }]
+    );
+    assert_eq!(
+        endings(&database).await,
+        [("broken".into(), Some("failed".into()))]
+    );
+    assert_eq!(next_change(&mut changes).await, ended_refusal());
+    // The job's own error, and none of the write's.
+    assert_eq!(
+        rows(&database).await[0].last_error.as_deref(),
+        Some("broken")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_finishing_write_keeps_failing_frees_its_slot_and_is_requeued_by_a_stop() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let jobs = start(&scratch, &database).await;
+    let mut events = jobs.subscribe();
+    let mut script = Scripted::new([Step::Succeed]);
+    fail_endings(&script, 5);
+    let id = enqueue(&database, script.job::<Ending>("hopeless")).await;
+    script.next_run().await;
+    // Its kind runs one job at a time, so the next one ends only once the slot is free.
+    let next = Scripted::new([Step::Succeed]);
+    let next_id = enqueue(&database, next.job::<Ending>("next")).await;
+    events_until(&mut events, next_id, succeeded).await;
+    // Every failure was taken: a sixth try would have written the ending.
+    assert_eq!(endings_left(&script), 0);
+    assert_eq!(endings(&database).await, [("next".into(), None)]);
+    let row = |state: &str, attempts| Row {
+        id,
+        kind: "ending".into(),
+        state: state.into(),
+        attempts,
+        last_error: None,
+        failed: false,
+    };
+    assert_eq!(rows(&database).await, [row("running", 1)]);
+    script.nothing_more_ran();
+
+    jobs.stop(HANG).await.unwrap();
+    assert_eq!(
+        events_until(&mut events, id, |h| matches!(h, Happened::Requeued)).await,
+        [Happened::Requeued]
+    );
+    assert_eq!(rows(&database).await, [row("queued", 0)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_does_not_wait_for_a_finishing_write_to_be_due_again() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    // It never moves, so the wait after the failed write would never end by itself.
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
+    let script = Scripted::new([Step::Succeed]);
+    fail_endings(&script, 1);
+    enqueue(&database, script.job::<Ending>("waiting")).await;
+    next_try_waits(&clock).await;
+    tokio::time::timeout(HANG, jobs.stop(Duration::from_secs(3600)))
+        .await
+        .expect("the stop did not wait for the next try")
+        .unwrap();
+    // The stop has the write tried once more, at once.
+    assert_eq!(endings(&database).await, [("waiting".into(), None)]);
+    assert_eq!(rows(&database).await, []);
+}
+
+// Steps in tasks of their own.
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_waits_past_its_deadline_for_a_step_a_job_began() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    // A grace no hang bound reaches: the stop must end with the step.
+    let jobs = start_with_grace(&scratch, &database, Duration::from_secs(3600)).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::Apart]);
+    let id = enqueue(&database, script.job::<Plain>("apart")).await;
+    step_waits(&script).await;
+    // What the stop found when it returned.
+    let stopping = tokio::spawn({
+        let script = script.script.clone();
+        async move {
+            jobs.stop(Duration::ZERO).await.unwrap();
+            *script.apart.borrow()
+        }
+    });
+    // The deadline has passed once the job is dropped and written down as requeued.
+    events_until(&mut events, id, |h| matches!(h, Happened::Requeued)).await;
+    // A stop that did not wait has one write left, and writes are one at a time: it would
+    // be over well within these.
+    for _ in 0..50 {
+        database.write(|_| Ok::<_, db::Error>(())).await.unwrap();
+    }
+    assert!(!stopping.is_finished(), "the stop left the step running");
+    script.open_gate();
+    let found = tokio::time::timeout(HANG, stopping)
+        .await
+        .expect("the stop ended with the step")
+        .unwrap();
+    assert_eq!(found, Apart::Finished);
+    assert_eq!(rows_of(&database, "plain", "queued").await, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_still_running_after_the_grace_is_cut_before_the_stop_returns() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let grace = Duration::from_millis(100);
+    let jobs = start_with_grace(&scratch, &database, grace).await;
+    let script = Scripted::new([Step::Apart]);
+    enqueue(&database, script.job::<Plain>("endless")).await;
+    step_waits(&script).await;
+    // A test of the grace itself: the gate never opens.
+    let started = Instant::now();
+    tokio::time::timeout(HANG, jobs.stop(Duration::ZERO))
+        .await
+        .expect("the stop cut the step off")
+        .unwrap();
+    assert_eq!(*script.script.apart.borrow(), Apart::Cut);
+    assert!(started.elapsed() >= grace);
+    assert_eq!(rows_of(&database, "plain", "queued").await, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_grace_is_counted_from_the_deadline() {
+    // Blocking work holds the paused clock still, so that it moves only as said here.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let holding = tokio::task::spawn_blocking(move || held.recv());
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let grace = Duration::from_secs(3600);
+    let jobs = start_with_grace(&scratch, &database, grace).await;
+    let script = Scripted::new([Step::Apart]);
+    enqueue(&database, script.job::<Plain>("endless")).await;
+    step_waits(&script).await;
+    // The stop's deadline is on the real clock, less than `HANG` past the paused clock's
+    // start. The runner only gets to dropping the job when the grace is over too.
+    tokio::time::advance(HANG + grace).await;
+    drop(release);
+    let _ = holding.await;
+    let began = tokio::time::Instant::now();
+    jobs.stop(Duration::ZERO).await.unwrap();
+    assert_eq!(*script.script.apart.borrow(), Apart::Cut);
+    assert!(began.elapsed() < grace, "the step had the grace over again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_in_a_step_is_its_jobs() {
+    let scratch = Scratch::new();
+    let database = open(&scratch);
+    let clock = Clock::manual();
+    let jobs = start_with_clock(&scratch, &database, &clock).await;
+    let mut events = jobs.subscribe();
+    let script = Scripted::new([Step::PanicApart("a bug in a step"), Step::Succeed]);
+    let id = enqueue(&database, script.job::<Plain>("buggy")).await;
+    let seen = events_until_retried(&mut events, &clock, id, succeeded).await;
+    assert!(
+        seen.iter().any(|happened| matches!(
+            happened,
+            Happened::Retrying { error, .. } if error.contains("a bug in a step")
+        )),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_step_begun_after_a_cut_is_stopped() {
+    let scratch = Scratch::new();
+    let (blobs, thumbnails, hub) = services(&scratch);
+    let (context, _events, _stop) = Context::for_test(open(&scratch), blobs, thumbnails, hub);
+    context.steps.cut();
+    let failure = context
+        .step::<(), _>(async { panic!("the step ran") })
+        .await
+        .unwrap_err();
+    assert_eq!(failure.reason, Reason::Stopped);
 }

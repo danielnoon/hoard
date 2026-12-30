@@ -434,14 +434,27 @@ async fn run(
     // Looked at again now that nothing is writing them.
     let rows_found = verify(&state, user, &ids).await?;
 
+    // Hashed before the pin, since a large file takes long and a removal waiting for the
+    // pin holds up every other commit. An upload with a `blob_id` is in the store already.
+    let mut hashed = Vec::new();
+    for (id, row) in ids.iter().zip(&rows_found) {
+        hashed.push(match row.blob_id {
+            Some(_) => None,
+            None => match state.blobs.hash(&state.uploads.path(id)).await {
+                Ok(hashed) => Some(hashed),
+                Err(error) => return Err(not_stored(&state, user, id, error).await),
+            },
+        });
+    }
+
     // The bytes are stored before the row that names them commits, and no blob is
-    // removed from the first adopt until that write has committed: a blob found already
-    // stored is about to be named again. Recording `blob_id` on each upload row right
-    // after adoption keeps it protected and lets a failed commit be retried without
+    // removed from the first one placed until that write has committed: a blob found
+    // already stored is about to be named again. Recording `blob_id` on each upload row
+    // right after placing keeps it protected and lets a failed commit be retried without
     // re-uploading.
     let pin = state.blobs.pin().await;
     let mut pages = Vec::new();
-    for (id, row) in ids.iter().zip(&rows_found) {
+    for ((id, row), hashed) in ids.iter().zip(&rows_found).zip(hashed) {
         let (file_name, media_type) = ingest::file_of(&row.metadata);
         let blob = if let Some(blob_id) = row.blob_id {
             if state.blobs.local_path(&blob_id).is_none() {
@@ -458,7 +471,8 @@ async fn run(
                 size: u64::try_from(row.length).expect("a length is never negative"),
             }
         } else {
-            match state.blobs.adopt(&state.uploads.path(id)).await {
+            let hashed = hashed.expect("an upload with no blob was hashed above");
+            match state.blobs.place(hashed).await {
                 Ok(blob) => {
                     let save_id = id.clone();
                     let blob_id = blob.id;
@@ -478,16 +492,7 @@ async fn run(
                     }
                     blob
                 }
-                Err(error) => {
-                    tracing::error!("an upload could not be moved into the blob store: {error}");
-                    if !state.uploads.path(id).exists() {
-                        forget(&state, user, std::slice::from_ref(id)).await;
-                    }
-                    return Err(ApiFailure::new(
-                        ErrorCode::Internal,
-                        "the server failed; its log says why",
-                    ));
-                }
+                Err(error) => return Err(not_stored(&state, user, id, error).await),
             }
         };
         pages.push(NewVersion {
@@ -552,6 +557,21 @@ async fn run(
     drop(pin);
     drop(claims);
     Ok(written?)
+}
+
+/// The answer when an upload's file could not be hashed or moved into the blob store. Its
+/// row is deleted if the file is gone.
+async fn not_stored(
+    state: &AppState,
+    user: i64,
+    id: &UploadId,
+    error: crate::blobs::Error,
+) -> ApiFailure {
+    tracing::error!("an upload could not be hashed or moved into the blob store: {error}");
+    if !state.uploads.path(id).exists() {
+        forget(state, user, std::slice::from_ref(id)).await;
+    }
+    ApiFailure::new(ErrorCode::Internal, "the server failed; its log says why")
 }
 
 /// Deletes the rows of uploads whose files are gone.

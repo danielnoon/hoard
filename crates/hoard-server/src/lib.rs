@@ -226,6 +226,17 @@ impl Server {
         }
     }
 
+    /// Names the programs the server's jobs are given. Only `probe` takes its names from
+    /// them; `convert` and `thumbnails` run those on the `PATH` whatever is named. For
+    /// tests.
+    #[doc(hidden)]
+    pub fn with_programs(self, programs: probe::Programs) -> Server {
+        Server {
+            jobs: self.jobs.with_programs(programs),
+            ..self
+        }
+    }
+
     /// Whether the network listener is open, and where it can be reached.
     pub fn sharing(&self) -> hoard_api::Sharing {
         self.sharing.state()
@@ -250,7 +261,8 @@ impl Server {
 
     /// Answers requests, on the socket and on the network listener while it is open, and
     /// works jobs until `shutdown` completes. Then it gives the requests and jobs in
-    /// progress up to [`DRAIN_DEADLINE`] to finish, removes the socket, closes the
+    /// progress up to [`DRAIN_DEADLINE`] to finish, and a step a job began up to
+    /// [`jobs::STEP_GRACE`] more, removes the socket, closes the
     /// network listener and releases the library.
     pub async fn run(self, shutdown: impl Future<Output = ()> + Send + 'static) -> io::Result<()> {
         self.run_draining_for(shutdown, DRAIN_DEADLINE).await

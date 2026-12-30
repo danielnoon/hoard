@@ -1,6 +1,7 @@
 //! Names of tags and collections: how one is checked, kept and compared
 //! (docs/design/data-model.md, "Tags" and "Collections").
 
+use std::borrow::Cow;
 use std::fmt;
 
 /// The longest name of a tag or collection, and alias, in characters.
@@ -46,6 +47,16 @@ pub(crate) fn is_mark(c: char) -> bool {
     use icu_properties::CodePointMapData;
     use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
     GeneralCategoryGroup::Mark.contains(CodePointMapData::<GeneralCategory>::new().get(c))
+}
+
+/// A folded text without its accents: in NFD, every combining mark dropped. What a text
+/// sort orders by first and a tag suggestion compares. `hoard_base(text)` in SQL.
+pub(crate) fn base(folded: &str) -> Cow<'_, str> {
+    if folded.is_ascii() {
+        return Cow::Borrowed(folded);
+    }
+    let decomposed = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().normalize(folded);
+    Cow::Owned(decomposed.chars().filter(|&c| !is_mark(c)).collect())
 }
 
 /// A name as the namespace compares it: in NFC without invisible characters, trimmed,

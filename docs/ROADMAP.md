@@ -98,7 +98,7 @@ in its own session; how many run at once is the owner's call.
 | `spike-windows-package` | `spike-windows-package` | `server-on-windows` |
 | `spike-windows-playback` | `spike-windows-playback` | nothing |
 | `spike-windows-core` | `spike-windows-bindings`, `spike-windows-grid` | `server-on-windows`, and the release its line names |
-| `backlog-server` | `server-jobs-and-store`, `server-tests`, `probe-and-convert`, `names-and-queries` | `server-on-windows` |
+| `backlog-server` | `server-jobs-and-store`, `server-tests`, `probe-gaps`, `convert-gaps`, `names-and-queries` | `server-on-windows` |
 | `backlog-core` | `core-streams`, `core-grid-and-viewer`, `core-tests`, `core-small-points` | `server-on-windows` |
 | `backlog-gnome` | `gnome-viewer-points`, `gnome-grid-points`, `gnome-uploads-points` | `backlog-core` |
 | `backlog-android` | `android-connection`, `android-viewer-points`, `android-frame-points`, `android-tests` | `backlog-core` |
@@ -556,15 +556,17 @@ Each slice closes the group of issues on its line, which the hygiene pass of 202
 made by the code they touch; it takes no others unless the owner adds them with its
 plan. Its plan settles the design questions those issues raise with the owner first.
 
-- [ ] `server-jobs-and-store` (large): a job whose last write keeps failing ends, a long
+- [x] `server-jobs-and-store` (large): a job whose last write keeps failing ends, a long
   adopt does not stall commits, and no purge batch outlives the database. Takes issues
   #197, #264 and #265.
-- [ ] `server-tests` (medium): job tests on the manual clock, a seam for ffprobe, and the
+- [x] `server-tests` (medium): job tests on the manual clock, a seam for ffprobe, and the
   idle-connection test that fails now and then. Takes issues #219, #273 and #304.
-- [ ] `probe-and-convert` (medium): the metadata and the formats the probe and the
-  conversion do not handle yet, and a bound on what a file may fill. Takes issues #274,
-  #276, #277, #331, #332, #333, #334 and #335.
-- [ ] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
+- [x] `probe-gaps` (medium): the metadata and media types the probe does not read yet, a
+  HEIF's own turn, and a bound on the text an item holds. Takes issues #331, #332, #333,
+  #334 and #335.
+- [x] `convert-gaps` (medium): the formats and cases the conversion does not handle yet,
+  its cancelling and its load. Takes issues #274, #276 and #277.
+- [x] `names-and-queries` (medium): saved queries follow renames, and tag suggestions
   ignore accents. Its plan looks at #282 (`core-small-points`), which may share the name
   rules it changes. Takes issues #212 and #215.
 - [x] `core-streams` (large): the event stream after a 4xx, its state at a choice with no

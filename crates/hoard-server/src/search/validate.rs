@@ -551,7 +551,10 @@ fn compare(op: Option<CompareOp>, bounds: Bounds) -> Test {
 
 /// The collection at `path`, names from the top level separated by `/` and compared as
 /// names are, with whether it is smart.
-fn collection_at(connection: &Connection, path: &str) -> rusqlite::Result<Option<(i64, bool)>> {
+pub(crate) fn collection_at(
+    connection: &Connection,
+    path: &str,
+) -> rusqlite::Result<Option<(i64, bool)>> {
     let mut found: Option<(i64, bool)> = None;
     for name in path.split('/') {
         let parent = found.map_or(0, |(id, _)| id);

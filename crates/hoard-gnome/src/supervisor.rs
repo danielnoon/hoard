@@ -10,7 +10,7 @@ use hoard_api::serve::ServeFailure;
 pub const ONE_SECOND: Duration = Duration::from_secs(1);
 
 /// How long a server told to stop has to exit before it is killed. The server gives
-/// the requests in progress up to ten seconds.
+/// the requests and jobs in progress up to ten seconds, and a step a job began three more.
 pub const QUIT_DEADLINE: Duration = Duration::from_secs(15);
 
 /// How long a server has to answer before it is stopped. Long, because a database

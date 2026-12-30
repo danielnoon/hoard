@@ -120,6 +120,8 @@ pub fn extension_of(media_type: &str) -> Option<&'static str> {
         "video/webm" => "webm",
         "video/x-matroska" => "mkv",
         "video/quicktime" => "mov",
+        "video/3gpp" => "3gp",
+        "video/3gpp2" => "3g2",
         "video/ogg" => "ogv",
         "video/x-msvideo" => "avi",
         "video/x-flv" => "flv",

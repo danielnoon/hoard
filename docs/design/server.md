@@ -8,7 +8,7 @@ a slice adds to it: [building on the server](#building-on-the-server).
 
 | Command | Does |
 |---|---|
-| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>] [--stop-when-stdin-closes]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, [copying](#migrations) a database that already holds a library first, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT, on Windows Ctrl-C or Ctrl-Break, or, with `--stop-when-stdin-closes`, until its standard input closes (owner, 2026-12-28, on every system: how the [Windows app](windows.md#starting-and-watching-the-server) stops it). With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, its copy before migrating, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
+| `hoard-server serve --library <dir> [--socket <path>] [--local-only] [--port <port>] [--stop-when-stdin-closes]` | Opens the library, creating the directory if it is missing, opens its [database](#database-access) and applies any pending migrations, [copying](#migrations) a database that already holds a library first, opens its [blob store](#blob-store), recovers the [jobs](#jobs) a crash cut off and enqueues reconciling the blob store, opens its [uploads](#uploads), sweeping the expired and pruning old [pairing codes](auth.md#pairing), and serves it on the [local socket](#listening) and on the [network listener](#listening), on every IPv4 interface at `--port` (4673 unless told), and works its jobs until SIGTERM or SIGINT, on Windows Ctrl-C or Ctrl-Break, or, with `--stop-when-stdin-closes`, until its standard input closes (owner, 2026-12-28, on every system: how the [Windows app](windows.md#starting-and-watching-the-server) stops it). With `--local-only` the network listener starts closed, for an admin to open through the API. Then it stops accepting connections, on both, and taking jobs, ends every open [event stream](#events) and its connection, gives the requests, in-flight commits, [deletes of an item for good](#trash) and jobs in progress up to ten seconds (`DRAIN_DEADLINE`) to finish and drops any still open, connections included, gives a [step](#jobs) a dropped job began up to three seconds more (`STEP_GRACE`), queues the dropped jobs again, removes the socket, releases the library and exits with status 0. A library already in use, a database it cannot open or migrate (one written by a newer Hoard among them), a blob store it cannot open, a socket it cannot create, or a port it cannot listen on, in use or refused (the message names the port), is an error on standard error and a non-zero exit. The exit status says why, for the app that supervises the server to put into words (`hoard_api::serve::ServeFailure`, `StartError::failure`): 3 when another server holds the library; 4 when the library's directory, or anything the server makes in it (the lock file, the database, its copy before migrating, the blob store, `derivatives/`, `uploads/`), cannot be created or written (permission denied, a read-only file system, SQLite unable to write the database, or SQLite unable to open it while the permissions of its directory or of its `-wal`, `-shm` or database file stop it being written); 5 when its database was written by a newer Hoard; 1 for any other failure to start |
 | `hoard-server invite --library <dir> [--socket <path>] --name <name> --role <viewer\|editor\|admin>` | Asks the `serve` running on the library, over its local socket (`server.sock` in the library directory, or on Windows the library's [pipe](#on-windows), unless `--socket`), as the owner, to make an invite for a new user, and prints the link on standard output and when it can be used on standard error. With no server answering on the socket (`NotFound` or `ConnectionRefused`) it says so and exits non-zero; any other socket error (such as permission denied or a path too long) or a server that does not answer within ten seconds (`invite::TIMEOUT`) prints that error; with the network listener closed (`--local-only`), or open but with no address to report, it prints the API's message saying which; a name another user has, or any other refusal, is the API's message. It is a client of `POST /api/invites` (`hoard_server::invite`), not a second way into the database |
 | `hoard-server openapi` | Prints the API's [OpenAPI document](#openapi-document) |
 
@@ -64,7 +64,8 @@ code in `hoard_server::db`
 - Every connection is in WAL mode with `synchronous` FULL, so a committed write survives
   a power cut and not only a crash (owner's choice, 2026-12-08), foreign keys on, and a
   busy timeout of five seconds, and has Hoard's SQL functions `hoard_fold`,
-  `hoard_fold_value`, `hoard_sort_key` and `hoard_shuffle` ([Search](#search)), and
+  `hoard_fold_value`, `hoard_sort_key` and `hoard_shuffle` ([Search](#search)),
+  `hoard_base` ([Tags](#tags)), and
   `hoard_name`, `hoard_key` and `hoard_blank`, which migration `0013-names-normalized` calls: the
   migration runner adds them before it migrates, so a bare connection can be migrated.
 - `Database::write(f)` runs `f` with an immediate transaction on the one writer,
@@ -199,16 +200,19 @@ store; it needs the library's lock and no database.
   none rename identical bytes to the same name, and the later rename atomically replaces
   the earlier, so the name is never without a whole file and a reader that had opened
   the first keeps it. Either way one file remains and no staging file is left.
-- **Adopting.** `BlobStore::adopt(path)` hashes a file that is already in the library
-  directory (a finished upload, say) and moves it into the store with the same sequence,
-  without copying the bytes; the source is gone afterwards, whether or not the blob was
-  already stored. The file must be a regular file with one name (a symlink or a file
-  with another hard link is refused as invalid input, since the stored blob would
-  stay reachable through the other name) and must not change while this runs. A
-  failed adopt leaves the file with the mode it had, unless the blob was already
-  moved in before the error. If the move crosses
-  filesystems (a `blobs/` that is a mount of its own) the bytes are copied in and the
-  source removed.
+- **Adopting.** A file that is already in the library directory (a finished upload, say)
+  is stored in two parts, so that what takes long for a large file is done without the
+  [gate](#blob-store). `BlobStore::hash(path)` makes the file durable and hashes it, and
+  gives a `Hashed`; it moves nothing, leaves the file's mode alone and needs no `Pin`.
+  The file must be a regular file with one name (a symlink or a file with another hard
+  link is refused as invalid input, since the stored blob would stay reachable through
+  the other name) and must not change until it is placed. `BlobStore::place(hashed)`,
+  called under a `Pin`, moves it into the store with the same sequence as a writer's
+  file, without copying the bytes; the source is gone afterwards, whether or not the
+  blob was already stored. A failed place leaves the file with the mode it had, unless
+  the blob was already moved in before the error. If the move crosses filesystems (a
+  `blobs/` that is a mount of its own) the bytes are copied in, under the pin, and the
+  source removed. `BlobStore::adopt(path)` is the two in a row.
 - **Reading.** `BlobStore::read(id)` gives `None` for an ID nothing is stored under, or a
   `BlobReader` with the blob's `size()`. `range(start..end)` gives the bytes from
   `start` up to, not including, `end` as an `AsyncRead` that knows its `len()`; the empty
@@ -254,7 +258,7 @@ store; it needs the library's lock and no database.
 
 `hoard_server::blobs` is the only code that knows a blob is a file on local disk, as
 `local_endpoint` is for the socket: its types hide paths, and a caller holds a `BlobId`,
-a `BlobWriter` or a `BlobReader`. When a second backend is wanted the module's operations
+a `BlobWriter`, a `Hashed` or a `BlobReader`. When a second backend is wanted the module's operations
 become a trait with the local disk as its first implementation; until then a trait would
 only be a generic parameter on everything that uses the store (owner's choice,
 2026-12-08).
@@ -268,7 +272,7 @@ temporary copy here and the callers would not change.
 ### What the code around the store must hold to
 
 - **The file is stored before the row that names it commits.** An item's version row is
-  written after `finish` or `adopt` returns, in the transaction that creates the item. A
+  written after `finish` or `place` returns, in the transaction that creates the item. A
   blob with no row is harmless leftover, which the [reconcile](#jobs) job finds;
   a row with no blob is a bug.
 - **Whether a blob may be removed is decided against the database**, by the `purge` and
@@ -279,9 +283,9 @@ temporary copy here and the callers would not change.
   removed under it. The store's [gate](#blob-store) keeps the two apart (owner's choice,
   2026-12-09, over having the commit's write check that each file is still there, which
   would lose that upload; [decision
-  0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)): a [commit](#the-commit) holds a `Pin` from before its first
-  adopt until its write has returned, and whatever removes blobs holds a `Removal` while
-  it decides which to remove, deletes their rows and removes their files, one batch (or
+  0049](../decisions/0049-the-trash-is-emptied-by-a-job-behind-a-gate.md)): a [commit](#the-commit) holds a `Pin` from before it places
+  its first file until its write has returned, hashing its files before it takes it, and
+  whatever removes blobs holds a `Removal` while it decides which to remove, deletes their rows and removes their files, one batch (or
   one folder) at a time. Code that stores bytes for a row it is about to write does the
   same as the commit (the tests' `TestServer::add_item` does). One server has the
   library, so a lock in memory covers every writer. The gate is taken before the
@@ -314,7 +318,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   judges each page's default version against [the set](#the-set) (`formats::judge`;
   attachments are not judged): a version the store has no local file for, one `ffprobe`
   cannot read, or one that is neither in the set nor convertible [refuses](#from-a-file-to-a-ready-item)
-  the item. A refused item is deleted in a task of its own, as one of `purge`'s batches
+  the item. A refused item is deleted in a step (`Context::step`), as one of `purge`'s batches
   is: take the store's `Removal`; in one write `items::refuse` deletes the item, still
   processing, and the `blobs` rows nothing else names (`purge::delete_items`), and keeps
   its `refused_items` row, `not_media` for a file `ffprobe` refused or that is neither
@@ -330,7 +334,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   which looks again that the item is there without one; a cover that cannot be taken out
   or stored is logged, and the item goes on without it. In the same write it sets
   `versions.convertible` (migration `0019-originals`) on each default version it
-  judged: 1 for a convertible file, 0 otherwise. For a ready item, which it never
+  judged: 1 for a convertible file, 0 otherwise. That write and its notice are a step
+  too. For a ready item, which it never
   judges, it then publishes `items_changed` with `device: null` when it changed
   anything; for a processing one it publishes nothing of its own (below). The write
   that ends it, when it fails for good (a missing `ffprobe`, its last attempt) and the
@@ -356,19 +361,27 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `-progress pipe:1 -nostats`. From its `out_time_us` lines it publishes `converting`
   ([Events](#events)) at most once a second and reports `context.progress(done,
   total)` at most once every 30 seconds (job events are kept in the event ring, which
-  one a second would turn over in minutes), both in milliseconds, `total` the
-  version's duration as the probe read it (nothing is reported for a version with
-  none), `hidden` the item's sensitivity. Every 200 ms, and at each line, it looks
-  whether the server is stopping, and if so kills `ffmpeg`, waits for it, removes the
-  staged file and gives up (`Failure::stopped`), so the job is requeued and starts
-  over; once the server is stopping, any end of `ffmpeg` gives up so. An `ffmpeg` that
+  one a second would turn over in minutes), both in milliseconds, counting all the
+  item's pages: `total` the durations, as the probe read them, of the pages converted or
+  to convert, `done` that of the converted ones and how far this one has got (a page
+  with no duration counts nothing, and with no `total` nothing is reported), `hidden`
+  the item's sensitivity. A job that is run again starts its page over, so `done` falls
+  back to the pages converted. Every 200 ms, and at each line, it looks whether the
+  server is stopping, and if so kills `ffmpeg`, waits for it, removes the staged file
+  and gives up (`Failure::stopped`), so the job is requeued and starts over; once the
+  server is stopping, any end of `ffmpeg` gives up so. While it converts, it reads every
+  2 seconds whether the page still has something to convert; once it does not, its item
+  deleted for good or no longer processing, it stops `ffmpeg` by the same check, removes
+  the staged file and succeeds with nothing written. An animation's `ffmpeg` is killed by
+  being dropped; a picture stops between its decode and its encode. An `ffmpeg` that
   writes no line for 10 minutes, or is ended by a signal (killed for memory, or a stop
   sent to the process group), is killed if need be and the job retried; one that runs
   over 24 hours is killed and fails it for good, since starting a film that slow over
   would not end sooner; one that fails fails it for good with its last line of errors. The staged file is removed on every way out, and a job
   dropped at the stop deadline kills `ffmpeg` and leaves it to the next opening. It
-  then stores the conversion: it takes the store's `Pin`, writes a picture's bytes
-  through a `BlobWriter` or moves the staged file into the store (`BlobStore::adopt`),
+  then stores the conversion: it hashes a staged file (`BlobStore::hash`), takes the
+  store's `Pin`, writes a picture's bytes through a `BlobWriter` or moves the staged file
+  into the store (`BlobStore::place`),
   and holds the pin through one write that, only if the page still has no original and
   the item is processing, records the blob, sets the version it converted `is_default =
   0, is_original = 1`, and adds the conversion as the page's default version (kind,
@@ -388,7 +401,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   if none is (`awaits_thumbnails`). The decode's and the encode's output read from
   `ffmpeg` is bounded at 1 GiB and 64 MiB more: past that it is stopped and fails for
   good. The job gives up before the decode, before the encode and before the write
-  when the server is stopping, and a video's or a sound's between its progress lines.
+  when the server is stopping, an animation's during its `ffmpeg`, and a video's or a
+  sound's between its progress lines.
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`): one job
   per new item, enqueued by the write that ends its `probe`, or its last `convert`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
@@ -432,8 +446,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
   item in the request's own write, which would hold every other write for seconds in a
   large Trash). It counts the ready items trashed at or before `until` that are not
-  sensitive (the total), then works in batches of at most 500 (`purge::BATCH`), each in a task of its own, so that a job
-  dropped at the stop deadline still finishes the batch it began: take the store's
+  sensitive (the total), then works in batches of at most 500 (`purge::BATCH`), each a
+  step (`Context::step`), so that a job dropped at the stop deadline still finishes the batch it began: take the store's
   `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
   `trashed_at`, then ID, read from the Trash's index, which holds ready items only; once
   the ready ones run short, the batch is filled with processing ones, read from their
@@ -482,8 +496,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   hold, put back or expire, or a thumbnail it cannot delete, is
   logged and counted, and the run goes on; at the end a count above 0 fails the run as
   retryable. A folder (or `held/`) it cannot list, or rows it cannot read, fail it at
-  once. Each folder, and the deleting of held files, runs in a task of its own, as each of
-  `purge`'s batches does, so that a job dropped at the stop deadline holds the gate until
+  once. Each folder, and the deleting of held files, is a step (`Context::step`), as each of
+  `purge`'s batches is, so that a job dropped at the stop deadline holds the gate until
   the moves and removals of the step it began have finished. It does not hash files against their names (verifying
   them is an issue). `Server::open` enqueues it after recovering the jobs, and
   `Server::run` every 24 hours (`RECONCILE_EVERY`), both with
@@ -521,8 +535,15 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   written and the `jobs::Outcome`, `Succeeded` or `Failed`, answering an
   `events::Notice` to publish: `Items(ItemsChange)` or `Refused(Refusal)`, which the
   runner hands to `Events::notice`).
-  If that write fails, the job has not ended: it is written down as to be retried after
-  its attempt's delay, whatever attempts it has left, with that write's error. A job requeued
+  If that write fails, it alone is tried again, not the job's work: five tries in all,
+  waiting between them as between attempts (`ENDING_TRIES`; a stop ends the wait and
+  leaves one more try). The job keeps its slot meanwhile. When all fail, the
+  row stays `running`, the job's slot is free again, nothing is published, and the job
+  is queued again when the server stops or next starts (owner's choice, 2026-12-28, over
+  failing the job, whose item the ready sweep would refuse though its file was read).
+  If the server crashes first, and the job was at its last attempt, recovery fails it
+  and the ready sweep does refuse the item of a `probe` or a `convert` (issue #395).
+  A job requeued
   by a stop or a crash has not ended. A job the runner fails itself (an unknown kind,
   or at recovery after its attempts) runs no such write; the ready sweep ends its
   item. A job may run more than once (below), so a kind's effects are the same when it
@@ -539,8 +560,11 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   from `Server::open`, so a job reads a file through `BlobStore::local_path` and
   announces its change with `items_changed` and `device: None`, unless it acts for a
   device, as `purge` does for the one that asked for the emptying, and `probe` and
-  `thumbnails` for the one that committed the item when they make it ready. Scheduling does not
-  depend on them.
+  `thumbnails` for the one that committed the item when they make it ready. It also names
+  programs a job runs (`programs()`, a `probe::Programs`: `ffprobe` and `ffmpeg`), which
+  are those on the `PATH` unless a test names others (`Server::with_programs`). `probe`
+  runs those; `convert` and `thumbnails` find their programs on the `PATH`. Scheduling
+  does not depend on any of them.
 - **Progress.** A job reports done-of-total through its context. Progress is published
   to subscribers and not stored: a job that runs again starts over (owner's choice,
   2026-12-08).
@@ -562,10 +586,15 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   deadline are dropped, and the runner waits until they are before it writes them down.
   Either way the job is queued again and the attempt does not count (owner's choice,
   2026-12-08). Work a job hands to a blocking thread is not
-  interrupted by the drop, so a kind that blocks for long checks whether it is stopping
-  between steps. Nor is a task a job spawns: `purge` finishes the batch, `reconcile`
-  the folder, and `probe` the refusal it began in a task of its own, which may land
-  after the job is written down as requeued. That is safe because running any of them
+  interrupted by the drop, nor waited for by the stop, so a kind that blocks for long checks whether it is stopping
+  between steps. Nor is a step a job runs in a task of its own (`Context::step`):
+  `purge` finishes the batch, `reconcile` the folder, and `probe` the refusal or the
+  write it began. The stop waits for such a step up to three seconds past the deadline
+  (`jobs::STEP_GRACE`), then cuts it at its next await, before the database closes. A cut
+  leaves running at most one database write, which still commits, or one call already on
+  a blocking thread, which may be removing the thumbnails of a whole batch (owner's
+  choice, 2026-12-28; the GNOME app kills a server 15 seconds after telling it to stop).
+  The step may land after the job is written down as requeued. That is safe because running any of them
   again does the same (a purged batch is not found again, and a probe run again finds
   its refused item gone) and reconcile holds, and later deletes, whatever a cut-off
   batch left.
@@ -629,7 +658,7 @@ convertible one is converted into the set with the file kept as the page's
   - The container is read from `format_name` and, for the MP4 family (`mov,mp4,...`),
     the `major_brand` tag: `qt  ` is MOV and a brand that starts `3g` is 3GP, both
     outside the set; the picture brands are those of the image table below (`avif`,
-    `avis`, `heic`, `mif1`, ...); any other brand, or none, is MP4. `ffprobe` names
+    `avis`, `heic`, `mif1`, `avci`, ...); any other brand, or none, is MP4. `ffprobe` names
     WebM and Matroska alike (`matroska,webm`), and the set holds both, so they are one
     container here.
   - The kind is the probe's ([Derivatives](#derivatives)), and each kind is judged on
@@ -659,11 +688,11 @@ picture or a sound:
 | A file that is | Becomes |
 |---|---|
 | A still picture stored without loss: TIFF, BMP, PSD, QOI, TGA, PNM, EXR, a lossless JPEG XL | PNG, with up to 16 bits a channel kept |
-| Any other still picture: HEIC and HEIF, AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at quality 95 ([measured](#measured-conversion-quality)) |
+| Any other still picture: HEIC and HEIF (whatever codec they hold, raw video excepted), AVIF of more than 8 bits, a lossy JPEG XL, JPEG 2000 | AVIF: 8 bits, full chroma, at quality 95 ([measured](#measured-conversion-quality)) |
 | An animation outside the set: APNG, animated AVIF, animated JPEG XL, animated HEIF | Animated WebP, lossless when the source is, with its transparency |
-| A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV, AVI or MPEG-TS) is only repackaged |
+| A video with a stream or a container outside the set | MP4. A picture stream outside the set becomes AV1 (Main profile, 4:2:0) by SVT-AV1, at 10 bits when the source has more than 8 and at 8 otherwise; a sound stream outside it becomes Opus. A stream already in the set is copied, so a file whose streams are all in it (H.264 in MOV or MPEG-TS) is only repackaged; one in an AVI that has B-frames is encoded |
 | Sound whose codec is in the set, in a container that is not: AAC as ADTS, Opus in WebM or Matroska, FLAC in Ogg | Repackaged without encoding again, into the container the set names for that codec; FLAC is encoded again as FLAC, without loss |
-| Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF | FLAC |
+| Sound stored without loss: ALAC, WavPack, APE, TAK, AIFF, Windows Media Lossless, DTS-HD Master Audio, MPEG-4 ALS, DSD | FLAC (DSD at 24 bits and 88.2 kHz) |
 | Any other sound: WMA, AC-3, DTS and the like | Opus in Ogg, at 80 kbit/s a channel (160 for stereo), at most 512 |
 
 Owner's choices, 2026-12-16: PNG for a lossless picture and AVIF for a lossy one, over
@@ -683,14 +712,16 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   whether its container holds a `jbrd` box. XYB-encoded or a `jbrd` box is lossy;
   anything else, a lossy frame that is not XYB-encoded included, is taken for lossless.
   Where the server cannot tell whether a picture was stored without loss, it becomes
-  PNG. The reader is `formats::jxl::lossless`, given the file's first 64 KiB: in a
+  PNG. The reader is `formats::jxl::lossless`, given the file (read off the async threads): in a
   container it walks the boxes to a `jbrd` box (lossy) or the codestream (the `jxlc`
   box, or the first `jxlp`), then reads the SizeHeader and the ImageMetadata up to
   `xyb_encoded` by ISO/IEC 18181-1's bit layout; bytes that end first or do not parse
-  cannot tell.
+  cannot tell. It seeks over the boxes it does not want, at most 10,000 of them, so a
+  codestream may start anywhere; of the codestream it reads at most 64 KiB.
 - **Which conversion** (`formats::conversion`, from the `ffprobe` report, the probe's
-  facts and the file's first bytes): a still picture whose picture stream is `hevc`,
-  `av1` or `jpeg2000`, or a lossy JPEG XL, becomes AVIF, any other a PNG; an animation
+  facts and, for a JPEG XL, its own header): a still HEIF or AVIF whose codec is not
+  `rawvideo`, a still picture whose picture stream is `hevc`, `av1` or `jpeg2000`, or a
+  lossy JPEG XL, becomes AVIF, any other a PNG; an animation
   becomes animated WebP, lossless unless it is `av1` or `hevc` (an animated AVIF or
   HEIF) or a lossy JPEG XL. An animated JPEG XL, which `ffprobe` names `jpegxl_anim`,
   is an animation. A video's and a sound's are below.
@@ -707,7 +738,13 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   sRGB itself: ffmpeg's decoder had an option for it, `-apply_trc`, which 9.1 lacks. An ICC profile whose colour space is not the
   picture's (RGB, or grey for a grey picture), such as CMYK, is dropped: carried into
   no PNG and used for no conversion to sRGB. A PNG conversion keeps 16 bits a channel. An
-  AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB. Animations, video and
+  AVIF's pixels are made 8-bit RGB or RGBA and converted to sRGB, those of a picture of
+  more than 8 bits converted at 16 and cut to 8 after. A picture with no usable profile
+  whose stream names Display P3, DCI-P3 or BT.2020 primaries, and no PQ or HLG
+  transfer, is given a profile for them (made by moxcms, with sRGB's curve for DCI-P3, and for BT.2020 whose transfer is sRGB's):
+  an AVIF is converted from it and a PNG embeds it. `ffmpeg`'s PNG of such a picture
+  carries no profile (tried, 2026-12-28, ffmpeg 8.1.2). A still of high dynamic range is
+  taken as it is. Animations, video and
   sound are converted by the `ffmpeg` program, with its `libwebp_anim`, `libsvtav1`,
   `libopus` and `flac` encoders ([dependencies.md](dependencies.md#server)); an
   animated WebP is `ffmpeg -c:v libwebp_anim` with `-lossless 1`, or `-quality 90` and
@@ -715,7 +752,9 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   stream is the one of most frames (an animated AVIF's sequence, not its still item);
   a gray stream of the same size that follows it is its alpha plane, merged with
   `alphamerge`, falling back to the picture alone. `-fps_mode passthrough` and
-  `-enc_time_base 1/1000` keep each frame's own delay, in WebP's milliseconds.
+  `-enc_time_base 1/1000` keep each frame's own delay, in WebP's milliseconds, and the
+  conversion's version has the sum of its frames' delays as its `duration_ms`, read from
+  the WebP's `ANMF` chunks.
 - What is convertible therefore depends on the installed ffmpeg, its encoders as well
   as its decoders. A conversion whose encoder is missing fails for good, saying so.
 - A conversion keeps the picture's size, frame rate and orientation. For a picture
@@ -743,11 +782,18 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
   measured on the owner's desktop ([Measured video conversion](#measured-video-conversion)).
 - **A video's conversion** (`formats::VideoPlan`, stream by stream, each by its index in
   the file): an MP4 (`-f mp4 -movflags +faststart`), with the file's tags and chapters
-  (`-map_metadata 0 -map_chapters 0`).
+  (`-map_metadata 0 -map_chapters 0`). A copied HEVC is tagged `hvc1` (`-tag:v hvc1`),
+  which Apple's players want.
   - The first picture stream that is not an attached picture is copied when it is in
     the set (as [the set](#the-set) judges a picture stream: codec, profile, pixel
-    format, not interlaced) and is not VP8, which MP4 does not hold. Otherwise it is
-    encoded by `libsvtav1` at `convert::AV1_PRESET` and `convert::AV1_CRF`, as
+    format, not interlaced), is not VP8, which MP4 does not hold, and does not have
+    B-frames in an AVI (`has_b_frames` over 0). AVI holds no presentation times, so a
+    copy would show such frames in the order they are decoded, and neither `-fflags
+    +genpts` nor `dts2pts` makes the right times (tried, 2026-12-28;
+    [decision 0162](../decisions/0162-an-avis-picture-with-b-frames-is-encoded-again.md)). Its encode starts at 0 with the sound
+    (`setpts=PTS-STARTPTS`), not the frames late that the reordering makes it. Otherwise it is
+    encoded by `libsvtav1` at `convert::AV1_PRESET`, `convert::AV1_CRF` and `lp=3`
+    (`-svtav1-params`), with a side under 4 pixels scaled to 4, which SVT-AV1 needs (and then not deinterlaced: `bwdif` refuses the size), as
     `yuv420p10le` when its pixel format holds more than 8 bits a channel and `yuv420p`
     otherwise, through `bwdif=mode=send_frame` when it is interlaced (one frame for
     each frame, so the frame rate is kept), with its colour primaries, transfer, matrix
@@ -779,12 +825,25 @@ encoder); FLAC and Opus over FLAC for everything and over AAC.
     `audio/mp4`, `-movflags +faststart`); Opus into Ogg (`.opus`) and Vorbis into Ogg
     (`.ogg`), both `audio/ogg`; MP3 into MP3 (`.mp3`, `audio/mpeg`).
   - Stored without loss (`flac` not in a FLAC file, which copied would carry no length;
-    `alac`, `wavpack`, `ape`, `tak`, `tta`, `shorten`, `mlp`,
-    `truehd`, any `pcm_*`, AIFF's included): FLAC, its sample format kept where FLAC
-    holds it (16 bits as 16, 24 as 24), `.flac`, `audio/flac`.
+    `alac`, `wavpack`, `ape`, `tak`, `tta`, `shorten`, `mlp`, `truehd`, `wmalossless`,
+    `mp4als`, `dts` of a profile that starts `DTS-HD MA`, `dst`, `dsd_*`, any `pcm_*`,
+    AIFF's included): FLAC, its sample format kept where FLAC holds it (16 bits as 16,
+    24 as 24), `.flac`, `audio/flac`. DSD (`dst` and `dsd_*`) has no sample format to
+    keep: it becomes 24 bits at 88,200 Hz (`-sample_fmt s32 -ar 88200
+    -bits_per_raw_sample 24`).
   - Anything else: Opus in Ogg (`.opus`) at the bit rate above.
-  - Its attached pictures that are PNG or JPEG are copied into FLAC, M4A and MP3
-    (`-c:v copy -disposition:v attached_pic`); Ogg gets none.
+  - Its attached pictures go into FLAC, M4A and MP3, PNG and JPEG copied and any other
+    encoded as PNG (`-c:v:<n> copy` or `png`, `-disposition:v attached_pic`); Ogg gets
+    none. When a sound with a picture to encode fails for good, it is converted once more
+    without the pictures to encode: `ffmpeg` may not decode one.
+- **Load** (owner's choice, 2026-12-28): every `ffmpeg` a conversion runs has a low
+  priority, niceness 10 on Unix (set as it starts) and `BELOW_NORMAL_PRIORITY_CLASS` on
+  Windows, so that it gives way to the rest of the machine; an SVT-AV1 encode takes
+  `lp=3`, and an AVIF's encoder half the cores, at least one (`image`'s `rayon` feature):
+  ravif encodes the colour and the alpha side by side, so a picture with alpha gives each
+  a quarter. A 12 MP phone photo took 7.6 s on one thread and 2.3 s on 6, for a file of the
+  same size (0.98 MB; release build, one run each, 2026-12-28). The encoder runs in the
+  server, at its own priority. The thumbnails' `ffmpeg` is left as it is.
 - **Running it**: one `ffmpeg` (`-v error -nostdin`, with `SVT_LOG=1` so that SVT-AV1
   prints only its errors) writes the staged file and reports
   progress on its standard output ([Jobs](#jobs)); the conversion's size and duration
@@ -885,6 +944,10 @@ at 2.4 to 13.5 Mbit/s, none above its source's own bit rate. The scores are agai
 sources that are lossy already. The clips are VP8 and VP9: no phone HEVC or HDR clip was
 measured, and a 10-bit encode's speed is not known.
 
+`lp`, measured on 2026-12-28 on the same desktop with another build running: 4 s of
+1080p `testsrc2` with noise at preset 6 and CRF 24, one run each. `lp` 2 took 8.1 s at
+264 % CPU, 3 6.7 s at 390 %, 4 6.5 s at 438 %, 5 5.9 s at 476 % and 6 6.6 s at 430 %.
+
 ### From a file to a ready item
 
 - The commit makes the item [processing](#items) and enqueues `probe`. The probe
@@ -897,7 +960,7 @@ measured, and a 10-bit encode's speed is not known.
   definition and is never converted: a page that arrives with its original and its
   conversion, as an [import](#export)'s does, has nothing to convert.
 - **`convert`**: one job per page to convert, one running at a time, since a video
-  encode uses every core. It writes the conversion through a `BlobWriter`, then in one
+  encode takes most of the machine ([Converting](#converting), "Load"). It writes the conversion through a `BlobWriter`, then in one
   write adds it as a version of the page, makes it the default, and marks the file
   that was added as the page's original ([Jobs](#jobs)). A video's or a sound's reports
   progress as any job does, for the upload list to show (owner's choice, 2026-12-16);
@@ -907,8 +970,9 @@ measured, and a 10-bit encode's speed is not known.
   `convert` also publishes a `converting` event ([Events](#events)) with the item,
   the time encoded and the whole length, to the streams a ready notice would reach,
   which the upload list ties to its row (owner's choice, 2026-12-17, over naming the
-  item on `job` events, which go to every stream). A conversion cannot be cancelled
-  (an issue).
+  item on `job` events, which go to every stream). A conversion stops when the server
+  stops, and when its item is deleted for good ([Jobs](#jobs)). An item still processing
+  cannot yet be cancelled by a call of its own (issue #407).
 - **Refusing.** An item is refused when its probe finds a file that is neither in the
   set nor convertible, when a conversion fails for good, and when its `probe` or a
   `convert` ends in any way but success: failed for good (a missing `ffprobe`, a last
@@ -1028,13 +1092,14 @@ measured, and a 10-bit encode's speed is not known.
     trade places when the display matrix (`side_data_list`, "Display
     Matrix", `rotation`; else the older `rotate` tag) turns it 90 or 270 degrees (the
     rotation rounded to the nearest 90). An `image` keeps its size, apart from a photo's
-    EXIF orientation below, so nothing is turned twice. With
+    EXIF orientation below, or a HEIF's or AVIF's own turn, so nothing is turned twice. With
     none and an audio stream the file is `audio`; with neither the commit's guess stays.
     A gif of more than one frame, or an apng (ffprobe's apng demuxer is used only for
     an animated PNG, and gives no frame count), is `animation`; the format `image2`, one
     ending `_pipe`, or a one-frame gif, is `image`; any other video stream is `video`.
     An AVIF, HEIC or HEIF reaches ffprobe as an MP4, so in the MP4 formats the
-    `major_brand` tag decides first: `avif`, `heic`, `heix`, `heim`, `heis` and `mif1`
+    `major_brand` tag decides first: `avif`, `heic`, `heix`, `heim`, `heis`, `mif1`,
+    `avci`, `vvic` and `jpeg` (the last three hold H.264, VVC and JPEG)
     are `image` (`image/avif`, `image/heic`, `image/heif`); `avis`, `msf1` and `hevc` are
     `animation`; the format `ico` is `image`. An animated WebP is reported as 0 by 0
     with no frame count by an ffprobe before 9.0, so for a `webp_pipe` file the probe reads the first 30 bytes:
@@ -1043,13 +1108,21 @@ measured, and a 10-bit encode's speed is not known.
     stream of its own (an iPhone's are 512 by 512), so for these a second run,
     `ffprobe -show_stream_groups`, is read for its default "Tile Grid" group
     (`disposition.default`, the main picture), else its first, whose size replaces the stream's; when that run fails (an `ffprobe` before 7.0 has no such
-    option) the stream's stays. Duration, in milliseconds, is the format's, for video,
+    option) the stream's stays. Such an `image`'s width and height trade places when its
+    primary item's `irot` property turns it a quarter (`embedded::quarter_turned`: `pitm`,
+    then `ipma`'s associations among `ipco`'s boxes); its EXIF orientation only informs,
+    and a file that does not parse is not turned. `ffprobe` 8.1 prints no display matrix
+    for a tile grid, so the file is read. Duration, in milliseconds, is the format's, for video,
     audio and animation. A media type comes from a table of format names (and, for
     Matroska, codecs: `video/webm` when all are VP8, VP9, AV1, Opus or Vorbis; for Ogg,
-    `video/ogg` when it has a picture stream; for ASF, `audio/x-ms-wma` or
+    `video/ogg` when it has a picture stream; for the MP4 family, `audio/mp4` with sound
+    only, else by `major_brand` `video/quicktime` (`qt`), `video/3gpp2` (`3g2…`),
+    `video/3gpp` (`3g…`) or `video/mp4` (a QuickTime file without an `ftyp` box, which gives
+    no brand, is `video/mp4` too); for ASF, `audio/x-ms-wma` or
     `video/x-ms-wmv` by the kind), which holds the convertible formats too; for a
     format not in the table the committed one stays.
-  - What a picture says of itself (`hoard_server::embedded`, for an `image` only) is read
+  - What a picture, an animation or a video of the MP4 family says of itself
+    (`hoard_server::embedded`; of a video only its XMP) is read
     in-process, each field from the first of these that has a value, trimmed, that is
     not blank:
 
@@ -1062,7 +1135,9 @@ measured, and a 10-bit encode's speed is not known.
 
     Keywords are every `dc:subject` of XMP, then every 2:25 of IPTC, each once, the
     first 1,000 ([Tags](#tags) says what they do). They are read from the first page's
-    default version of a new item, so before any conversion.
+    default version of a new item, so before any conversion. For a `video` the XMP comes
+    before `ffprobe`'s tags for the texts and the rating, and after them for the date; for
+    a picture or an animation it comes before them for both.
 
     An XMP text in several languages gives its `x-default`, else its first. A
     description that cameras write by themselves ("SONY DSC", "OLYMPUS DIGITAL CAMERA",
@@ -1072,13 +1147,19 @@ measured, and a 10-bit encode's speed is not known.
     IPTC's 2:55 with 2:60, and `xmp:CreateDate`; a part an XMP date lacks is the
     earliest, and a date without an offset is read in the commit's zone. One of XMP's or
     IPTC's in year 1 or before is none: `0001-01-01` is written for no date.
-  - XMP is found in a JPEG (an APP1 segment; extended XMP is not read), a PNG (an `iTXt`
-    chunk that is not compressed), a WebP, a TIFF (tag 700) and a HEIF or AVIF (the
-    `meta` box's first item of type `application/rdf+xml`); IPTC in a JPEG (APP13,
-    joined over segments) and a TIFF (tag 33723). XMP in a GIF, an animation, a video or
-    a sound, and sidecar files, are not read. These files are anyone's: the reader seeks
+  - XMP is found in a JPEG (an APP1 segment), a PNG (an `iTXt` chunk that is not
+    compressed), a WebP, a TIFF (tag 700), a HEIF or AVIF (the `meta` box's first item of
+    type `application/rdf+xml`), a GIF (the application extension `XMP DataXMP` before the
+    first image, without its 258-byte trailer) and a video of the MP4 family (a top-level
+    `uuid` box `BE7ACFCB-97A9-42E8-9C71-999491E3AFAC`, else `moov` / `udta` / `XMP_`);
+    IPTC in a JPEG (APP13, joined over segments) and a TIFF (tag 33723). A JPEG's extended
+    XMP (APP1 segments, the parts of the GUID the standard packet's
+    `xmpNote:HasExtendedXMP` names, all of them or none, at most 4 MiB) is a packet of its
+    own that fills what the standard one lacks; keywords are the standard's, then its
+    own. XMP in any other video or in a sound, sidecar files, and the properties for
+    copyright, places and people, are not read. These files are anyone's: the reader seeks
     to what it wants and checks every length against the file, a packet over 4 MiB is
-    none, a file is walked through 100,000 segments, chunks or boxes at most, and XMP
+    none, a file is walked through 100,000 segments, chunks or boxes at most (a GIF's sub-blocks, a packet's text among them, through 4,194,304), and XMP
     with a DTD, over 100,000 nodes, over 1000 namespace declarations or over 5000 `=`
     between one `<` and the next is none (roxmltree copies the list of namespaces in scope
     for each element that declares one, which could take gigabytes, and compares an
@@ -1095,8 +1176,13 @@ measured, and a 10-bit encode's speed is not known.
     moment, `creation_time` (when it was muxed), a `date` that is a year or a day. A
     moment is RFC 3339, or ISO 8601 with a `+hhmm` offset as Apple writes it; a year or a
     day is midnight in the zone. `ffprobe` names the
-    `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so theirs is not
-    read either.
+    `DESCRIPTION` of an Ogg or a FLAC `comment`, as it does a comment, so the probe reads
+    it itself where the tags give no description (`embedded::vorbis`): the first
+    non-blank `DESCRIPTION`, its name in any case, of a FLAC's comment block or of the
+    second packet of an Ogg's first Vorbis, Opus or FLAC stream; an ID3v2 tag before either
+    is read past. A comment block of over
+    4 MiB is none, but its `METADATA_BLOCK_PICTURE`s are read past and do not count, up
+    to 64 MiB in all. A `comment` is not a description.
   - A sound's cover ([decision
     0092](../decisions/0092-what-a-files-own-metadata-fills.md)) is its first attached
     picture that is a JPEG or a PNG, taken out as it is by `ffmpeg -map 0:<index> -c
@@ -1106,7 +1192,8 @@ measured, and a 10-bit encode's speed is not known.
     has it whatever its new container holds. An item that is ready gets none.
   - Item-level fields come from the default version of the first page only, and only
     where empty: a value set by hand, before or after, is never overwritten. Keywords'
-    tags are added beside those of the commit. The probe
+    tags are added beside those of the commit. A title, artist or album is cut at 1,000
+    characters and a description at 10,000, wherever it came from, and then trimmed. The probe
     does not touch the item's changed date or changed by. Running it again changes
     nothing.
 
@@ -1154,7 +1241,7 @@ measured, and a 10-bit encode's speed is not known.
     (Lanczos3) so that the long edge is the size or the original's long edge if that is
     less (so a 2:1 cut-out of a long picture may be enlarged a little, never a picture
     as a whole), the short edge rounded and at least 1, then encoded with `AvifEncoder`
-    at speed 8, quality 70, on one thread: RGBA when the picture has alpha, else RGB.
+    at speed 8, quality 70, on one thread, and one more for the alpha: RGBA when the picture has alpha, else RGB.
   - Debug builds compile rav1e and ravif optimised (`[profile.dev.package]` in the
     workspace `Cargo.toml`), so tests encode in reasonable time.
 
@@ -2182,9 +2269,9 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
 |---|---|---|
 | `GET /api/fields` | `view` | Every custom field, by lowercase name: `id`, `key`, `name`, `type` (`text`, `number`, `date`, `url`, `choice`, `yes_no`) and `choices` (`id` and `name`, in order; empty unless a choice field), as a JSON array |
 | `POST /api/fields` | `define_fields` | 201 with the `Field` made from `key`, `name`, `type` and, for `choice`, `choices` (names, at least one). `invalid_request` for a key the query language cannot write or that holds a control character, a built-in key, a query keyword or a sort word (`random`, `trashed`), one over 64 characters, an empty, over-long or control-character name, `choices` on another type or none on a choice, an unknown type; `name_taken` for a key or name another field has, or two choices the same ignoring case |
-| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
+| `PATCH /api/fields/{id}` | `define_fields` | Renames (`name`), changes the key (`key`) and the type (`type`), and adds (`add_choices`, names), renames (`rename_choices`, `id` and `name`) and removes (`remove_choices`, IDs) choices, all or none, applied in the order choices removed, renamed, added, then name, key, type; the `Field`. A changed key rewrites the smart collections' saved sorts that name the field, and a changed key or renamed choice their queries ([Collections](#collections)). A type that differs while any item has a value for the field, and removing a choice an item uses, are `in_use`; a choice that is not the field's, choices added to a field that is not a choice after the change, and a change that would leave a choice field with no choice are `invalid_request`; a key or name another field has is `name_taken` |
 | `DELETE /api/fields/{id}` | `define_fields` | 204; the field, its choices and every item's value for it are deleted |
-| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). An unknown key, a built-in key that cannot be edited, a key given twice and a value of the wrong type are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
+| `PATCH /api/items/{id}/fields` | `edit_items` | `clear` (keys) then `set` (`key` and `value`), all or none, answering 204; a key at most once in the request. Keys are matched by `names::fold`, ignoring case and surrounding whitespace (owner's choice, 2026-12-11). A value is checked against the field's type: a string for text (one that is blank once trimmed clears), a number for a number (an integer only up to 2^53 in size; answered as a decimal), an integer of milliseconds for a date, an absolute URL for a URL (at most 2048 characters, with no whitespace or control characters), the name of one of the choices for a choice, a boolean for yes/no. The editable built-in keys are `title`, `description`, `artist`, `album` and `source` (strings; a blank one clears; `source` takes any text, [decision 0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` (an integer 1 to 5) and `date` (an integer of milliseconds, the content date). A title, artist or album is at most 1,000 characters, and a description, a source or a text field's value at most 10,000. An unknown key, a built-in key that cannot be edited, a key given twice, a value of the wrong type and a text over its bound are `invalid_request`; an item the caller does not see (a trashed one without `triage`) is `not_found`, also for an empty body |
 
 - **Values.** Each custom value is a row of `item_fields` with one typed column
   ([data-model.md](data-model.md#fields)); `fields::change_item` resolves each key by fold
@@ -2197,7 +2284,8 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
   a field.
 - `POST /api/fields`, `PATCH /api/fields/{id}` and `DELETE /api/fields/{id}` publish
   `fields_changed` with the device once their write commits; a refused one publishes
-  nothing. Searching and filtering by a field are under [Search](#search), sorting by one
+  nothing. A `PATCH` that rewrote a smart collection's query publishes
+  `collections_changed` after it. Searching and filtering by a field are under [Search](#search), sorting by one
   under [Grids](#grids).
 
 ### Tags
@@ -2211,7 +2299,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/suggestions` | `view` | The tags that complete `?text=`, as an array of `TagSuggestion` (`id`, `name`, `alias` when an alias matched, `parent` as `{id, name}` or null, `item_count`, `matched`: the run's start and end in bytes in the alias or name matched), at most `limit` (1 to 50, default 8). Blank text is an empty list; `invalid_request` for a `limit` outside 1 to 50, no `text` or one over 128 characters |
 | `POST /api/tags` | `create_tags_and_collections` | 201 with the `Tag` made at the root, or under `parent`; `name_taken` for a name or alias any tag has; `invalid_request` for an empty, over-long or control-character name, or a parent that is no tag |
 | `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
-| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
+| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. Smart collections' queries follow a new name and a removed alias ([Collections](#collections)). A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
 | `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
 | `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
@@ -2219,7 +2307,8 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 - **Announced.** `POST /api/tags`, `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`
   publish `tags_changed` with the device once their write commits; a refused one
   (`name_taken`, `not_found`, `invalid_request`) publishes nothing
-  ([Events](#events)).
+  ([Events](#events)). A `PATCH` that rewrote a smart collection's query publishes
+  `collections_changed` after `tags_changed`.
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. The counts of a range of tags are read in one
@@ -2227,28 +2316,36 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   distinct items counted per tag asked about. A range of 100 with counts takes 87 ms at
   100k items ([Measured](#measured-at-10k-and-100k-items)).
 - **Suggestions** (`tags::suggestions`, owner's choice, 2026-12-09). The text is folded
-  as names are (`names::fold`, trimmed). A name or alias matches when its folded form
-  starts with the text at its start or at the start of a word: after a character that is
-  not part of a word, a part being alphanumeric (`char::is_alphanumeric`) or a combining
-  mark (Unicode category M, through `icu_properties`: folding "İ" leaves a lone dot
-  above, so "stanbul" is not a later word of "İstanbul", and "mon" is none of "Pokémon"
-  in any spelling; owner's choice, 2026-12-11, issue #103). A tag is answered once, by its best
-  match, ranked by an exact name, then a start of the name or alias before a start of
-  a later word, a name before an alias at each; ties go to the tag carrying more items itself, then to
-  the folded name. The order uses each tag's own pairs in `item_tags`, counted by key
-  for the candidates of the ranks that fit in `limit`, and not filtered for the Trash,
-  readiness or sensitivity, so it may differ from the `item_count` shown (read, as the
-  tiles' are, for the tags answered only), and a hidden item can nudge it: sensitive is
-  a viewing preference, not a secret ([auth.md](auth.md)), and the order leaks no more
-  than a tag's presence.
+  as names are (`names::fold`, trimmed), and then, like each name it is compared with,
+  loses its accents: in NFD, without its combining marks (`names::base`, as a text sort
+  compares; owner's choice, 2026-12-28, issue #215), so "pokemon" suggests "Pokémon" and
+  "pokémon" suggests "Pokemon". Text of marks alone suggests nothing. Accents still tell
+  two tag names apart. A name or alias matches when its folded form, so stripped, starts
+  with the text at its start or at the start of a word: after a character that is not
+  part of a word, a part being alphanumeric (`char::is_alphanumeric`) or a combining
+  mark (Unicode category M, through `icu_properties`). Words are told on the folded form
+  with its marks, which folding "İ" leaves alone as a dot above, so "stanbul" is not a
+  later word of "İstanbul", and "mon" is none of "Pokémon" in any spelling (owner's
+  choice, 2026-12-11, issue #103). A tag is answered once, by its best match, ranked by
+  an exact name (equal to the text, accents aside), then a start of the name or alias
+  before a start of a later word, a name before an alias at each, and at each of those a
+  match that holds with the accents typed (nor has a mark right after it) before one that
+  does not; ties go to the tag
+  carrying more items itself, then to the folded name. The order uses each tag's own
+  pairs in `item_tags`, counted by key for the candidates of the ranks that fit in
+  `limit`, and not filtered for the Trash, readiness or sensitivity, so it may differ
+  from the `item_count` shown (read, as the tiles' are, for the tags answered only), and
+  a hidden item can nudge it: sensitive is a viewing preference, not a secret
+  ([auth.md](auth.md)), and the order leaks no more than a tag's presence.
   Matching reads a final sigma `ς` as `σ` on both sides, so that a typed prefix ending in
   a sigma matches (folding gives `ς` only at the end of a word); the stored folded names are
   unchanged. The text's length (at most 128 characters) is counted after trimming.
   The matched run is found on the name or alias as shown: from the start of the word,
-  the shortest run whose fold equals the folded text, or the rest of the word where
-  folding changes length (`ß` and `ss`). The read is every `tag_names` row that contains
-  the folded text (`instr`), ranked in Rust; its time is under
-  [Measured](#measured-at-10k-and-100k-items).
+  the shortest run whose fold without accents equals the text's, with the marks that
+  follow its last letter, or the rest of the word where folding changes length (`ß` and
+  `ss`). The read is every `tag_names` row whose folded name without accents
+  (`hoard_base`, a SQL function) contains the text (`instr`), ranked in Rust; its time is
+  under [Measured](#measured-at-10k-and-100k-items).
 - **Children's snapshot.** `until` is the greatest tag ID among the children when the list
   was first read; a later range sends it back and tags with a greater ID are left out of
   the range and the total. IDs are never given again (`AUTOINCREMENT`), so a deleted
@@ -2270,7 +2367,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   plan), so a very large tag's range costs more than All's. A unit test
   checks the plan.
 - **A file's keywords** (slice `file-tags`). `tags::add_named` puts on an item the tags
-  its picture's keywords name ([data-model.md](data-model.md#tags)): each keyword is
+  its file's keywords name ([data-model.md](data-model.md#tags)): each keyword is
   resolved, and one that names no tag and holds a `|` is resolved again by its part after
   the last one. What is no valid name (empty, over 128 characters, with a control
   character) is not looked up, which does not stop the part after the last `|` from
@@ -2336,7 +2433,7 @@ levels of a path in a query's `in:`; a smart collection has no children
 | `GET /api/collections` | `view` | A range of the top-level collections, or with `?parent={id}` of that collection's children, in their manual order, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `collections`, each with its kind and item count. `not_found` for a parent that is no collection; a smart one has no children, so an empty range |
 | `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, a `sort` that does not parse, names a key no field has, or is `collection` or `trashed`, and a body that does not parse |
 | `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
-| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
+| `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. Smart collections' queries follow a new name and a move. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
 | `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
@@ -2372,9 +2469,20 @@ levels of a path in a query's `in:`; a smart collection has no children
   Changing a field's key rewrites, in the same write, every saved sort whose key folds
   to the old one (`collections::rename_sort_key`; owner's choice, 2026-12-11, issue
   #91); a sort stored before this rule keeps its text until then. A field it names may
-  be deleted afterwards, and the grid then falls back to `added:desc`. A stored query is
-  not rewritten: one naming a renamed key, tag or collection has mistakes until it is
-  changed.
+  be deleted afterwards, and the grid then falls back to `added:desc`.
+- **A stored query follows what it names** (`search::names`; owner's choice, 2026-12-28,
+  issue #212): a tag's rename and an alias's removal, a collection's rename and move (and
+  those of one above it), a field's changed key and a choice's rename. In the same write,
+  each name in the text that no longer finds what it found is replaced by the thing's
+  present name (a tag's name, a field's key, a choice's name, a collection's path from
+  the top level), quoted where the printer's rules ask, or where it holds `,` or `..`.
+  The rest of the text stays byte for byte, as does a name that still finds the same
+  thing (an alias, another case). A list holding a name that needs quotes is written as
+  alternatives, `(mood:"very, calm" or mood:happy)`. A name whose thing was deleted
+  stays, a mistake. A query that would then pass 4096 bytes, would not find what it
+  found, or would gain a syntax error (parentheses nested too deep), is left as it was
+  and a warning logged. A user's rename is not followed:
+  `added_by:` and `changed_by:` naming them have mistakes (issue #410).
 - **Children's snapshot.** `until` is the greatest collection ID among the children when
   the list was first read; a later range sends it back and collections with a greater ID
   are left out of the range and the total. IDs are never given again (`AUTOINCREMENT`).
@@ -2824,7 +2932,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
-  | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, or deleted with their subtrees) |
+  | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
   | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
@@ -2934,7 +3042,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   places and not its tags. `PATCH /api/collections/{id}/items` does
   so for the items it files, unfiles or moves ([Collections](#collections)); a
   collection's own changes publish `collections_changed` (`POST`, `PATCH` and `DELETE
-  /api/collections/{id}`), and a field definition's `fields_changed`, each with the
+  /api/collections/{id}`), as does a `PATCH` of a tag or field that rewrote a smart
+  collection's query, after its own notice, and a field definition's `fields_changed`, each with the
   device and each only once its write commits (a refused write publishes nothing, a
   `PATCH` that changes nothing may). `PATCH /api/users/{id}` publishes `me_changed` for
   the changed user, and `PATCH /api/me/device` for the device's user, beside
@@ -3021,7 +3130,7 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   boundary's refusals included, except OPTIONS's, which sets its own, and refuses a
   request without it, OPTIONS excepted, with 412 before it reaches the boundary.
 - A finished upload's bytes are at `Uploads::path`, for the commit's
-  `BlobStore::adopt` ([Ingest](#ingest)).
+  `BlobStore::hash` and `place` ([Ingest](#ingest)).
 - The protocol's small parts (header numbers, the metadata check, base64 for that
   check, the date) are in `api::tus`, with no dependency.
 
@@ -3091,13 +3200,16 @@ The steps, in this order:
    commits naming the same uploads cannot each wait for the other, and hold the claims to
    the end. Read the rows and offsets again, now that nothing is writing them, and refuse
    as in step 2.
+   Then **hash** the file of every upload whose row carries no `blob_id`, in order
+   (`BlobStore::hash`), before the pin, so that a large file holds up no other commit or
+   delete.
 4. **Pin** the blob store (`BlobStore::pin`), so that no blob is removed until the write
    in step 5 has returned, then for each upload in order: if its row already carries
    `blob_id` from an earlier failed commit, reuse that stored blob (checking its file is
-   still in the store); otherwise **adopt** its file into the blob store
-   (`BlobStore::adopt`) and immediately record `blob_id` on the upload row (`rows::set_blob`)
-   while the pin is held (owner's choice, 2026-12-14, issue #96). If an adopt fails before
-   `blob_id` is recorded (or `set_blob` fails), delete only that upload's row when its
+   still in the store); otherwise **place** its hashed file in the blob store
+   (`BlobStore::place`) and immediately record `blob_id` on the upload row (`rows::set_blob`)
+   while the pin is held (owner's choice, 2026-12-14, issue #96). If hashing or placing
+   fails before `blob_id` is recorded (or `set_blob` fails), delete only that upload's row when its
    file is no longer in `uploads/` (`forget`); uploads whose `blob_id` was already
    recorded stay recoverable, and `internal` is answered.
 5. **One write** (`ingest::commit`, through `write_and_publish`): look for a match when
@@ -3323,7 +3435,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::Server` (`lib.rs`) | Opening a library, its database (recovering its jobs and enqueuing `reconcile`), its blob store, its thumbnails, its socket and, unless `local_only`, its network listener (`Server::open`, async), then serving and working jobs until a shutdown future completes (`Server::run`) |
 | `hoard_server::library` | The library directory and its lock; the `library` row; the library's name (`library::name`) |
 | `hoard_server::blobs` | The [blob store](#blob-store) and its [seam](#the-seam): `BlobId`, `BlobStore`, `BlobWriter`, `BlobReader`, and the gate's guards `Pin` and `Removal` |
-| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`, `hoard_fold_value`, `hoard_sort_key`, `hoard_shuffle`, `hoard_name`, `hoard_key`, `hoard_blank`), `db::migrations` with the runner and the list, and `db::copies`, the [copy made before migrating](#migrations) |
+| `hoard_server::db` | The [database](#database-access): `Database` with its writer and readers, `db::Error`, `db::add_functions` (the SQL functions every connection has: `hoard_fold`, `hoard_fold_value`, `hoard_sort_key`, `hoard_base`, `hoard_shuffle`, `hoard_name`, `hoard_key`, `hoard_blank`), `db::migrations` with the runner and the list, and `db::copies`, the [copy made before migrating](#migrations) |
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
@@ -3331,7 +3443,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
 | `hoard_server::formats` | Which files the library takes, and how each is judged ([Formats](#formats)) |
 | `hoard_server::probe`, `hoard_server::convert` | The `probe` and `convert` jobs ([Jobs](#jobs)) |
-| `hoard_server::embedded` | What a picture's file says of itself ([Derivatives](#derivatives)): `of_picture`, called by the `probe` job, with its parts `container` (finding the packets), `xmp` and `iptc` |
+| `hoard_server::embedded` | What a file says of itself ([Derivatives](#derivatives)), each called by the `probe` job: `of_file` (a picture, an animation or a video), `quarter_turned` (a HEIF's or AVIF's turn) and `vorbis::description` (a FLAC's or an Ogg's), with its parts `container` (finding the packets and the turn), `xmp`, `iptc` and `vorbis` |
 | `hoard_server::events` | The [event hub](#events), `Events`: publishing, the ring, subscriptions, the keep-alive interval. `api::events` serves it as `GET /api/events` |
 | `hoard_server::local_endpoint` | The local socket, or on Windows the pipe, the [seam](#listening) |
 | `hoard_server::platform` | What is asked of the operating system, one file per system ([On Windows](#on-windows)) |
@@ -3479,7 +3591,10 @@ state.database.write(move |tx| tags::delete(tx, id)).await?;
    is long, and return `Failure::retry` for what may pass, `Failure::permanent` for what
    will not, and `Failure::stopped` when it gives up because `is_stopping()`. A
    `db::Error` converts into a retryable failure. Make running it twice the same as
-   running it once.
+   running it once. Work that must not be left half-done when the job is dropped at the
+   stop deadline, such as a write with the files it removes or the notice it publishes,
+   goes in `context.step(...)`, never in a `tokio::spawn` of its own, which the stop
+   would not wait for ([Stopping](#jobs)). Keep a step well under its three seconds.
 3. Register it in `jobs::kinds()`, one line: a kind that is not there is never run.
 4. Enqueue it in the transaction of the change that needs it:
 
@@ -3492,4 +3607,6 @@ state.database.write(move |tx| {
 ```
 
 5. Test the kind's `run` directly, and its enqueuing through the change that does it.
-   The runner's own behaviour is tested in `jobs::tests`, with scripted kinds.
+   The runner's own behaviour is tested in `jobs::tests`, with scripted kinds. To be
+   tested without its programs (`Server::with_programs`), a kind has to take their names
+   from `Context::programs()`, which only `probe` does so far.

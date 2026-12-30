@@ -9,6 +9,7 @@
 
 mod clock;
 mod runner;
+mod steps;
 #[cfg(test)]
 mod tests;
 
@@ -26,17 +27,23 @@ use tokio::sync::{broadcast, watch};
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
 use crate::events::{Events, Notice};
+use crate::probe::Programs;
 use crate::thumbnails::Thumbnails;
 
 pub use runner::{Jobs, Runner};
 
 pub(crate) use clock::Clock;
+use steps::Steps;
 
 /// A job's ID: its row's, never reused.
 pub type JobId = i64;
 
 /// The longest a failed job waits before it is tried again.
 pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
+
+/// How long past the stop deadline a step a job began ([`Context::step`]) may take to
+/// finish before it is cut off.
+pub const STEP_GRACE: Duration = Duration::from_secs(3);
 
 /// A kind of job. The value is the job itself: it is stored as JSON in its row when
 /// enqueued, and rebuilt from there to run, maybe after a restart.
@@ -61,7 +68,11 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
     /// Writes in the transaction that ends this job, after its own row is written, on
     /// success and on failing for good alike, which `outcome` tells; never on a retry or
     /// a requeue. What it answers is published on the event hub once that transaction
-    /// has committed. If the write fails, the job has not ended: it is retried.
+    /// has committed. If the write fails it is tried again without running the job again,
+    /// so this may be called several times for one ending. When every try fails, the job
+    /// runs again after the next stop or start, unless the server crashes first while the
+    /// job was at its last attempt: recovery then fails it, without calling this, and the
+    /// ready sweep refuses its item (or makes it ready, for a `thumbnails` job).
     fn ended(&self, tx: &Transaction<'_>, outcome: Outcome) -> Result<Option<Notice>, db::Error> {
         let _ = (tx, outcome);
         Ok(None)
@@ -190,9 +201,11 @@ pub struct Context {
     blobs: BlobStore,
     thumbnails: Thumbnails,
     hub: Events,
+    programs: Programs,
     events: broadcast::Sender<Event>,
     /// When the runner must be done by, once it is stopping.
     stop: watch::Receiver<Option<Instant>>,
+    steps: Steps,
 }
 
 impl Context {
@@ -217,6 +230,12 @@ impl Context {
     /// The library's thumbnails.
     pub fn thumbnails(&self) -> &Thumbnails {
         &self.thumbnails
+    }
+
+    /// The names of the programs a job is to run. Only `probe` takes them from here so
+    /// far; `convert` and `thumbnails` find theirs on the `PATH`.
+    pub fn programs(&self) -> Programs {
+        self.programs
     }
 
     /// The server's event hub, for a job that changes what clients show. Such a change is
@@ -249,6 +268,25 @@ impl Context {
         // An error means the runner is gone, which stops the job anyway.
         let _ = stop.wait_for(Option::is_some).await;
     }
+
+    /// Runs `step` in a task of its own, so that a job dropped at the stop deadline still
+    /// finishes the step it began: a write with the files it removes or the notice it
+    /// publishes, say. The stop waits for it up to [`STEP_GRACE`] past the deadline, then
+    /// drops it at its next await. A panic in it resumes here; one that was cut off is
+    /// [`Failure::stopped`].
+    pub async fn step<T, F>(&self, step: F) -> Result<T, Failure>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, Failure>> + Send + 'static,
+    {
+        match self.steps.spawn(step).await {
+            Ok(Some(done)) => done,
+            Ok(None) => Err(Failure::stopped()),
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // Only a runtime that is shutting down cancels the task.
+            Err(_) => Err(Failure::stopped()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -276,8 +314,10 @@ impl Context {
             blobs,
             thumbnails,
             hub,
+            programs: Programs::default(),
             events,
             stop: stopping,
+            steps: Steps::new(),
         };
         (context, received, stop)
     }

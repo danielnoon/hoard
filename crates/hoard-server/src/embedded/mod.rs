@@ -1,18 +1,20 @@
-//! What a picture's file says of itself: its title, description, artist, rating, date
-//! and keywords, read from its XMP, its IPTC and its EXIF (docs/design/server.md, "Probing, as
-//! built"; decision 0092). The `probe` job fills an item's empty fields from it, and
+//! What a picture's, an animation's or a video's file says of itself: its title,
+//! description, artist, rating, date and keywords, read from its XMP, its IPTC and its
+//! EXIF (docs/design/server.md, "Probing"; decision 0092). The `probe` job fills an item's empty fields from it, and
 //! tags it by the keywords.
 //!
 //! The file is anyone's. What does not parse says nothing, and is never an error.
 
 mod container;
 mod iptc;
+pub mod vorbis;
 mod xmp;
 
 use std::collections::HashSet;
 use std::fs::File;
 use std::path::Path;
 
+use container::Packets;
 use exif::{Context, Exif, In, Tag, Value};
 use jiff::tz::TimeZone;
 
@@ -44,7 +46,7 @@ const MAX_KEYWORDS: usize = 1000;
 /// How the path that DJI's cameras write as a description starts, in lower case.
 const CAMERA_PATH: &str = "dcim\\";
 
-/// What a picture says of itself. A text is trimmed and never blank.
+/// What a file says of itself. A text is trimmed and never blank.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Embedded {
     pub title: Option<String>,
@@ -58,18 +60,35 @@ pub struct Embedded {
     pub keywords: Vec<String>,
 }
 
-/// Reads the picture at `path`, whose EXIF is `exif`. Each field is the first there is of
-/// its XMP, its IPTC and its EXIF, but the date, which is the EXIF's first, and the
-/// keywords, which are every one of XMP's and IPTC's. A date
-/// without an offset is read in `zone`. Reads the file on this thread.
-pub fn of_picture(path: &Path, exif: Option<&Exif>, zone: &TimeZone) -> Embedded {
-    let found = File::open(path).map(container::packets).unwrap_or_default();
+/// Reads the file at `path`, a picture or an animation with `exif` for its EXIF, or, with
+/// `video`, a video of the MP4 family, of which only XMP is read. Each field is the first
+/// there is of its XMP, its IPTC and its EXIF, but the date, which is the EXIF's first,
+/// and the keywords, which are every one of XMP's and IPTC's. A date without an offset
+/// is read in `zone`. Reads the file on this thread.
+pub fn of_file(path: &Path, video: bool, exif: Option<&Exif>, zone: &TimeZone) -> Embedded {
+    let mut file = File::open(path).ok();
+    let mut found = match &mut file {
+        Some(file) if video => Packets::of_xmp(container::video_xmp(file)),
+        Some(file) => container::packets(file),
+        None => Packets::default(),
+    };
     let in_exif = |tag| exif.and_then(|exif| tag_bytes(exif, tag));
-    let xmp = found
+    let mut xmp = found
         .xmp
+        .take()
         .or_else(|| in_exif(TIFF_XMP))
         .and_then(|packet| xmp::parse(&packet))
         .unwrap_or_default();
+    if let Some(guid) = xmp.extended.take()
+        && let Some(more) = file
+            .as_mut()
+            .and_then(|file| found.extended(file, &guid))
+            .and_then(|packet| xmp::parse(&packet))
+    {
+        // What is of no use in the standard packet is what it lacks.
+        drop_unusable(&mut xmp, zone);
+        xmp = xmp.filled_by(more);
+    }
     let iptc = found
         .iptc
         .or_else(|| in_exif(TIFF_IPTC))
@@ -102,6 +121,23 @@ pub fn of_picture(path: &Path, exif: Option<&Exif>, zone: &TimeZone) -> Embedded
             .or_else(|| xmp_date(&xmp.created)),
         keywords: each_once(xmp.keywords.into_iter().chain(iptc.keywords)),
     }
+}
+
+/// Takes out of `xmp` a description a camera writes, and each date that does not parse.
+fn drop_unusable(xmp: &mut xmp::Xmp, zone: &TimeZone) {
+    xmp.description = xmp
+        .description
+        .take()
+        .filter(|text| !is_written_by_cameras(text));
+    for date in xmp.taken.iter_mut().chain([&mut xmp.created]) {
+        *date = date.take().filter(|text| xmp::date(text, zone).is_some());
+    }
+}
+
+/// Whether the HEIF or AVIF at `path` is shown turned a quarter; `None` when it is no
+/// HEIF, or does not parse. Reads the file on this thread.
+pub fn quarter_turned(path: &Path) -> Option<bool> {
+    container::quarter_turned(File::open(path).ok()?)
 }
 
 /// The first [`MAX_KEYWORDS`] of `keywords`, without repeats.
@@ -179,7 +215,10 @@ fn tag_bytes(exif: &Exif, tag: Tag) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::container::tests::{a_heif, a_jpeg, a_png, a_webp};
+    use super::container::tests::{
+        GUID, a_gif, a_heif, a_jpeg, a_jpeg_extended, a_mov, a_png, a_webp, an_animated_webp,
+        an_mp4,
+    };
     use super::iptc::tests::record;
     use super::xmp::tests::packet;
     use super::*;
@@ -224,7 +263,7 @@ mod tests {
         let scratch = Scratch::new();
         let path = scratch.path().join("picture");
         std::fs::write(&path, bytes).unwrap();
-        of_picture(&path, exif.as_ref(), &TimeZone::UTC)
+        of_file(&path, false, exif.as_ref(), &TimeZone::UTC)
     }
 
     fn at(moment: &str) -> Option<i64> {
@@ -385,6 +424,88 @@ mod tests {
     }
 
     #[test]
+    fn xmp_fills_an_item_from_an_animation_and_a_video() {
+        let xmp = packet(
+            "xmp:Rating='4' xmp:CreateDate='2004'",
+            "<dc:title>XMP title</dc:title><dc:description>XMP text</dc:description>\
+             <dc:creator>XMP artist</dc:creator>\
+             <dc:subject><rdf:Bag><rdf:li>Heron</rdf:li></rdf:Bag></dc:subject>",
+        );
+        let xmp = xmp.as_bytes();
+        let whole = Embedded {
+            title: some("XMP title"),
+            description: some("XMP text"),
+            artist: some("XMP artist"),
+            rating: Some(4),
+            date: at("2004-01-01T00:00:00Z"),
+            keywords: vec!["Heron".into()],
+        };
+        // An animated AVIF's XMP is an item of its `meta` box, as a HEIF's is.
+        let mut avis = a_heif(xmp, false);
+        avis[8..12].copy_from_slice(b"avis");
+        for file in [an_animated_webp(xmp), a_gif(xmp), avis] {
+            assert_eq!(read(&file, vec![]), whole);
+        }
+        for file in [an_mp4(xmp), a_mov(xmp)] {
+            let scratch = Scratch::new();
+            let path = scratch.path().join("video");
+            std::fs::write(&path, file).unwrap();
+            assert_eq!(of_file(&path, true, None, &TimeZone::UTC), whole);
+        }
+    }
+
+    #[test]
+    fn extended_xmp_fills_what_the_standard_packet_lacks() {
+        let subject = |name: &str| {
+            format!("<dc:subject><rdf:Bag><rdf:li>{name}</rdf:li></rdf:Bag></dc:subject>")
+        };
+        let note = format!("xmlns:n='http://ns.adobe.com/xmp/note/' n:HasExtendedXMP='{GUID}'");
+        let standard = packet(
+            &note,
+            &format!("<dc:title>Standard</dc:title>{}", subject("Heron")),
+        );
+        let extended = packet(
+            "xmp:Rating='2'",
+            &format!(
+                "<dc:title>Extended</dc:title><dc:creator>Ann</dc:creator>{}",
+                subject("Harbour")
+            ),
+        );
+        let read_of = |standard: &str| {
+            read(
+                &a_jpeg_extended(standard.as_bytes(), extended.as_bytes()),
+                vec![],
+            )
+        };
+        let found = read_of(&standard);
+        assert_eq!(found.title, some("Standard"));
+        assert_eq!(found.artist, some("Ann"));
+        assert_eq!(found.rating, Some(2));
+        assert_eq!(found.keywords, ["Heron", "Harbour"]);
+        // Named by no standard packet, it is not read.
+        assert_eq!(read_of(&packet("", "")), Embedded::default());
+    }
+
+    #[test]
+    fn what_the_standard_packet_cannot_give_the_extended_one_does() {
+        let note = format!("xmlns:n='http://ns.adobe.com/xmp/note/' n:HasExtendedXMP='{GUID}'");
+        let standard = packet(
+            &format!("{note} exif:DateTimeOriginal='soon' xmp:CreateDate='never'"),
+            "<dc:description>SONY DSC</dc:description>",
+        );
+        let extended = packet(
+            "exif:DateTimeOriginal='2001' xmp:CreateDate='2004'",
+            "<dc:description>By the sea</dc:description>",
+        );
+        let found = read(
+            &a_jpeg_extended(standard.as_bytes(), extended.as_bytes()),
+            vec![],
+        );
+        assert_eq!(found.description, some("By the sea"));
+        assert_eq!(found.date, at("2001-01-01T00:00:00Z"));
+    }
+
+    #[test]
     fn a_tiffs_xmp_and_iptc_are_its_tags() {
         let xmp = full_xmp().into_bytes();
         for (xmp, title) in [
@@ -416,7 +537,7 @@ mod tests {
             let scratch = crate::scratch::Scratch::new();
             let empty = scratch.path().join("empty");
             std::fs::write(&empty, b"").unwrap();
-            let found = of_picture(&empty, Some(&exif), &TimeZone::UTC);
+            let found = of_file(&empty, false, Some(&exif), &TimeZone::UTC);
             assert_eq!(found.title, some("IPTC title"));
         }
     }
@@ -496,7 +617,7 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/media/photoshop.jpg");
         let exif = probe::read_exif(Path::new(path));
         assert_eq!(
-            of_picture(Path::new(path), exif.as_ref(), &TimeZone::UTC),
+            of_file(Path::new(path), false, exif.as_ref(), &TimeZone::UTC),
             Embedded {
                 title: some("Test document title string for metadata-extractor"),
                 description: some("Test description string for metadata-extractor"),

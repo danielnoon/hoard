@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use rusqlite::types::Value;
 
 use crate::fields;
-use crate::names::{fold, is_mark};
+use crate::names::{base, fold};
 use crate::search::compile::{bind, value_sql};
 use crate::search::validate::{Key, Of, built_in, custom};
 
@@ -250,9 +250,7 @@ pub fn sort_key(text: &str) -> Vec<u8> {
         push_base(&mut key, &folded);
         return key;
     }
-    let decomposed = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().normalize(&folded);
-    let base: String = decomposed.chars().filter(|&c| !is_mark(c)).collect();
-    push_base(&mut key, &base);
+    push_base(&mut key, &base(&folded));
     key.push(0);
     escape(&mut key, &folded);
     key

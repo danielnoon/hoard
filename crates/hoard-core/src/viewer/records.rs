@@ -314,6 +314,8 @@ const TYPE_NAMES: &[(&str, &str)] = &[
     ("video/webm", "WebM"),
     ("video/x-matroska", "Matroska"),
     ("video/quicktime", "QuickTime"),
+    ("video/3gpp", "3GP"),
+    ("video/3gpp2", "3GP"),
     ("video/mpeg", "MPEG"),
     ("video/ogg", "Ogg"),
     ("audio/mpeg", "MP3"),

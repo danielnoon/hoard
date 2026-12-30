@@ -115,13 +115,33 @@ Finishing (`finish-slice`), on f867c669:
   observations are the implementer's.
 - Step 3: every changed file is the plan's (`strings.xml` is generated).
 - Step 4: gnome-screens.md, gnome.md and server.md match the code (32 px corrected).
-- Step 5: the review is running.
+- Step 5: the review of f867c669 has run: one medium and one low finding and four missing
+  tests are under Next step. Filed: #423 (the open list does not try again when the library
+  is back, as the plan has it).
 - For "Not verified": the app was not run through an upgrade, nor a wait of five minutes
   seen; "2 Files Couldn't Be Added" was not seen on screen; dark style, the Flatpak and a
   real session were not tried.
-- To file: in the narrow question a Tab stop shows no focus, and Enter there does nothing
-  (seems `AdwAlertDialog`'s own).
+- Filed: #424 (a Tab stop with no visible focus in the narrow question).
 
 ## Next step
 
-The review's findings, then CI, then the close-out.
+The implementer fixes the review's findings, tests with each:
+
+1. **#267, the rows' pictures hold whole thumbnails.** Each row keeps its 256 px texture,
+   outside the loader's 192 MiB, for every file of a batch, and keeps it after the list is
+   closed. (a) A row holds a texture of its own no larger than it shows: 32 px times the
+   widget's scale factor, cropped as now, made with what GTK or gdk-pixbuf already gives
+   (no new dependency); the size and crop rule pure and tested. (b) When the state has no
+   rows, the list drops its widgets whether or not it is on screen.
+2. **gnome.md, Thumbnails:** the upload list uses the loader too, asks after the tiles on
+   screen, and asks again for a failure the loader remembers.
+3. **Tests.** The rule of what is tried again at the next opening, as a pure function in
+   `progress.rs` (a failure is, a drawn row is not). `thumbnail_of`'s use of the loader over the
+   in-memory client, as far as a test without a display allows: a remembered failure is
+   asked for again, a 404 is not, a dropped request is cancelled. In
+   `hoard-server/tests/binary.rs`, the real binary on a library set back one version says both
+   lines on its standard error as `Upgrade::of_line` reads them, and on an up-to-date one
+   neither (migration 0021 can run twice; say so in the test, and set it back in a way that
+   the next migration will not break silently). `UpgradeBegan` while quitting.
+
+Then CI, then the close-out.

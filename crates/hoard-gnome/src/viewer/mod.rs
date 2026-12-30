@@ -19,7 +19,9 @@ use hoard_core::grid::{GridModel, ItemKind, PathStep, Tile};
 use hoard_core::listener::ListenerError;
 use hoard_core::query::QueryEditor;
 use hoard_core::shell::{Abilities, Place};
-use hoard_core::viewer::{ItemViewer, ViewerItem, ViewerListener, ViewerState, ViewerStatus};
+use hoard_core::viewer::{
+    ItemViewer, ViewerAttachment, ViewerItem, ViewerListener, ViewerState, ViewerStatus,
+};
 
 use crate::grid::layout::kind_icon;
 use crate::grid::thumbnails::{Shown, Thumbnails, Token};
@@ -249,6 +251,11 @@ pub struct ViewerPage {
     /// A sound's page's title and description, under its placeholder.
     sound_title: gtk::Label,
     sound_description: gtk::Label,
+    /// The tinted square of a sound's page, and the cover shown in its place.
+    sound_art: gtk::Box,
+    sound_cover: gtk::Picture,
+    /// The fetch of the item's cover, kept once it was asked for.
+    cover: RefCell<Option<glib::JoinHandle<()>>>,
     controls: Rc<Controls>,
     icon: gtk::Image,
     status: adw::StatusPage,
@@ -410,7 +417,15 @@ impl ViewerPage {
             .margin_start(12)
             .margin_end(12)
             .build();
+        let sound_cover = gtk::Picture::builder()
+            .css_classes(["hoard-viewer-sound-cover"])
+            .overflow(gtk::Overflow::Hidden)
+            .can_shrink(false)
+            .halign(gtk::Align::Center)
+            .visible(false)
+            .build();
         sound_box.append(&sound_art);
+        sound_box.append(&sound_cover);
         sound_title.set_margin_top(18);
         sound_box.append(&sound_title);
         sound_box.append(&sound_description);
@@ -731,6 +746,9 @@ impl ViewerPage {
             video,
             sound_title,
             sound_description,
+            sound_art,
+            sound_cover,
+            cover: RefCell::new(None),
             controls,
             icon,
             status,
@@ -1941,6 +1959,7 @@ impl ViewerPage {
         *self.item.borrow_mut() = state.item.as_ref().map(|item| item.id.clone());
         self.acted.borrow_mut().clear();
         self.stop_loading();
+        self.drop_cover();
         *self.fetched.borrow_mut() = None;
         self.file.set(FileState::Idle);
         if let Some(token) = self.thumbnail_token.take() {
@@ -1999,6 +2018,56 @@ impl ViewerPage {
             loading.abort();
         }
         self.animation.take();
+    }
+
+    /// Fetches the cover of a sound's page once, to be shown in the square's place. A
+    /// failure leaves the square.
+    fn fetch_cover(self: &Rc<Self>, cover: &ViewerAttachment) {
+        if self.cover.borrow().is_some() {
+            return;
+        }
+        let fetched = self.thumbnails.fetch(cover.request.clone());
+        let weak = Rc::downgrade(self);
+        let handle = glib::spawn_future_local(async move {
+            let answer = file::load(fetched, async |_| None).await;
+            let Some(page) = weak.upgrade() else { return };
+            match answer {
+                Answer::Decoded(texture) => page.show_cover(&texture),
+                Answer::CouldNotFetch(failure) => {
+                    eprintln!("hoard-gnome: could not fetch a cover: {failure:?}");
+                }
+                // Logged where it was decoded.
+                Answer::CouldNotDecode | Answer::Animated { .. } => {}
+            }
+        });
+        *self.cover.borrow_mut() = Some(handle);
+    }
+
+    fn show_cover(&self, texture: &gdk::Texture) {
+        let (width, height) = shown::cover_size(texture.width(), texture.height());
+        let (width, height) = (width as f32, height as f32);
+        // A paintable of the size shown, which a picture takes as its natural size.
+        let snapshot = gtk::Snapshot::new();
+        snapshot.append_scaled_texture(
+            texture,
+            gtk::gsk::ScalingFilter::Trilinear,
+            &gtk::graphene::Rect::new(0.0, 0.0, width, height),
+        );
+        let size = gtk::graphene::Size::new(width, height);
+        self.sound_cover
+            .set_paintable(snapshot.to_paintable(Some(&size)).as_ref());
+        self.sound_cover.set_visible(true);
+        self.sound_art.set_visible(false);
+    }
+
+    /// Drops the cover of the item left, and its fetch.
+    fn drop_cover(&self) {
+        if let Some(fetch) = self.cover.borrow_mut().take() {
+            fetch.abort();
+        }
+        self.sound_cover.set_paintable(None::<&gdk::Paintable>);
+        self.sound_cover.set_visible(false);
+        self.sound_art.set_visible(true);
     }
 
     /// Fetches the picture's file when the item is ready and it has not been asked for;
@@ -2112,6 +2181,11 @@ impl ViewerPage {
                     .unwrap_or_default();
                 self.sound_description.set_visible(!description.is_empty());
                 self.sound_description.set_label(&description);
+                if state.status == ViewerStatus::Ready
+                    && let Some(cover) = item.and_then(|item| item.cover.as_ref())
+                {
+                    self.fetch_cover(cover);
+                }
                 self.stack.set_visible_child_name(SOUND);
             }
             Page::Playback if self.first_frame.get() => self.stack.set_visible_child_name(VIDEO),
@@ -2627,6 +2701,7 @@ impl Drop for ViewerPage {
             timer.remove();
         }
         self.stop_loading();
+        self.drop_cover();
         if let Some(token) = self.thumbnail_token.take() {
             self.thumbnails.cancel(token);
         }

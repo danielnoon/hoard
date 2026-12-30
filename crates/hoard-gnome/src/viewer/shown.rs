@@ -174,6 +174,21 @@ pub fn key_actions(
     }
 }
 
+/// The longer side of a sound's cover on its page, in logical pixels.
+const COVER_SIDE: i32 = 240;
+
+/// The size a cover of `width` by `height` pixels is shown at: whole, its longer side
+/// [`COVER_SIDE`], a small one enlarged, and neither side under 1.
+pub fn cover_size(width: i32, height: i32) -> (i32, i32) {
+    let longer = f64::from(width.max(height).max(1));
+    let side = |side: i32| {
+        (f64::from(side) * f64::from(COVER_SIDE) / longer)
+            .round()
+            .max(1.0) as i32
+    };
+    (side(width), side(height))
+}
+
 /// Whether `kind` is shown as a picture.
 pub fn is_picture(kind: ItemKind) -> bool {
     matches!(kind, ItemKind::Image | ItemKind::Animation)
@@ -478,6 +493,17 @@ mod tests {
             page(&ready(ItemKind::Image), FileState::CouldNotDecode, None),
             Page::CantShowImage
         );
+    }
+
+    #[test]
+    fn a_cover_is_whole_with_its_longer_side_240() {
+        assert_eq!(cover_size(1000, 1000), (240, 240));
+        assert_eq!(cover_size(1600, 900), (240, 135));
+        assert_eq!(cover_size(900, 1600), (135, 240));
+        // A small one is enlarged.
+        assert_eq!(cover_size(60, 30), (240, 120));
+        assert_eq!(cover_size(10_000, 3), (240, 1));
+        assert_eq!(cover_size(1, 10_000), (1, 240));
     }
 
     #[test]

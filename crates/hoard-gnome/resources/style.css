@@ -167,6 +167,11 @@ entry.hoard-search-entry.empty > image.right {
   border-radius: 12px;
 }
 
+/* A sound's cover, in the square's place. */
+.hoard-viewer-sound-cover {
+  border-radius: 12px;
+}
+
 .hoard-viewer-media:focus {
   outline: none;
 }

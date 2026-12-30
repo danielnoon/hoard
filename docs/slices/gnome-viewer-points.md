@@ -156,4 +156,4 @@ Approved by the owner, 2026-12-29.
 
 ## Next step
 
-Step 9, the design files (1 to 8 are done).
+The implementer's report; every step is built.

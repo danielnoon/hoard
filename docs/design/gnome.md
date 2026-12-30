@@ -520,7 +520,9 @@ The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took a
 - The viewer fetches the file with the loader's own HTTP client and runtime
   (`Thumbnails::fetch`: over the library's socket, the core's 30 s timeout, cancelled by
   dropping the task), and decodes it on `gio::spawn_blocking` (`viewer/file.rs`). An
-  answer for an item no longer shown is dropped by a counter.
+  answer for an item no longer shown is dropped by a counter. A sound's cover is fetched
+  and decoded the same way, and its task is aborted when the item is left; it is drawn
+  through a paintable of the size shown, which the `GtkPicture` takes as its own.
 - Copy and the two Open in Another App entries need the file itself, on disk:
   `originals.rs` streams the shown file to
   `<user cache dir>/hoard/originals/<item id>/<file name>`, and a converted item's
@@ -539,6 +541,11 @@ The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took a
   loops says. The next frame is asked for while one is showing, and a frame's time counts
   from when it was shown, so a late one does not make those after it race. A delay of 10 ms
   or less is 100 ms, as in browsers. A new frame keeps the zoom and pan.
+- With the desktop's Reduced Motion on (`gtk-interface-reduced-motion`), the frame task
+  starts paused on the first frame. It is read when the animation is opened, not followed
+  while it is open. The play glyph over a paused animation is a `GtkImage` in the
+  media's overlay that takes no pointer
+  ([gnome-screens.md](gnome-screens.md#the-viewer)).
 - The frame task runs on the main loop and holds the page weakly. It is aborted, and the
   loader process with it, when the item is left, the viewer closed, the item trashed or the
   window hidden, and in all four a fetch still on its way is dropped; while the window is
@@ -584,7 +591,8 @@ Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
   bytes; a read behind it or further ahead drops it and opens one there. `unlock` and
   `stop` end a wait; a status other than 206 (or 200 from offset 0), a 206 whose
   `Content-Range` starts elsewhere than asked, a body that ends short or a failed read
-  is a `ResourceError::Read` with the reason, its details named `hoard-read-failed`. A
+  is a `ResourceError::Read` with the reason, its details named `hoard-read-failed`, with
+  a field `reason` naming which of the viewer's failures it is (`shown::FileFailure`). A
   response that has served reads and then fails is opened again once at the same
   offset, since a server may drop one left idle while paused; one that fails before
   serving anything is not.

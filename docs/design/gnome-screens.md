@@ -1029,10 +1029,22 @@ named by its language as GStreamer reports it, or "Track 2" when it has none.
   keyboard focus is on one of them. A video's stay while it is paused; a picture has no
   such state, so its always hide after the three seconds. The hidden pointer is the
   `none` cursor on the media's toolbar view.
+- **A control a press reveals waits for the pointer.** A control that was faded when a
+  press landed on the media takes no pointer until the desktop's double-click time
+  (`gtk-double-click-time`) has passed since that press, so that the second press of a
+  double-click reaches the media, where a control would otherwise have just appeared.
+  A video's first press pauses it, which shows the controls, and the same holds there.
+  Pointer movement within the time does not end the wait, since a double-click jitters
+  (`chrome::takes_pointer`).
 - A sound shows `audio-x-generic-symbolic` on a tinted square (240 px, `#8f7ab3`, the
   class `hoard-viewer-sound-art`), with its title and description under it
-  ([viewer-audio](mockups/gnome/viewer-audio.png) (1)); its cover is to take the square's
-  place (issue #336; [Attachments](#attachments)). Its header and controls do not hide.
+  ([viewer-audio](mockups/gnome/viewer-audio.png) (1)). A sound with a cover shows it in
+  the square's place, whole, its longer side 240 px (a small one enlarged), with its
+  corners rounded by 12 px (`hoard-viewer-sound-cover`, `shown::cover_size`;
+  [Attachments](#attachments)). The square stays for a sound without one, while the cover
+  loads, and when it cannot be fetched or decoded, which is only logged. The cover is
+  fetched once each time the item is shown, as a picture's file is. Its header and
+  controls do not hide.
 - A wait for the file or the stream of more than a second shows an `AdwSpinner` over
   the media ([viewer-states](mockups/gnome/viewer-states.png) (1)). For a video or a
   sound that is until the player first plays, and while it buffers after a seek;
@@ -1082,7 +1094,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press does not count that became a drag (it moved past GTK's drag threshold, even if it came back) or a pinch, or that began before the animation showed. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer. Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer (on a layout where the digits want Shift, such as AZERTY, Ctrl with the main row's 0 and 1 keys alone is Best Fit and Full Size too: `zoom::level_key`). Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 | Move to Trash; in the Trash's viewer, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |
@@ -2044,7 +2056,7 @@ media would be; the header, previous and next stay.
 | State | Icon | Title | Body | Button |
 |---|---|---|---|---|
 | A file this computer cannot decode (2) | The kind's icon | Can't Play This Video; Can't Show This Image; Can't Play This Sound | For a video or a sound: It uses HEVC, which this computer has no decoder for; "This computer has no decoder for its format" when the codec has no name. For an image: This computer cannot decode its format | Open in Another App… |
-| Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence | Try Again |
+| Failed to load (3) | `dialog-warning-symbolic` | Couldn't Load This Item | The reason in a sentence. For a file that could not be read (`shown::FileFailure`): "The library did not answer" for no connection, a time limit or a lost connection; "This device is no longer allowed in this library" for a 401; "This library does not let you see this item" for a 403; "The file could not be loaded" for anything else | Try Again |
 | Deleted for good, here or elsewhere, or no longer seen ([viewer-more](mockups/gnome/viewer-more.png) (2)) | `user-trash-symbolic` | This Item Is Gone | It was deleted from the library | Next Item, or Back to the Grid when there is none |
 | In the Trash, and not opened from it: moved there here and stepped back to, or moved there elsewhere while open ([viewer-trashed](mockups/gnome/viewer-trashed.png) (1)) | `user-trash-symbolic` | In the Trash | This item was moved to the Trash | Restore |
 
@@ -2077,8 +2089,9 @@ media info, through a table of codec names; a codec the table lacks gets "This
 computer has no decoder for its format". A video whose sound has no decoder plays
 without sound (playbin3 plays on). A video file with no video stream shows the
 sound's page. Any other failure is Couldn't Load This
-Item with Try Again, which starts the player again: "The file could not be loaded" when
-reading the file failed, "The file could not be played" otherwise. Seen under Weston
+Item with Try Again, which starts the player again: with the reason above when reading
+the file failed, which the source element's error carries in its details, and "The file
+could not be played" otherwise. Seen under Weston
 (2026-12-15): Can't Play This Video for AV1 with and without a sound track, Can't Play
 This Sound for Opus (both with their decoders turned off by `GST_PLUGIN_FEATURE_RANK`),
 and Couldn't Load This Item with the server stopped through a seek, then Try Again

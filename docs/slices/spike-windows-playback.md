@@ -130,7 +130,7 @@ Steps 1 to 9 are built (2026-12-29) in `spike/windows-playback/` and
 `.github/workflows/spike-windows-playback.yml`. Seen in the virtual machine over SSH, with no
 desktop and no sound card:
 
-- `build.ps1` makes and checks the 34 files and publishes the program (zip 229 MB, mostly the
+- `build.ps1` makes and checks the 28 files and publishes the program (zip 229 MB, mostly the
   Windows App SDK's own libraries).
 - `run.ps1 selftest`: the stream read every file byte for byte, a stalled read was cancelled,
   a cut answer was an error, and FFmpegInteropX opened every file through it but the text file

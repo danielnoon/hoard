@@ -440,12 +440,21 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   answers both counts, which `Server::open` logs when either is above 0. It publishes
   nothing: no stream is open yet, a client reads every place again at its
   (re)connection, and an upload waiting for a refused item reads its 410 then.
-- **`purge`** (`hoard_server::purge::Purge`): emptying the Trash, payload
-  `{until, device}`; concurrency 1, the other settings the defaults. `POST
+- **`purge`** (`hoard_server::purge::Purge`): emptying the Trash or deleting a selection
+  of it, payload `{until, device, named}`, `named` false when absent (so a job an older
+  server enqueued empties the Trash); concurrency 1, the other settings the defaults. `POST
   /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
   `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
   item in the request's own write, which would hold every other write for seconds in a
-  large Trash). It counts the ready items trashed at or before `until` that are not
+  large Trash). `POST /api/trash/delete` enqueues it `named`, with the items it may delete
+  in `purge_items` (migration `0022-purge-items`: `job_id` and `item_id`, the primary key,
+  each a foreign key that deletes its row with its job or item, and an index on `item_id`
+  for the items' cascade). They are a table and not a list in the payload, since a
+  selection of everything can name a whole library and the payload is read whole at every
+  attempt. A named job takes its batches from its rows alone: the next 500 whose item is
+  in the Trash, trashed at or before `until`, ready ones before processing ones, by item
+  ID. A row whose item was restored, or restored and trashed again since, is left alone and
+  goes with the job when it succeeds; nothing else of the job differs. It counts the ready items trashed at or before `until` that are not
   sensitive (the total), then works in batches of at most 500 (`purge::BATCH`), each a
   step (`Context::step`), so that a job dropped at the stop deadline still finishes the batch it began: take the store's
   `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
@@ -559,7 +568,7 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   (`events()`), which `Jobs::recover` takes
   from `Server::open`, so a job reads a file through `BlobStore::local_path` and
   announces its change with `items_changed` and `device: None`, unless it acts for a
-  device, as `purge` does for the one that asked for the emptying, and `probe` and
+  device, as `purge` does for the one that asked for the emptying or the deletion, and `probe` and
   `thumbnails` for the one that committed the item when they make it ready. It also names
   programs a job runs (`programs()`, a `probe::Programs`: `ffprobe` and `ffmpeg`), which
   are those on the `PATH` unless a test names others (`Server::with_programs`). `probe`
@@ -1679,8 +1688,8 @@ processing item and leaves it processing. No `items_changed` names a processing 
 but one that says it was deleted from the Trash: its commit, its probe and any edit to it
 (its states, tags, fields or collections) publish nothing about it, and the notice that
 makes it ready is its first, or the `item_refused` that refuses it its only one. Emptying
-the Trash ([Jobs](#jobs)) and deleting [one item](#trash) in it delete a trashed
-processing item too, naming it in their notices.
+the Trash, deleting a selection of it ([Jobs](#jobs)) and deleting [one item](#trash) in it
+delete a trashed processing item too, naming it in their notices.
 
 `GET /api/items/processing` (`empty_trash`, operation `processing_items`) answers
 `{"count": n}`, `hoard_api::ProcessingItems`: how many items have `processing` set, in
@@ -1705,7 +1714,8 @@ selection is [`PATCH /api/items`](#many-items-at-once).
 
 Designed by `design-gnome-selection` on 2026-12-28 for
 [a selection](interaction.md#a-selection). Built: a selection, `PATCH /api/items` with
-its three changes of state (`change-items`), and the IDs of a range. **Not built:** the
+its three changes of state (`change-items`), the IDs of a range, and deleting a selection
+of the Trash for good (`delete-items`, [Trash](#trash)). **Not built:** the
 edits over a selection and what a selection has in common, below, whose slices write
 their exact schemas here and measure them.
 
@@ -1878,7 +1888,12 @@ the library measured above, of 980,000 untrashed items, takes 36 ms at its start
 This is how a client learns which items a range made by hand
 covers when it has not loaded them ([core.md](core.md#a-selection)).
 
-**Deleting a selection for good** is [Trash](#trash)'s `POST /api/trash/delete`.
+**Deleting a selection for good** is [Trash](#trash)'s `POST /api/trash/delete`, with the
+same 2 s budget for the request, which names the items and enqueues the job. The same test
+(a library of the same million items, its Trash every tenth of them) measured it on
+2026-12-29 on the same desktop, medians of five: 0.22 s by `items`, 100,000 IDs, and
+0.11 s by `all`, the whole Trash of 100,000. The job then deleted them in 27 s, run once,
+with no files of theirs on disk.
 
 ### Pages
 
@@ -2754,7 +2769,7 @@ Search is built.
 - **A smart collection is never of the Trash**: `POST /api/collections` and `PATCH
   /api/collections/{id}` take a query and no scope, as built.
 - **Deleting for good over a search.** `POST /api/trash/delete`
-  ([Trash](#trash)) takes `all` with `in` the Trash, as designed, and with `in` a
+  ([Trash](#trash)) takes `all` with `in` the Trash, as built, and with `in` a
   search whose scope is `trash`; any other `in` stays `invalid_request`.
 - **A saved sort is never random by the apps' doing**
   ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)); the library
@@ -2775,20 +2790,24 @@ A processing item reaches the Trash only by `PATCH /api/items/{id}`; the `purge`
 deletes it with the others, after the ready ones, names it in its notices (issue #198)
 and leaves it out of its progress.
 
-**Designed by `design-gnome-selection` and not built** (2026-12-28): `POST
-/api/trash/delete` (`empty_trash`; operation `delete_items`) deletes a
-[selection](#many-items-at-once) for good. Its body is `of`, a selection; `all` is
-taken only with `in` the Trash, and anything else is `invalid_request`. In one write it
-resolves the selection to the trashed items the caller sees and enqueues a
-[`purge`](#jobs) job for those, with the asking device, answering 202 `{"job": <id>}`
-as `POST /api/trash/empty` does. The job deletes them as it empties the Trash: in
-batches, each announced, an item restored before its batch kept, an item that is not
-in the Trash by then passed over, its progress counting only what every user may know
-of. Unlike an emptying it deletes nothing the caller does not see: "everything in the
-Trash" less some is the caller's Trash. Its progress therefore has no figures when
-every item it deletes is sensitive, and counts only the others when some are. How the
-job holds 100,000 named items is the building slice's to settle. The job is of the kind `purge`, so a client that follows
-an emptying follows this the same way, and cannot tell the two apart.
+`POST /api/trash/delete` (`empty_trash`; operation `delete_items`; built by
+`delete-items`) deletes a [selection](#many-items-at-once) for good. Its body is
+`hoard_api::ItemsDeletion`, `of`, a selection, with no other field; `all` is taken only
+with `in` the Trash (`{"place": "trash"}`), and anything else is `invalid_request`, as are
+the refusals of a selection by `PATCH /api/items`, and nothing is enqueued. The route takes
+a selection's larger body. In one write it enqueues a named [`purge`](#jobs) job, with the
+time read inside the write as `until` and the asking device, resolves the selection
+(`selection::resolve`) and names for the job, in `purge_items`, the items of it that are in
+the Trash and that the caller sees. It answers 202 `{"job": <id>}`, as
+`POST /api/trash/empty` does, whose answer says nothing of an item that was passed over. A
+selection that names none of them still enqueues a job, which ends at once. The job
+deletes them as it empties the Trash: in batches, each announced, an item restored before
+its batch kept, one restored and trashed again after the request kept too, and its progress
+counting only what every user may know of. Unlike an emptying it deletes nothing the
+caller does not see: "everything in the Trash" less some is the caller's Trash. Its
+progress therefore has no figures when every item it deletes is sensitive, and counts
+only the others when some are. The job is of the kind `purge`, so a client that follows an
+emptying follows this the same way, and cannot tell the two apart.
 
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
 `empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the
@@ -3067,7 +3086,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   changed something of a ready item; whichever of an item's `probe` and `thumbnails`
   jobs makes it ready does so with the device that committed the item ([Jobs](#jobs)),
   so that device reloads at once and others read "may have changed". The `purge` job publishes once per batch with
-  the device that asked for the emptying and places `trash`, its sensitive items in a
+  the device that asked for the emptying or the deletion and places `trash`, its sensitive items in a
   notice of their own, its processing items named beside the ready ones ([Jobs](#jobs)).
   `DELETE /api/items/{id}` ([Trash](#trash)) publishes one the same way, naming its item,
   ready or processing, once its files are removed.
@@ -3487,7 +3506,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `crates/hoard-server/migrations/` | The numbered migrations |
 | `hoard_server::thumbnails` | The [thumbnails](#derivatives): `Thumbnails` (the files in `derivatives/`: `open`, `path`, `write`, `remove`, `list`; `AppState` and the jobs' `Context` hold one), `Size`, and the `MakeThumbnails` job with its pipeline in `thumbnails::make` and its sources in `thumbnails::decode` |
 | `hoard_server::jobs` | The [jobs](#jobs): the `Job` trait, `enqueue`, `enqueue_unless_pending`, `kinds()` (every kind the server works) and the runner, `Jobs` |
-| `hoard_server::purge` | Deleting items in the Trash for good: the `Purge` job that empties it and `batch`, one batch's write ([Jobs](#jobs)); `one`, the write that deletes [one item](#trash); `delete_for_good`, the order of gate, write, files and notices both keep. `api::trash` has `POST /api/trash/empty` and `DELETE /api/items/{id}` |
+| `hoard_server::purge` | Deleting items in the Trash for good: the `Purge` job that empties it and `batch`, one batch's write, of the whole Trash or of the items named for it ([Jobs](#jobs)); `one`, the write that deletes [one item](#trash); `delete_for_good`, the order of gate, write, files and notices both keep. `api::trash` has `POST /api/trash/empty`, `POST /api/trash/delete` and `DELETE /api/items/{id}` |
 | `hoard_server::reconcile` | The `Reconcile` job, which holds stored files and deletes thumbnails no row names, puts back held files a row names, folder by folder, and deletes files held for 30 days ([Jobs](#jobs)) |
 | `hoard_server::formats` | Which files the library takes, and how each is judged ([Formats](#formats)) |
 | `hoard_server::probe`, `hoard_server::convert` | The `probe` and `convert` jobs ([Jobs](#jobs)) |

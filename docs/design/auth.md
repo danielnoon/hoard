@@ -19,7 +19,7 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `arrange_collections` | Rename, move, reorder and delete collections; change a smart collection's query (owner's choice, 2026-12-09) | | yes | yes |
 | `manage_tags` | Rename, move, merge or delete tags | | | yes |
 | `define_fields` | Define custom fields | | | yes |
-| `empty_trash` | Empty the Trash; delete one trashed item for good | | | yes |
+| `empty_trash` | Empty the Trash; delete trashed items for good | | | yes |
 | `export_import` | Export and import | | | yes |
 | `administer` | Manage users, invites and devices; server settings | | | yes |
 | `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
@@ -362,6 +362,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `PATCH /api/items` | `triage` | Changes `inbox`, `sensitive` or `trashed` for every item of a selection in one write; 200 with `{count, changed}`. An item the caller does not see is passed over, and nothing in the answer says so. `result_changed` ([server.md](server.md#many-items-at-once)) |
 | `GET /api/items/processing` | `empty_trash` | The number of items still processing, in every place and whoever may see them: `{count}`, nothing else ([server.md](server.md#items)) |
 | `DELETE /api/items/{id}` | `empty_trash` | Deletes for good one item that is in the Trash, and the files nothing else refers to; 204. `not_trashed` for an item that is not in it ([server.md](server.md#trash)) |
+| `POST /api/trash/delete` | `empty_trash` | Enqueues the `purge` job that deletes for good a selection of the Trash, as far as the caller sees it, and the files nothing else refers to; 202 with `{job}` ([server.md](server.md#trash)) |
 | `POST /api/trash/empty` | `empty_trash` | Enqueues the `purge` job that deletes for good every item trashed up to now, and the files nothing else refers to; 202 with `{job}` ([server.md](server.md#trash)) |
 
 `read` and `use` take no credential, since the new device has none; nor do `prove`,

@@ -77,10 +77,10 @@
 
 ## State
 
-Approved by the owner, 2026-12-29 (ahead of its turn). Steps 1 to 3 and the tests of
-`purge.rs` and `tests/purge.rs` are built and pass.
+Approved by the owner, 2026-12-29 (ahead of its turn). Built, steps 1 to 6; every
+acceptance check passes on the implementer's runs (2026-12-29). The scale figures are in
+server.md.
 
 ## Next step
 
-Step 4 (core client, `hoard-dev`), then the scale test's figures, the documents and
-`cargo xtask openapi`.
+The orchestrator's check and review.

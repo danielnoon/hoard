@@ -1214,13 +1214,18 @@ pub fn tags<'a>(report: &'a Report, zone: &TimeZone) -> Tags {
 
 /// The time the content was made: QuickTime's creation date, then a `date` that holds
 /// a moment, then `creation_time` (when the file was muxed), then a `date` that is a
-/// year or a day.
+/// year or a day. One outside [`fields::DATES`] is passed over.
 fn content_date<'a>(find: &impl Fn(&str) -> Option<&'a str>, zone: &TimeZone) -> Option<i64> {
-    let moment = |key: &str| find(key).and_then(parse_moment);
+    let in_range = |at: &i64| fields::DATES.contains(at);
+    let moment = |key: &str| find(key).and_then(parse_moment).filter(in_range);
     moment("com.apple.quicktime.creationdate")
         .or_else(|| moment("date"))
         .or_else(|| moment("creation_time"))
-        .or_else(|| find("date").and_then(|text| parse_date(text, zone)))
+        .or_else(|| {
+            find("date")
+                .and_then(|text| parse_date(text, zone))
+                .filter(in_range)
+        })
 }
 
 /// An RFC 3339 moment, or ISO 8601 with a `+hhmm` offset as Apple writes it, as
@@ -1262,22 +1267,26 @@ pub fn read_exif(path: &Path) -> Option<exif::Exif> {
 }
 
 /// When the photo was taken: `DateTimeOriginal`, else `DateTimeDigitized`, with the
-/// offset the file gives when it gives one, else read in `zone`.
+/// offset the file gives when it gives one, else read in `zone`. One that is no moment
+/// within [`fields::DATES`] is passed over.
 pub fn exif_date(exif: &exif::Exif, zone: &TimeZone) -> Option<i64> {
     let ascii = |tag| match &exif.get_field(tag, exif::In::PRIMARY)?.value {
         exif::Value::Ascii(values) => values.first().cloned(),
         _ => None,
     };
-    // The first that is there and parses.
-    let (mut parsed, offset) = [
+    [
         (exif::Tag::DateTimeOriginal, exif::Tag::OffsetTimeOriginal),
         (exif::Tag::DateTimeDigitized, exif::Tag::OffsetTimeDigitized),
     ]
     .into_iter()
     .find_map(|(taken, offset)| {
-        let parsed = exif::DateTime::from_ascii(&ascii(taken)?).ok()?;
-        Some((parsed, ascii(offset)))
-    })?;
+        exif_moment(&ascii(taken)?, ascii(offset), zone).filter(|at| fields::DATES.contains(at))
+    })
+}
+
+/// An EXIF date and time with its offset, as milliseconds since the epoch.
+fn exif_moment(taken: &[u8], offset: Option<Vec<u8>>, zone: &TimeZone) -> Option<i64> {
+    let mut parsed = exif::DateTime::from_ascii(taken).ok()?;
     if let Some(offset) = offset {
         // A bad offset is as good as none.
         let _ = parsed.parse_offset(&offset);
@@ -1956,6 +1965,31 @@ mod tests {
 
     fn apple_key() -> &'static str {
         "com.apple.quicktime.creationdate"
+    }
+
+    #[test]
+    fn a_tags_date_outside_the_years_1_to_9999_is_no_date() {
+        let muxed = "2024-01-01T00:00:00Z";
+        // The next source is taken.
+        for text in ["0000-06-01T00:00:00Z", "0001-01-01T23:59:59.999Z"] {
+            assert_eq!(
+                dated(json!({apple_key(): text, "creation_time": muxed})),
+                Some(1_704_067_200_000),
+                "{text}"
+            );
+        }
+        for text in ["0000", "0001", "0001-01-01", "9999-12-31"] {
+            assert_eq!(dated(json!({"date": text})), None, "{text}");
+        }
+        assert_eq!(
+            dated(json!({"date": "0001-01-02"})),
+            Some(-62_135_510_400_000)
+        );
+        // The last moment jiff reads, two hours short of the range's end.
+        assert_eq!(
+            dated(json!({"date": "9999-12-30T22:00:00Z"})),
+            Some(253_402_207_200_000)
+        );
     }
 
     #[test]

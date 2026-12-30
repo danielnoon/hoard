@@ -3,6 +3,8 @@
 //! quit and Background Apps' line (docs/design/gnome-screens.md, Progress, When a batch
 //! has finished, Closing while files are being added).
 
+use std::collections::HashSet;
+
 use hoard_core::upload_queue::{
     BatchSummary, UploadFailure, UploadListState, UploadRow, UploadRowState,
 };
@@ -78,14 +80,10 @@ pub fn indicator(state: &UploadListState) -> Indicator {
             finishing: batch.finishing,
         };
     }
-    let failed = state
-        .rows
-        .iter()
-        .filter(|row| matches!(row.state, UploadRowState::Failed { .. }))
-        .count();
+    let failed = failures(state);
     if failed > 0 {
         Indicator::Failed {
-            line: strings::files_not_added(failed as u64),
+            line: strings::files_not_added(failed),
         }
     } else {
         Indicator::None
@@ -102,19 +100,102 @@ pub fn tooltip(indicator: &Indicator) -> &'static str {
     }
 }
 
+/// How many rows are of files that could not be added.
+fn failures(state: &UploadListState) -> u64 {
+    state
+        .rows
+        .iter()
+        .filter(|row| matches!(row.state, UploadRowState::Failed { .. }))
+        .count() as u64
+}
+
 /// The list's head: while anything is unfinished it counts the running batch's files,
-/// otherwise the rows the list shows.
+/// otherwise the rows the list shows, the failed ones apart.
 pub fn list_head(state: &UploadListState) -> String {
     if unfinished(state) {
-        strings::adding_list_head(state.batch.files.into())
-    } else {
-        strings::added_list_head(state.rows.len() as u64)
+        return strings::adding_list_head(state.batch.files.into());
+    }
+    let failed = failures(state);
+    let added = state.rows.len() as u64 - failed;
+    match (added, failed) {
+        (_, 0) => strings::added_list_head(added),
+        (0, _) => strings::notification_files_not_added(failed),
+        _ => strings::added_and_failed_list_head(added, failed),
     }
 }
 
 /// Whether the list's head has Cancel All.
 pub fn can_cancel_all(state: &UploadListState) -> bool {
     unfinished(state)
+}
+
+/// The item whose thumbnail a row shows in place of its kind's icon: an added or already
+/// held file's, when known.
+pub fn wants_thumbnail(row: &UploadRow) -> Option<&str> {
+    match &row.state {
+        UploadRowState::Added { item } | UploadRowState::AlreadyHeld { item } => item.as_deref(),
+        _ => None,
+    }
+}
+
+/// The first row, in the list's order, that wants a thumbnail and is not in `tried`, with
+/// its item: it is added to `tried`.
+pub fn next_thumbnail(rows: &[UploadRow], tried: &mut HashSet<u64>) -> Option<(u64, String)> {
+    let (id, item) = rows
+        .iter()
+        .filter(|row| !tried.contains(&row.id))
+        .find_map(|row| Some((row.id, wants_thumbnail(row)?.to_owned())))?;
+    tried.insert(id);
+    Some((id, item))
+}
+
+/// The side of a row's picture, in pixels before the screen's scale.
+pub const ROW_PICTURE: i32 = 32;
+
+/// The square a row keeps of its thumbnail, and how the thumbnail is drawn into it: scaled
+/// and then moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowPicture {
+    pub side: i32,
+    pub scale: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+/// What a row keeps of a `width` × `height` thumbnail where it shows [`ROW_PICTURE`] at
+/// `scale_factor`.
+pub fn row_picture(width: i32, height: i32, scale_factor: i32) -> RowPicture {
+    let shorter = width.min(height);
+    let side = (ROW_PICTURE * scale_factor).min(shorter);
+    let scale = f64::from(side) / f64::from(shorter);
+    // The middle of the longer side.
+    let offset = |length: i32| (f64::from(side) - f64::from(length) * scale) / 2.0;
+    RowPicture {
+        side,
+        scale,
+        offset_x: offset(width),
+        offset_y: offset(height),
+    }
+}
+
+/// Keeps of `tried`, as the list closes, the files whose row is `drawn`: the others are
+/// asked for again at the next opening.
+pub fn keep_drawn(tried: &mut HashSet<u64>, drawn: impl Fn(u64) -> bool) {
+    tried.retain(|id| drawn(*id));
+}
+
+/// Reads the thumbnails of the rows `next` gives, one at a time, until it gives none, and
+/// draws those there are.
+pub async fn draw_thumbnails<T, F: Future<Output = Option<T>>>(
+    mut next: impl FnMut() -> Option<(u64, String)>,
+    mut read: impl FnMut(String) -> F,
+    mut draw: impl FnMut(u64, T),
+) {
+    while let Some((row, item)) = next() {
+        if let Some(picture) = read(item).await {
+            draw(row, picture);
+        }
+    }
 }
 
 /// What stands at the end of a row.
@@ -305,7 +386,15 @@ pub fn background_line(state: &UploadListState) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::pin::pin;
+
+    use futures_channel::oneshot;
+    use futures_util::FutureExt;
+
     use super::*;
+    use std::collections::HashSet;
+
     use hoard_core::upload_queue::{BatchProgress, Conversion};
 
     fn file(id: u64, size: u64, state: UploadRowState) -> UploadRow {
@@ -466,6 +555,137 @@ mod tests {
         assert_eq!(list_head(&forgotten), "3 Files Added");
         let none = list(Vec::new(), BatchProgress::default());
         assert_eq!(list_head(&none), "0 Files Added");
+    }
+
+    #[test]
+    fn the_head_counts_the_failures_and_says_when_every_file_failed() {
+        let added = || UploadRowState::Added { item: None };
+        let refused = || failed(false, UploadFailure::NotMedia);
+        let head = |states: Vec<UploadRowState>| {
+            let rows: Vec<UploadRow> = states
+                .into_iter()
+                .zip(1..)
+                .map(|(state, id)| file(id, 1, state))
+                .collect();
+            let files = rows.len() as u32;
+            list_head(&list(rows, batch(files, files)))
+        };
+        let some = |ok: usize, bad: usize| {
+            let mut states = vec![added(); ok];
+            states.extend(vec![refused(); bad]);
+            head(states)
+        };
+        assert_eq!(some(10, 2), "10 Files Added, 2 Failed");
+        assert_eq!(some(1, 1), "1 File Added, 1 Failed");
+        assert_eq!(some(1, 2), "1 File Added, 2 Failed");
+        assert_eq!(some(0, 2), "2 Files Couldn't Be Added");
+        assert_eq!(some(0, 1), "1 File Couldn't Be Added");
+        // A file already in the library counts as added.
+        assert_eq!(
+            head(vec![UploadRowState::AlreadyHeld { item: None }, refused()]),
+            "1 File Added, 1 Failed"
+        );
+    }
+
+    fn added(item: &str) -> UploadRowState {
+        UploadRowState::Added {
+            item: Some(item.to_owned()),
+        }
+    }
+
+    #[test]
+    fn a_row_of_a_known_item_that_is_ready_wants_a_thumbnail() {
+        let wants = |state| wants_thumbnail(&file(1, 1, state)).map(str::to_owned);
+        assert_eq!(wants(added("a")).as_deref(), Some("a"));
+        let held = UploadRowState::AlreadyHeld {
+            item: Some("b".to_owned()),
+        };
+        assert_eq!(wants(held).as_deref(), Some("b"));
+        for state in [
+            UploadRowState::Waiting,
+            UploadRowState::Uploading { sent: 1 },
+            UploadRowState::Processing { conversion: None },
+            UploadRowState::Added { item: None },
+            UploadRowState::AlreadyHeld { item: None },
+            failed(true, UploadFailure::NoAnswer),
+        ] {
+            assert_eq!(wants(state.clone()), None, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn thumbnails_are_read_one_at_a_time_in_the_lists_order() {
+        let rows = RefCell::new(vec![
+            file(1, 1, added("a")),
+            file(2, 1, UploadRowState::Waiting),
+            file(3, 1, added("c")),
+            file(4, 1, added("d")),
+        ]);
+        let tried = RefCell::new(HashSet::new());
+        // A scripted reader: each read waits until the test answers it.
+        let reads = RefCell::new(Vec::new());
+        let answers = RefCell::new(Vec::<oneshot::Sender<Option<char>>>::new());
+        let drawn = RefCell::new(Vec::new());
+        let answer = |with| answers.borrow_mut().pop().unwrap().send(with).unwrap();
+        let mut task = pin!(draw_thumbnails(
+            || next_thumbnail(&rows.borrow(), &mut tried.borrow_mut()),
+            |item: String| {
+                let (send, answered) = oneshot::channel();
+                reads.borrow_mut().push(item);
+                answers.borrow_mut().push(send);
+                async { answered.await.ok().flatten() }
+            },
+            |row, picture| drawn.borrow_mut().push((row, picture)),
+        ));
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a"]);
+        // Until the first is answered nothing else is read.
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a"]);
+        answer(Some('A'));
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a", "c"]);
+        // A row that became ready meanwhile is taken in its place in the list, and one
+        // with no picture draws nothing.
+        rows.borrow_mut()[1].state = added("b");
+        answer(None);
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a", "c", "b"]);
+        answer(Some('B'));
+        assert!(task.as_mut().now_or_never().is_none());
+        answer(Some('D'));
+        // Each was tried once, so the task ends.
+        assert!(task.as_mut().now_or_never().is_some());
+        assert_eq!(*reads.borrow(), ["a", "c", "b", "d"]);
+        assert_eq!(*drawn.borrow(), [(1, 'A'), (2, 'B'), (4, 'D')]);
+    }
+
+    #[test]
+    fn a_row_keeps_no_more_of_a_thumbnail_than_it_shows_cropped_to_fill() {
+        let kept = |side, scale, offset_x, offset_y| RowPicture {
+            side,
+            scale,
+            offset_x,
+            offset_y,
+        };
+        // Wide, tall and square, the middle of the longer side.
+        assert_eq!(row_picture(256, 128, 1), kept(32, 0.25, -16.0, 0.0));
+        assert_eq!(row_picture(128, 256, 1), kept(32, 0.25, 0.0, -16.0));
+        assert_eq!(row_picture(256, 256, 2), kept(64, 0.25, 0.0, 0.0));
+        // One smaller than the row shows is not scaled up: the row does that.
+        assert_eq!(row_picture(48, 16, 1), kept(16, 1.0, -16.0, 0.0));
+        assert_eq!(row_picture(20, 40, 2), kept(20, 1.0, 0.0, -10.0));
+    }
+
+    #[test]
+    fn what_has_no_picture_is_tried_again_and_a_drawn_row_is_not() {
+        let rows = [file(1, 1, added("a")), file(2, 1, added("b"))];
+        let mut tried = HashSet::new();
+        while next_thumbnail(&rows, &mut tried).is_some() {}
+        // The first was drawn, the second's could not be had.
+        keep_drawn(&mut tried, |id| id == 1);
+        assert_eq!(next_thumbnail(&rows, &mut tried), Some((2, "b".to_owned())));
+        assert_eq!(next_thumbnail(&rows, &mut tried), None);
     }
 
     #[test]

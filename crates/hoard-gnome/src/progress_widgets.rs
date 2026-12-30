@@ -3,16 +3,23 @@
 //! (docs/design/gnome-screens.md, Progress). What they say is `progress.rs`'s.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use futures_channel::oneshot;
+use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
+use gtk::{gdk, gio, glib};
+use hoard_core::http::HttpRequest;
+use hoard_core::libraries::HoardCore;
 use hoard_core::upload_queue::{UploadListState, UploadQueue, UploadRow, UploadRowState};
 
-use crate::progress::{self, Indicator, RowEnd};
+use crate::grid::thumbnails::{Missing, Shown, Thumbnails, Token};
+use crate::item_actions::read_item;
+use crate::progress::{self, Indicator, ROW_PICTURE, RowEnd};
 use crate::search::Width;
 use crate::strings;
 
@@ -137,10 +144,109 @@ fn row_end(
     }
 }
 
+/// A request to the loader, given up when this is dropped.
+struct Asked<'a> {
+    loader: &'a Thumbnails,
+    token: Token,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        self.loader.cancel(self.token);
+    }
+}
+
+/// The small thumbnail of the item of `id`; none when it has none or it cannot be had.
+async fn thumbnail_of(
+    core: Arc<HoardCore>,
+    loader: Rc<Thumbnails>,
+    id: String,
+) -> Option<gdk::Texture> {
+    let request = read_item(&core, &id).await?.thumbnail?.small;
+    fetched(loader, request).await
+}
+
+/// The texture of `request`'s thumbnail, from the loader's cache or fetched with it.
+/// Dropping the future gives the request up.
+async fn fetched(loader: Rc<Thumbnails>, request: HttpRequest) -> Option<gdk::Texture> {
+    // A failure the loader remembers is asked for again.
+    match loader.known(&request) {
+        Some(Shown::Texture(texture)) => return Some(texture),
+        Some(Shown::Missing(Missing::None)) => return None,
+        Some(Shown::Missing(Missing::Failed)) | None => {}
+    }
+    let (send, answer) = oneshot::channel();
+    let send = Cell::new(Some(send));
+    // No position of a grid: its tiles on screen go first.
+    let token = loader.want(request, u64::MAX, move |shown, _| {
+        if let Some(send) = send.take() {
+            let _ = send.send(shown);
+        }
+    });
+    let _asked = Asked {
+        loader: &loader,
+        token,
+    };
+    match answer.await {
+        Ok(Shown::Texture(texture)) => Some(texture),
+        _ => None,
+    }
+}
+
+/// What a row holds of `texture` at `scale_factor`: a copy no larger than it shows, cropped
+/// to fill its square.
+fn row_texture(texture: &gdk::Texture, scale_factor: i32) -> Option<gdk::Texture> {
+    let (width, height) = (texture.width(), texture.height());
+    let kept = progress::row_picture(width, height, scale_factor);
+    let mut downloader = gdk::TextureDownloader::new(texture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, stride) = downloader.download_bytes();
+    let stride = i32::try_from(stride).ok()?;
+    let whole = Pixbuf::from_bytes(&bytes, Colorspace::Rgb, true, 8, width, height, stride);
+    let small = Pixbuf::new(Colorspace::Rgb, true, 8, kept.side, kept.side)?;
+    whole.scale(
+        &small,
+        0,
+        0,
+        kept.side,
+        kept.side,
+        kept.offset_x,
+        kept.offset_y,
+        kept.scale,
+        kept.scale,
+        InterpType::Bilinear,
+    );
+    let stride = usize::try_from(small.rowstride()).ok()?;
+    let format = gdk::MemoryFormat::R8g8b8a8;
+    let pixels = small.read_pixel_bytes();
+    Some(gdk::MemoryTexture::new(kept.side, kept.side, format, &pixels, stride).upcast())
+}
+
+/// A row's picture: `texture` cropped to fill the square. An overlay over an empty box, so
+/// that the texture's own size asks for no room.
+fn picture(texture: &gdk::Texture) -> gtk::Overlay {
+    let room = gtk::Box::builder()
+        .width_request(ROW_PICTURE)
+        .height_request(ROW_PICTURE)
+        .build();
+    let picture = gtk::Picture::for_paintable(texture);
+    picture.set_content_fit(gtk::ContentFit::Cover);
+    let overlay = gtk::Overlay::builder()
+        .child(&room)
+        .valign(gtk::Align::Center)
+        .overflow(gtk::Overflow::Hidden)
+        .css_classes(["hoard-row-picture"])
+        .build();
+    overlay.add_overlay(&picture);
+    overlay
+}
+
 /// A row of the list as it is held: the file's record, its widget, and the end it has.
 struct Held {
     row: UploadRow,
     widget: adw::ActionRow,
+    /// The kind's icon, until a picture takes its place.
+    icon: Option<gtk::Image>,
     /// The kind of end and the item it shows, with the widget standing there.
     end: (RowEnd, Option<String>, Option<gtk::Widget>),
     /// The item a click on the row shows, read by the row's activation.
@@ -172,6 +278,12 @@ pub struct Progress {
     /// The rows as the list holds them, in order.
     rows: RefCell<Vec<Held>>,
     uploads: RefCell<Option<Arc<UploadQueue>>>,
+    /// What reads the rows' items and fetches their thumbnails, once the core is made.
+    pictures: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
+    /// The files whose thumbnail was asked for since the list was opened.
+    tried: RefCell<HashSet<u64>>,
+    /// The task reading thumbnails, while it runs.
+    reading: RefCell<Option<glib::JoinHandle<()>>>,
     width: Cell<Width>,
     /// Whether the list hangs from the foot (true) or the header's button (false).
     attached: Cell<Option<bool>>,
@@ -302,6 +414,9 @@ impl Progress {
             }),
             rows: RefCell::new(Vec::new()),
             uploads: RefCell::new(None),
+            pictures: RefCell::new(None),
+            tried: RefCell::new(HashSet::new()),
+            reading: RefCell::new(None),
             width: Cell::new(Width::Wide),
             attached: Cell::new(None),
             moving: Cell::new(false),
@@ -339,6 +454,23 @@ impl Progress {
                 }
             }
         });
+        // Items are read only while the list is on screen.
+        this.popover.connect_map({
+            let this = Rc::downgrade(&this);
+            move |_| {
+                if let Some(this) = this.upgrade() {
+                    this.read_thumbnails();
+                }
+            }
+        });
+        this.popover.connect_unmap({
+            let this = Rc::downgrade(&this);
+            move |_| {
+                if let Some(this) = this.upgrade() {
+                    this.stop_reading();
+                }
+            }
+        });
         this.popover.connect_closed({
             let this = Rc::downgrade(&this);
             move |_| {
@@ -373,6 +505,11 @@ impl Progress {
         *self.uploads.borrow_mut() = Some(uploads);
     }
 
+    /// What the rows' thumbnails come from.
+    pub fn set_pictures(&self, core: Arc<HoardCore>, loader: Rc<Thumbnails>) {
+        *self.pictures.borrow_mut() = Some((core, loader));
+    }
+
     /// Opens the list, if there is anything to show.
     pub fn open(&self) {
         if self.visible() {
@@ -399,12 +536,78 @@ impl Progress {
         *self.state.borrow_mut() = state.clone();
         self.show_indicator();
         self.layout();
-        // Nothing left to list: the list closes.
-        if self.popover.is_visible() && state.rows.is_empty() {
+        // Nothing left to list: the list closes, and its rows go, with their pictures,
+        // whether or not it was on screen.
+        if state.rows.is_empty() {
             self.popover.popdown();
+            self.fill_list();
         } else if self.popover.is_visible() {
             self.fill_list();
             self.show_head();
+            self.read_thumbnails();
+        }
+    }
+
+    /// Reads the thumbnails of the rows that want one, one at a time, unless that is being
+    /// done already or the list is not on screen.
+    fn read_thumbnails(self: &Rc<Self>) {
+        if !self.popover.is_mapped() || self.reading.borrow().is_some() {
+            return;
+        }
+        let Some((core, loader)) = self.pictures.borrow().clone() else {
+            return;
+        };
+        let (next, draw, done) = (
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+        );
+        let task = glib::spawn_future_local(async move {
+            progress::draw_thumbnails(
+                move || {
+                    let this = next.upgrade()?;
+                    let state = this.state.borrow();
+                    progress::next_thumbnail(&state.rows, &mut this.tried.borrow_mut())
+                },
+                move |id| thumbnail_of(core.clone(), loader.clone(), id),
+                move |row, texture| {
+                    if let Some(this) = draw.upgrade() {
+                        this.draw_picture(row, &texture);
+                    }
+                },
+            )
+            .await;
+            if let Some(this) = done.upgrade() {
+                this.reading.borrow_mut().take();
+            }
+        });
+        *self.reading.borrow_mut() = Some(task);
+    }
+
+    /// Ends the reading, and has the next opening try again what has no picture.
+    fn stop_reading(&self) {
+        let task = self.reading.borrow_mut().take();
+        if let Some(task) = task {
+            task.abort();
+        }
+        let rows = self.rows.borrow();
+        progress::keep_drawn(&mut self.tried.borrow_mut(), |id| {
+            rows.iter()
+                .any(|held| held.row.id == id && held.icon.is_none())
+        });
+    }
+
+    /// Puts a row-sized copy of `texture` in the place of the icon of the row of file `id`, if it is there.
+    fn draw_picture(&self, id: u64, texture: &gdk::Texture) {
+        let mut rows = self.rows.borrow_mut();
+        let Some(held) = rows.iter_mut().find(|held| held.row.id == id) else {
+            return;
+        };
+        if let Some(small) = row_texture(texture, held.widget.scale_factor())
+            && let Some(icon) = held.icon.take()
+        {
+            held.widget.remove(&icon);
+            held.widget.add_prefix(&picture(&small));
         }
     }
 
@@ -578,14 +781,6 @@ impl Progress {
         }
     }
 
-    /// The item a row's end or click shows: an added or already held file's, when known.
-    fn item_of(row: &UploadRow) -> Option<String> {
-        match &row.state {
-            UploadRowState::Added { item } | UploadRowState::AlreadyHeld { item } => item.clone(),
-            _ => None,
-        }
-    }
-
     /// Makes the end of a row: the actions know the file by its id and read the item when
     /// they are used.
     fn make_end(
@@ -629,7 +824,11 @@ impl Progress {
             .build();
         let (kind, _) = gio::content_type_guess(Some(&row.name), None);
         let icon = gio::content_type_get_symbolic_icon(&kind);
-        widget.add_prefix(&gtk::Image::from_gicon(&icon));
+        let icon = gtk::Image::builder()
+            .gicon(&icon)
+            .width_request(ROW_PICTURE)
+            .build();
+        widget.add_prefix(&icon);
         let item = Rc::new(RefCell::new(None));
         widget.connect_activated({
             let (this, item) = (Rc::downgrade(self), item.clone());
@@ -648,6 +847,7 @@ impl Progress {
                 state: UploadRowState::Waiting,
             },
             widget,
+            icon: Some(icon),
             end: (RowEnd::Nothing, None, None),
             item,
         };
@@ -658,7 +858,7 @@ impl Progress {
     fn update_row(self: &Rc<Self>, held: &mut Held, row: UploadRow) {
         let (second, end) = progress::row(&row);
         held.widget.set_subtitle(&second);
-        let item = Self::item_of(&row);
+        let item = progress::wants_thumbnail(&row).map(str::to_owned);
         *held.item.borrow_mut() = item.clone();
         held.widget
             .set_activatable(end == RowEnd::Added && item.is_some());
@@ -677,5 +877,135 @@ impl Progress {
             held.end = (end, item, new);
         }
         held.row = row;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::pin;
+
+    use futures_util::FutureExt;
+    use hoard_core::http::HttpMethod;
+    use hoard_core::http::testing::{At, GatedClient, MemoryHttpClient, Route, ScriptedServer};
+    use hoard_core::runtime::Core;
+
+    use super::*;
+
+    /// A texture of `width` × `height` whose pixels are red left of the middle third,
+    /// green in it and blue right of it.
+    fn thirds(width: i32, height: i32) -> gdk::Texture {
+        let pixels: Vec<u8> = (0..height)
+            .flat_map(|_| 0..width)
+            .flat_map(|x| {
+                let mut pixel = [0, 0, 0, 255];
+                pixel[(x * 3 / width) as usize] = 255;
+                pixel
+            })
+            .collect();
+        gdk::MemoryTexture::new(
+            width,
+            height,
+            gdk::MemoryFormat::R8g8b8a8,
+            &glib::Bytes::from_owned(pixels),
+            width as usize * 4,
+        )
+        .upcast()
+    }
+
+    fn pixels(texture: &gdk::Texture) -> Vec<[u8; 4]> {
+        let mut downloader = gdk::TextureDownloader::new(texture);
+        downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+        let (bytes, stride) = downloader.download_bytes();
+        let width = texture.width() as usize;
+        bytes
+            .chunks(stride)
+            .flat_map(|line| line[..width * 4].as_chunks::<4>().0.to_vec())
+            .collect()
+    }
+
+    #[test]
+    fn a_rows_texture_is_the_middle_of_the_thumbnail_at_the_size_shown() {
+        for scale_factor in [1, 2] {
+            // Three times as wide as high: the middle third fills the square.
+            let small = row_texture(&thirds(768, 256), scale_factor).unwrap();
+            let side = 32 * scale_factor;
+            assert_eq!((small.width(), small.height()), (side, side));
+            let pixels = pixels(&small);
+            // Away from the edges, where the neighbours are mixed in.
+            let middle = pixels[(side * side / 2 + side / 2) as usize];
+            assert_eq!(middle, [0, 255, 0, 255]);
+            let near_left = pixels[(side * side / 2 + 2) as usize];
+            assert_eq!(near_left, [0, 255, 0, 255]);
+        }
+    }
+
+    /// Runs `future` on a main context of its own, as the loader's answers need one.
+    fn run<T>(future: impl Future<Output = T>) -> T {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| context.block_on(future))
+            .expect("the context is free")
+    }
+
+    /// A loader over the in-memory client, what sends its requests, and the server.
+    fn loader(routes: Vec<Route>) -> (Rc<Thumbnails>, Arc<GatedClient>, ScriptedServer, Core) {
+        let core = Core::new().unwrap();
+        let server = core
+            .block_on(ScriptedServer::start(routes))
+            .unwrap()
+            .unwrap();
+        let client = GatedClient::new(Arc::new(MemoryHttpClient::new()));
+        let loader = Thumbnails::over(client.clone()).unwrap();
+        (loader, client, server, core)
+    }
+
+    fn get(server: &ScriptedServer, path: &str) -> HttpRequest {
+        HttpRequest::new(HttpMethod::Get, server.url(path))
+    }
+
+    fn answering(path: &str, status: u16) -> Route {
+        Route::new(path).sized(status, 0).finish()
+    }
+
+    #[test]
+    fn a_remembered_failure_is_asked_for_again_and_a_404_is_not() {
+        let (loader, client, server, _core) =
+            loader(vec![answering("/failing", 500), answering("/none", 404)]);
+        run(async {
+            for path in ["/failing", "/none", "/failing", "/none"] {
+                assert!(fetched(loader.clone(), get(&server, path)).await.is_none());
+            }
+        });
+        assert_eq!(client.log(), ["GET /failing", "GET /none", "GET /failing"]);
+    }
+
+    #[test]
+    fn a_request_dropped_before_it_is_sent_is_not_sent() {
+        let held: Vec<String> = (0..crate::grid::thumbnails::IN_FLIGHT)
+            .map(|at| format!("/{at}/held"))
+            .collect();
+        let mut routes: Vec<Route> = held.iter().map(|path| answering(path, 404)).collect();
+        routes.extend([answering("/kept", 404), answering("/dropped", 404)]);
+        let (loader, client, server, _core) = loader(routes);
+        let gate = client.hold(HttpMethod::Get, "/held", At::Send);
+        run(async {
+            // The loader is full, so what follows waits.
+            for path in &held {
+                loader.want(get(&server, path), 0, |_, _| {});
+            }
+            let mut kept = pin!(fetched(loader.clone(), get(&server, "/kept")));
+            assert!(kept.as_mut().now_or_never().is_none());
+            {
+                // The newest, which would be sent before the one kept.
+                let mut dropped = pin!(fetched(loader.clone(), get(&server, "/dropped")));
+                assert!(dropped.as_mut().now_or_never().is_none());
+            }
+            gate.open();
+            kept.await;
+        });
+        let log = client.log();
+        assert!(log.contains(&"GET /kept".to_owned()), "{log:?}");
+        assert!(!log.contains(&"GET /dropped".to_owned()), "{log:?}");
     }
 }

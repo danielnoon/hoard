@@ -1689,9 +1689,9 @@ pub fn shortcut_move_focus() -> &'static str {
     "Move Focus"
 }
 
-/// GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles
-pub fn shortcut_move_focus_screen() -> &'static str {
-    "Move Focus by a Screen"
+/// GNOME Keyboard Shortcuts dialog, the line under Move focus: what Page Up and Page Down do in the grid, move the focus by a screen of tiles
+pub fn shortcut_move_focus_pages() -> &'static str {
+    "Page Up and Page Down move by a screen"
 }
 
 /// GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library
@@ -2364,6 +2364,16 @@ pub fn shortcuts_media() -> &'static str {
     "Video and Sound"
 }
 
+/// GNOME Keyboard Shortcuts dialog, the line under Previous item: the Page Up key does it too, beside the Left key drawn in the row
+pub fn shortcut_page_up() -> &'static str {
+    "Or Page Up"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the line under Next item: the Page Down key does it too, beside the Right key drawn in the row
+pub fn shortcut_page_down() -> &'static str {
+    "Or Page Down"
+}
+
 /// GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item
 pub fn shortcut_previous() -> &'static str {
     "Previous Item"
@@ -2775,6 +2785,15 @@ pub fn added_list_head(count: u64) -> String {
     }
 }
 
+/// GNOME list of files being added, its heading once nothing is unfinished and some files were added and some failed; the count is of the files added
+pub fn added_and_failed_list_head(count: u64, failed: u64) -> String {
+    if count == 1 {
+        format!("1 File Added, {failed} Failed")
+    } else {
+        format!("{count} Files Added, {failed} Failed")
+    }
+}
+
 /// GNOME list of files being added, the button in its head that stops every file not yet added
 pub fn cancel_all() -> &'static str {
     "Cancel All"
@@ -2916,7 +2935,7 @@ pub fn notification_in_the_inbox() -> &'static str {
     "They are in the Inbox"
 }
 
-/// GNOME notification of a batch with files that could not be added, its title
+/// GNOME notification of a batch with files that could not be added, its title; GNOME list of files being added, its heading once nothing is unfinished and every file failed
 pub fn notification_files_not_added(count: u64) -> String {
     if count == 1 {
         "1 File Couldn't Be Added".to_owned()

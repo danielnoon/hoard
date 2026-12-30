@@ -6,6 +6,8 @@
 //! picture's pixels one for one on the screen, which the label calls 100 %. The pan is
 //! where the picture's centre is, from the room's centre.
 
+use gtk::gdk;
+
 /// The most the picture is shown at: 2,000 % of its own pixels.
 pub const MAX_PERCENT: f64 = 2000.0;
 
@@ -29,6 +31,44 @@ pub fn scroll_factor(dy: f64, wheel: bool) -> f64 {
         dy / SURFACE_UNITS_PER_NOTCH
     };
     WHEEL_ZOOM.powf(-notches)
+}
+
+/// What Ctrl with a digit asks of the zoom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelKey {
+    /// Best Fit, on 0.
+    Fit,
+    /// Full Size, on 1.
+    Full,
+}
+
+/// What the key being pressed gives with Shift, in the layout `group`: of `keys`, every
+/// (group, level, keyval) of its keycode.
+pub fn with_shift(
+    keys: impl IntoIterator<Item = (i32, i32, gdk::Key)>,
+    group: u32,
+) -> Vec<gdk::Key> {
+    keys.into_iter()
+        // Level 1 is Shift's; AltGr's and a fifth level may hold digits too.
+        .filter(|&(of, level, _)| u32::try_from(of) == Ok(group) && level == 1)
+        .map(|(_, _, key)| key)
+        .collect()
+}
+
+/// The level a key pressed with Ctrl asks for: the digit it gives, on the main row or
+/// the keypad. Where a layout wants Shift for the digit (AZERTY), the key without Shift
+/// counts too: `others` are what the same key gives with Shift ([`with_shift`]).
+pub fn level_key(key: gdk::Key, shift: bool, others: &[gdk::Key]) -> Option<LevelKey> {
+    match key {
+        gdk::Key::_0 | gdk::Key::KP_0 => Some(LevelKey::Fit),
+        gdk::Key::_1 | gdk::Key::KP_1 => Some(LevelKey::Full),
+        _ if shift => None,
+        _ => others.iter().find_map(|&other| match other {
+            gdk::Key::_0 => Some(LevelKey::Fit),
+            gdk::Key::_1 => Some(LevelKey::Full),
+            _ => None,
+        }),
+    }
 }
 
 /// A picture in a room.
@@ -216,6 +256,70 @@ impl Zoom {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_digit_that_wants_shift_is_had_without_it() {
+        // AZERTY: the main row's 0 and 1 keys give a letter and a sign, the digit with
+        // Shift.
+        let zero = [gdk::Key::agrave, gdk::Key::_0, gdk::Key::at];
+        let one = [gdk::Key::ampersand, gdk::Key::_1];
+        for (key, others, level) in [
+            (gdk::Key::agrave, &zero[..], LevelKey::Fit),
+            (gdk::Key::ampersand, &one[..], LevelKey::Full),
+        ] {
+            assert_eq!(level_key(key, false, others), Some(level));
+        }
+        for (key, level) in [
+            (gdk::Key::_0, LevelKey::Fit),
+            (gdk::Key::_1, LevelKey::Full),
+        ] {
+            assert_eq!(level_key(key, true, &zero), Some(level));
+        }
+    }
+
+    #[test]
+    fn only_the_shift_level_of_the_same_layout_counts_as_another_level() {
+        // AZERTY's 0 key, in the second layout of two.
+        let azerty = [
+            (0, 0, gdk::Key::_0),
+            (0, 1, gdk::Key::parenright),
+            (1, 0, gdk::Key::agrave),
+            (1, 1, gdk::Key::_0),
+            (1, 2, gdk::Key::at),
+        ];
+        let others = with_shift(azerty, 1);
+        assert_eq!(
+            level_key(gdk::Key::agrave, false, &others),
+            Some(LevelKey::Fit)
+        );
+        // Variants with a digit on a letter key's third or fifth level (`lt`, `us`),
+        // or in another layout.
+        let variant = [
+            (0, 0, gdk::Key::q),
+            (0, 1, gdk::Key::Q),
+            (0, 2, gdk::Key::_1),
+            (0, 4, gdk::Key::_0),
+            (1, 1, gdk::Key::_1),
+        ];
+        let others = with_shift(variant, 0);
+        assert_eq!(level_key(gdk::Key::q, false, &others), None);
+    }
+
+    #[test]
+    fn a_digit_is_the_key_itself_on_qwerty_and_on_the_keypad() {
+        for (key, level) in [
+            (gdk::Key::_0, LevelKey::Fit),
+            (gdk::Key::KP_0, LevelKey::Fit),
+            (gdk::Key::_1, LevelKey::Full),
+            (gdk::Key::KP_1, LevelKey::Full),
+        ] {
+            assert_eq!(level_key(key, false, &[key]), Some(level));
+        }
+        // Ctrl+Shift with the 1 key stays unused.
+        let one = [gdk::Key::_1, gdk::Key::exclam];
+        assert_eq!(level_key(gdk::Key::exclam, true, &one), None);
+        assert_eq!(level_key(gdk::Key::a, false, &[gdk::Key::A]), None);
+    }
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-6

@@ -429,8 +429,7 @@ Built from `design-gnome-files`
 - [ ] `gnome-attachments` (medium; after `vm-upload-files`): Attachments in the
   details, in the pane and the sheet: rows, the row's menu, Add Attachment, the drop
   on the details, the two groups of an item of several pages, Remove with its toast
-  and Undo, "Attached to" in the upload progress and the batch's toast; and a
-  sound's cover in the viewer. Takes issue #336.
+  and Undo, "Attached to" in the upload progress and the batch's toast.
 - [ ] `gnome-subtitles` (large; after `gnome-attachments`): attached subtitles in the
   player's Subtitles menu. Large because it first finds how the player takes a
   track from a second address while it plays
@@ -581,13 +580,13 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `core-small-points` (medium; after `core-tests`): the developer client's fill offset,
   one length everywhere, and names checked as the server checks them. Takes issues #207,
   #248 and #282.
-- [ ] `gnome-viewer-points` (medium): why a file could not be loaded, a sound's cover, keys,
+- [x] `gnome-viewer-points` (medium): why a file could not be loaded, a sound's cover, keys,
   dates and Reduced Motion. Takes issues #240, #243, #253, #254, #295, #336, #350 and
   #384.
-- [ ] `gnome-grid-points` (medium; after `gnome-viewer-points`): the grid's drift and
+- [x] `gnome-grid-points` (medium; after `gnome-viewer-points`): the grid's drift and
   dimming, the search entry's focus, and names in toasts. Takes issues #222, #310, #328 and
   #329.
-- [ ] `gnome-uploads-points` (medium; after `gnome-grid-points`): the upload list, the
+- [x] `gnome-uploads-points` (medium; after `gnome-grid-points`): the upload list, the
   question at quitting, and the start limit while a database is copied. Takes issues #267,
   #330, #349 and #357.
 - [ ] `android-connection` (medium): pairing, networks and connections that change or drop

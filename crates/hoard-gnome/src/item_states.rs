@@ -459,9 +459,24 @@ impl Leaving {
 pub struct Dimming {
     pub run: Cell<Run>,
     pub leaving: RefCell<Leaving>,
+    /// Whether the page has shown an item's tile.
+    read: Cell<bool>,
 }
 
 impl Dimming {
+    /// Forgets the answered ids that no tile shows any more (`Leaving::prune`), once the
+    /// page has shown an item's tile: until then its first read, which may be from before
+    /// the change, is still to come.
+    pub fn prune(&self, shows_item: impl Fn() -> bool, still_shown: impl Fn(&str) -> bool) {
+        if !self.read.get() {
+            self.read.set(shows_item());
+        }
+        // With none on its way, the tiles are not looked through.
+        if self.read.get() && !self.leaving.borrow().is_empty() {
+            self.leaving.borrow_mut().prune(still_shown);
+        }
+    }
+
     pub fn dims(&self, id: &str) -> bool {
         self.leaving.borrow().out(self.run.get(), id)
     }
@@ -1418,6 +1433,23 @@ mod tests {
             leaving.on_the_way(&command(2, Triage), answer);
             assert!(leaving.is_empty());
         }
+    }
+
+    #[test]
+    fn an_answer_before_the_first_read_is_kept_for_it() {
+        let mut record = Leaving::default();
+        record.on_the_way(&command(1, Trash), Begun);
+        let page = Dimming::default();
+        page.leaving.replace(record.clone());
+        page.leaving.borrow_mut().stage(&command(1, Trash), Done);
+        // Nothing read: the first read may be from before the change.
+        page.prune(|| false, |_| false);
+        assert!(page.dims("a"));
+        page.prune(|| true, |id| id == "a");
+        assert!(page.dims("a"));
+        // Once it has shown an item, though it shows none now.
+        page.prune(|| false, |_| false);
+        assert!(!page.dims("a"));
     }
 
     #[test]

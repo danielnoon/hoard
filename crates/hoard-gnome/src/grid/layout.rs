@@ -86,18 +86,26 @@ pub fn columns(grid_width: i32, size: TileSize) -> u32 {
 
 /// The tile a change of size keeps in view, in the core's positions. `held` is the one a
 /// change of size last scrolled to, with the view's scroll value there: it stays the one
-/// while the view is still at that value, so that steps one way and back cannot drift by
-/// a row. Once the person has scrolled it is the first shown.
+/// until the person has scrolled, so that steps one way and back cannot drift by a row.
+/// Then, and at the start, it is the first shown.
 pub fn tile_to_keep(
     held: Option<(u64, f64)>,
     value: f64,
     first_shown: impl FnOnce() -> u64,
 ) -> u64 {
-    match held {
-        // Half a pixel: the view may round what it was set to.
-        Some((position, at)) if (at - value).abs() < 0.5 => position,
-        _ => first_shown(),
-    }
+    still_held(held, value).map_or_else(first_shown, |(position, _)| position)
+}
+
+/// `held` while the view is still at its value, none once it has been scrolled from it.
+pub fn still_held(held: Option<(u64, f64)>, value: f64) -> Option<(u64, f64)> {
+    // Half a pixel: the view may round what it was set to.
+    held.filter(|&(_, at)| (at - value).abs() < 0.5)
+}
+
+/// `held` in a grid laid out `width` wide that was `was` wide: none once the width has
+/// changed, after which its value names another tile.
+pub fn held_at_width(held: Option<(u64, f64)>, was: i32, width: i32) -> Option<(u64, f64)> {
+    held.filter(|_| was == width)
 }
 
 /// The grid's margin in a window or content `width` wide at a text scale of

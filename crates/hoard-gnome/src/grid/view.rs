@@ -443,6 +443,8 @@ pub struct GridPage {
     /// The tile a change of size last scrolled to, with the view's scroll value there
     /// (`layout::tile_to_keep`).
     held: Cell<Option<(u64, f64)>>,
+    /// The width the grid was last laid out at.
+    laid_width: Cell<i32>,
     layout_queued: Cell<bool>,
     /// Whether the columns have been worked out from a real width.
     laid_out: Cell<bool>,
@@ -681,6 +683,7 @@ impl GridPage {
                 focus_to: Cell::new(restore.and_then(|kept| kept.focused)),
                 sizing: Cell::new(false),
                 held: Cell::new(None),
+                laid_width: Cell::new(0),
                 layout_queued: Cell::new(false),
                 laid_out: Cell::new(false),
                 guarded_until: Instant::now() + Duration::from_millis(guard),
@@ -894,6 +897,12 @@ impl GridPage {
             let page = weak.clone();
             move |adjustment| {
                 if let Some(page) = page.upgrade() {
+                    // Scrolled by the person, not to a kept position: the tile a change
+                    // of size held is let go.
+                    if page.scroll_to.get().is_none() {
+                        let held = layout::still_held(page.held.get(), adjustment.value());
+                        page.held.set(held);
+                    }
                     // Back at the top with the pill shown, the place is read again
                     // quietly and the pill goes.
                     if adjustment.value() <= 0.0
@@ -1037,11 +1046,8 @@ impl GridPage {
 
     /// Forgets the answered items no tile shows any more.
     fn prune_leaving(&self) {
-        // With none on its way, the tiles are not looked through.
-        if !self.dimming.leaving.borrow().is_empty() {
-            let mut leaving = self.dimming.leaving.borrow_mut();
-            leaving.prune(|id| self.list.shows(id));
-        }
+        self.dimming
+            .prune(|| self.list.shows_an_item(), |id| self.list.shows(id));
     }
 
     /// The item at `position` of the core's, unless it is on its way out: such a tile
@@ -1414,6 +1420,14 @@ impl GridPage {
             });
             *self.counting.borrow_mut() = Some(timer);
         }
+        // Other tiles: what a change of size held is none of them.
+        let search = |state: &GridState| {
+            let search = state.search.as_ref()?;
+            Some((search.text.clone(), search.everywhere, search.answer))
+        };
+        if self.state.borrow().as_ref().and_then(search) != search(&state) {
+            self.held.set(None);
+        }
         self.show_dim(&state);
         *self.status.borrow_mut() = state.status.clone();
         let may_have_changed = state.may_have_changed;
@@ -1583,6 +1597,9 @@ impl GridPage {
         if width <= 0 {
             return;
         }
+        let was = self.laid_width.replace(width);
+        self.held
+            .set(layout::held_at_width(self.held.get(), was, width));
         let scale = gtk::Settings::default().map_or(1.0, |settings| text_scale(&settings));
         let margin = layout::margin(width, scale);
         let inside = width - 2 * margin;
@@ -1950,52 +1967,117 @@ mod tests {
         }
     }
 
-    /// The changes of size `run` as the page makes them, from tile `top` at the top of a
-    /// view 600 high of 1000 tiles 1100 wide: the tile the view's first row starts with
-    /// and the value there, after each.
-    fn sizes(top: u64, run: &[TileSize]) -> Vec<(u64, f64)> {
-        let across = |size| u64::from(layout::columns(1100, size));
-        let row = |size| f64::from((1100 + GAP) / layout::columns(1100, size) as i32);
-        let mut size = TileSize::Medium;
-        let mut value = (top / across(size)) as f64 * row(size);
-        let mut held = None;
-        run.iter()
-            .map(|&next| {
-                let shown = shown_range(1000, across(size), row(size), value, 600.0);
-                let keep = layout::tile_to_keep(held, value, || shown.unwrap().0);
-                size = next;
-                let height = 1000_u64.div_ceil(across(size)) as f64 * row(size);
-                let laid = Laid {
-                    columns: across(size),
-                    row: row(size),
-                    ..laid(1000, height)
-                };
-                let Restore::To(to) = restore(keep, laid, false) else {
-                    panic!("no scroll to {keep}");
-                };
-                value = to;
-                held = Some((keep, value));
-                (
-                    shown_range(1000, across(size), row(size), value, 600.0)
-                        .unwrap()
-                        .0,
-                    value,
-                )
-            })
-            .collect()
+    /// A grid of `count` tiles in a view 600 high, as the page changes its size.
+    struct Sizes {
+        count: u64,
+        width: i32,
+        size: TileSize,
+        value: f64,
+        held: Option<(u64, f64)>,
+    }
+
+    impl Sizes {
+        /// At Medium, 1100 wide, the row of tile `top` at the top of the view.
+        fn new(count: u64, top: u64) -> Sizes {
+            let mut grid = Sizes {
+                count,
+                width: 1100,
+                size: TileSize::Medium,
+                value: 0.0,
+                held: None,
+            };
+            let end = (grid.height() - 600.0).max(0.0);
+            grid.value = ((top / grid.columns()) as f64 * grid.row()).min(end);
+            grid
+        }
+
+        fn columns(&self) -> u64 {
+            u64::from(layout::columns(self.width, self.size))
+        }
+
+        fn row(&self) -> f64 {
+            f64::from((self.width + GAP) / layout::columns(self.width, self.size) as i32)
+        }
+
+        fn height(&self) -> f64 {
+            self.count.div_ceil(self.columns()) as f64 * self.row()
+        }
+
+        fn first_shown(&self) -> u64 {
+            let range = shown_range(self.count, self.columns(), self.row(), self.value, 600.0);
+            range.expect("tiles shown").0
+        }
+
+        fn size(&mut self, size: TileSize) {
+            let keep = layout::tile_to_keep(self.held, self.value, || self.first_shown());
+            self.size = size;
+            let laid = Laid {
+                columns: self.columns(),
+                row: self.row(),
+                ..laid(self.count, self.height())
+            };
+            self.value = match restore(keep, laid, false) {
+                Restore::To(value) => value,
+                Restore::Done => 0.0,
+                Restore::Wait => panic!("no scroll to {keep}"),
+            };
+            self.held = Some((keep, self.value));
+        }
+
+        /// The person scrolls to `value`.
+        fn scroll(&mut self, value: f64) {
+            self.value = value;
+            self.held = layout::still_held(self.held, value);
+        }
+
+        fn widen(&mut self, width: i32) {
+            self.held = layout::held_at_width(self.held, self.width, width);
+            self.width = width;
+        }
     }
 
     #[test]
     fn sizes_one_way_and_back_end_where_they_began() {
         use TileSize::*;
-        // Tile 49 starts a row of 7 in this view at Medium.
-        let top = 49;
-        let start = (top / u64::from(layout::columns(1100, Medium))) as f64
-            * f64::from((1100 + GAP) / layout::columns(1100, Medium) as i32);
-        let steps = sizes(top, &[Large, ExtraLarge, Large, Medium]);
-        assert_eq!(steps[3].1, start);
-        let steps = sizes(top, &[Small, ExtraLarge, Small, Large, Small, Medium]);
-        assert_eq!(steps[5].1, start);
+        for run in [
+            &[Large, ExtraLarge, Large, Medium][..],
+            &[Small, ExtraLarge, Small, Large, Small, Medium],
+        ] {
+            // Tile 49 starts a row of 5 in this view at Medium, or is in it.
+            let mut grid = Sizes::new(1000, 49);
+            let start = grid.value;
+            run.iter().for_each(|&size| grid.size(size));
+            assert_eq!(grid.value, start);
+        }
+    }
+
+    #[test]
+    fn scrolling_away_and_back_keeps_the_tile_then_at_the_top() {
+        let mut grid = Sizes::new(1000, 999);
+        grid.size(TileSize::ExtraLarge);
+        grid.scroll(grid.height() - 600.0);
+        grid.size(TileSize::Large);
+        let end = grid.value;
+        grid.scroll(end - 2000.0);
+        grid.scroll(end);
+        let top = grid.first_shown();
+        grid.size(TileSize::ExtraLarge);
+        assert_eq!(grid.held.map(|held| held.0), Some(top));
+    }
+
+    #[test]
+    fn a_grid_that_fits_holds_its_tile_until_the_width_changes() {
+        let mut grid = Sizes::new(30, 6);
+        let start = grid.value;
+        grid.size(TileSize::Small);
+        assert_eq!(grid.value, 0.0);
+        grid.size(TileSize::Medium);
+        assert_eq!(grid.value, start);
+        // Narrowed while it fits, it stops fitting, still at 0.
+        grid.size(TileSize::Small);
+        grid.widen(500);
+        grid.size(TileSize::Medium);
+        assert_eq!(grid.value, 0.0);
     }
 
     #[test]

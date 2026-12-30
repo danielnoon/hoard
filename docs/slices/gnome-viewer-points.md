@@ -145,12 +145,14 @@ Owner, 2026-12-29:
   and About).
 - The server refuses dates outside the years 1 to 9999
   ([decision 0189](../decisions/0189-a-date-is-within-the-years-1-to-9999.md),
-  data-model.md, Fields).
+  data-model.md, Fields); a migration empties the ones stored.
 
 ## State
 
-Waiting for the owner's approval.
+Approved by the owner, 2026-12-29.
+
+Nothing is built yet.
 
 ## Next step
 
-Approval, then step 8, which the other tests stand on.
+Step 8, then the others in order.

@@ -10,9 +10,9 @@ use std::time::Duration;
 use hoard_api::{
     CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
     CommitRequest, DeviceChange, FieldChange, FieldId, FieldType, GridQuery, InviteRequest,
-    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag,
-    ProveRequest, Role, SearchQuery, SearchScope, Selection, SelectionChange, TagChange, TagId,
-    TagSuggestionsQuery, TagsQuery, UseCode, UserChange,
+    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion, NewCollection,
+    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, Selection, SelectionChange,
+    TagChange, TagId, TagSuggestionsQuery, TagsQuery, UseCode, UserChange,
 };
 use hoard_core::api::{ApiClient, GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 use hoard_core::http::{
@@ -315,6 +315,13 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
         }
         "delete_item" => drop(client.delete_item(item).await),
         "empty_trash" => drop(client.empty_trash().await),
+        "delete_items" => drop(
+            client
+                .delete_items(ItemsDeletion {
+                    of: Selection::Items(vec![item]),
+                })
+                .await,
+        ),
         "processing_items" => drop(client.processing_items().await),
         _ => panic!("{id} is in OPERATIONS and has no call here"),
     }

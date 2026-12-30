@@ -17,9 +17,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
     ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
     CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
-    InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection,
-    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, SelectionChange, ServerEvent,
-    SmartQuery, Sort, TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
+    InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion,
+    NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, SelectionChange,
+    ServerEvent, SmartQuery, Sort, TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery,
+    UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -180,6 +181,13 @@ enum Command {
     /// Empties the Trash; prints the `purge` job that does it, whose progress `events`
     /// shows.
     EmptyTrash,
+    /// Deletes a selection of the Trash for good; BODY is an `ItemsDeletion` as JSON, for
+    /// example '{"of":{"items":["<item id>"]}}' or
+    /// '{"of":{"all":{"in":{"place":"trash"},"until":<until>}}}'. Prints the `purge` job
+    /// that does it.
+    TrashDelete {
+        body: String,
+    },
     /// Downloads an item's file, or a thumbnail of it, into OUTPUT; the status and the
     /// headers that describe the bytes go to standard error.
     File {
@@ -766,6 +774,10 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         Command::ItemDelete { id } => done(client.delete_item(id).await),
         Command::Processing => value(&client.processing_items().await?),
         Command::EmptyTrash => value(&client.empty_trash().await?),
+        Command::TrashDelete { body } => {
+            let deletion: ItemsDeletion = json_arg(&body)?;
+            value(&client.delete_items(deletion).await?)
+        }
         Command::Item { id } => value(&client.item(id).await?),
         Command::Details { id } => {
             let item = client.item(id).await?;
@@ -1948,6 +1960,14 @@ mod tests {
             _ => panic!("not item-delete"),
         }
         assert!(Cli::try_parse_from(["hoard-dev", "item-delete"]).is_err());
+    }
+
+    #[test]
+    fn trash_delete_takes_a_body() {
+        let body = r#"{"of":{"items":[]}}"#;
+        let cli = Cli::try_parse_from(["hoard-dev", "trash-delete", body]).unwrap();
+        assert!(matches!(cli.command, Command::TrashDelete { body: b } if b == body));
+        assert!(Cli::try_parse_from(["hoard-dev", "trash-delete"]).is_err());
     }
 
     #[test]

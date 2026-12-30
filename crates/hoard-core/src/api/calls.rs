@@ -5,10 +5,10 @@ use hoard_api::{
     CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
     Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
     GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
-    ItemsChanged, Me, NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, Proof,
-    ProveRequest, SearchQuery, SelectionChange, ServerInfo, Sharing, SharingChange, Tag, TagChange,
-    TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode,
-    User, UserChange,
+    ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
+    ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, ServerInfo, Sharing,
+    SharingChange, Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery,
+    TagsQuery, TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -83,6 +83,7 @@ pub const OPERATIONS: &[&str] = &[
     "item_thumbnail",
     "delete_item",
     "empty_trash",
+    "delete_items",
     "processing_items",
 ];
 
@@ -560,6 +561,16 @@ impl ApiClient {
     /// progress the event stream carries.
     pub async fn empty_trash(&self) -> Result<TrashEmptying, ClientError> {
         self.call(Post, "/api/trash/empty", None).await
+    }
+
+    /// `delete_items`: starts the `purge` job that deletes a selection of the Trash for
+    /// good; answers its ID, as `empty_trash` does.
+    pub async fn delete_items(
+        &self,
+        deletion: ItemsDeletion,
+    ) -> Result<TrashEmptying, ClientError> {
+        self.call(Post, "/api/trash/delete", json_body(&deletion)?)
+            .await
     }
 
     /// `processing_items`: how many items are still processing, in every place and

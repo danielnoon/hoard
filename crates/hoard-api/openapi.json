@@ -2724,6 +2724,54 @@
         ]
       }
     },
+    "/api/trash/delete": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Deletes a selection of the Trash for good, as emptying it does: a `purge` job, which\nthis enqueues and answers the ID of, deletes in batches the items of the selection that\nare in the Trash now and that the caller sees. `all` is taken of the Trash only. An item\nrestored before the job reaches it is kept, and so is one restored and trashed again\nafter this request. A named item that is not in the Trash, or one the caller does not\nsee, is passed over, and the answer does not say so.",
+        "operationId": "delete_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemsDeletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The job that deletes the selection is enqueued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashEmptying"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "empty_trash"
+            ]
+          }
+        ]
+      }
+    },
     "/api/trash/empty": {
       "post": {
         "tags": [
@@ -4659,6 +4707,19 @@
           }
         }
       },
+      "ItemsDeletion": {
+        "type": "object",
+        "description": "What `POST /api/trash/delete` deletes: `of`, the items.",
+        "required": [
+          "of"
+        ],
+        "properties": {
+          "of": {
+            "$ref": "#/components/schemas/Selection"
+          }
+        },
+        "additionalProperties": false
+      },
       "ItemsMove": {
         "type": "object",
         "description": "Items to move within a regular collection.",
@@ -5865,7 +5926,7 @@
       },
       "TrashEmptying": {
         "type": "object",
-        "description": "The answer to emptying the Trash: the `purge` job that empties it, whose progress the\nevent stream carries as `job` events.",
+        "description": "The answer to emptying the Trash and to deleting a selection of it: the `purge` job\nthat does it, whose progress the event stream carries as `job` events.",
         "required": [
           "job"
         ],

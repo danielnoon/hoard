@@ -358,6 +358,18 @@ async fn deleting_an_item_sends_a_delete_with_no_body() {
 }
 
 #[tokio::test]
+async fn deleting_a_selection_posts_it_and_decodes_the_job() {
+    let (server, client) =
+        client_for(vec![json_route("/api/trash/delete", 202, r#"{"job":8}"#)]).await;
+    let of = hoard_api::Selection::Items(vec![]);
+    let deletion = hoard_api::ItemsDeletion { of };
+    assert_eq!(client.delete_items(deletion).await.unwrap().job, 8);
+    let request = &server.requests()[0];
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.body, br#"{"of":{"items":[]}}"#);
+}
+
+#[tokio::test]
 async fn emptying_the_trash_posts_with_no_body_and_decodes_the_job() {
     let (server, client) =
         client_for(vec![json_route("/api/trash/empty", 202, r#"{"job":7}"#)]).await;

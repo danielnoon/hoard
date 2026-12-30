@@ -1857,7 +1857,7 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
 | `add_tag`, a tag's ID or a name | Gives the tag to every item of the selection that does not carry it. A name is matched as `PATCH /api/items/{id}/tags` matches one, and a name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403 and nothing applied otherwise) | `tag`, the `TagRef` of the tag given |
 | `remove_tag`, a tag's ID | Takes the tag off every item that carries it itself | |
 | `field`, `{"key": …, "value": …}` | Sets the field on every item whose value is another, or clears it where `value` is null. The key and the value are checked as `PATCH /api/items/{id}/fields` checks them, and `title` and `description` are not taken: `invalid_request` | `was`, the values replaced: `[{"value": …, "items": [id, …]}, …]`, one entry for each value that was held, null for none, naming between them exactly the items of `changed` |
-| `restore`, `{"key": …, "was": […]}`, with no `of` | Puts back what a `field` change answered: sets or clears the field on each item named, to the value of its entry, whatever the item holds now. The key and every value are checked as `field` checks them, `title` and `description` refused among them, and one that fails (the field is no more, its type is another, the choice was removed) is `invalid_request` with nothing applied. The entries together name at most `hoard_api::SELECTION_IDS` items, none of them twice: `invalid_request` otherwise | |
+| `restore`, `{"key": …, "was": […]}`, with no `of` | Puts back what a `field` change answered: sets or clears the field on each item named, to the value of its entry, whatever the item holds now. The key and every value are checked as `field` checks them, `title` and `description` refused among them, and one that fails (the field is no more, or no longer takes the value: its type is another, the choice was removed or renamed) is `invalid_request` with nothing applied. The entries together name at most `hoard_api::SELECTION_IDS` items, none of them twice: `invalid_request` otherwise | |
 
 - **One tag or one field to a request**, so that what a request changed can be
   reversed exactly: an item that already carried one of two tags would lose it to
@@ -1883,9 +1883,12 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
   is built with `float_roundtrip` ([dependencies.md](dependencies.md#server)). An album of
   more than 1,000 characters, which migration `0020-item-album` may have made of a custom
   text, is taken by `restore` though `field` refuses it.
-- **A field whose type changed since** is known by its values alone: `restore` refuses one
-  the type now does not take. A value both types take, such as a URL put back into a field
-  that was text, is put back.
+- **A field that changed since** is known by its values alone, since a `restore` carries the
+  field's key and no type (owner's choice, 2026-12-29). One whose type changed refuses what
+  the type now does not take, and is given back what both types take, such as a URL put back
+  into a field that was text. A choice is known by its name, as an item answers it: one
+  renamed since is refused, and if another choice has its old name by then, the items get
+  that one.
 - Everything the operation says of one write, of what is passed over, of the changed
   date and of its notice holds. An item passed over for already carrying the tag, or
   holding the value, is not in `changed` and its changed date stays.

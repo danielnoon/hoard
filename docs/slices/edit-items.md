@@ -107,13 +107,19 @@ in common.
 
 ## State
 
-Approved by the owner, 2026-12-29 (ahead of its turn). All ten steps are built, with their
-tests, and measured: every median is within its budget (figures in server.md).
+Built, 2026-12-29 (e62e9876, c40c30b7, 03dbee69), with main merged since. finish-slice:
 
-One part of a check does not hold as written: `restore` for a field of another type now is
-refused by its values alone, since the request has a key and values and no type. Values the
-new type also takes (text to URL, a date to a number, or null) are put back.
+- Step 1 done: the slice's tests run and pass for the orchestrator too, on the merged tree.
+  One failure of `api_client` was issue 431, a race older than the track.
+- Steps 3 and 4 done. Beyond the plan's words: `serde_json`'s `float_roundtrip`, without
+  which an undo of a number is not exact.
+- Step 5: the review ran on 03dbee69 and the merge. Fixed: server.md on a type changed since,
+  and on a choice renamed since. Dropped: a test of the handler's own capability check (no
+  role has `edit_items` without `triage`, so none can reach it), budgets asserted by the
+  at-scale test (none of them does), and a body limit for clients that escape every
+  character (the core does not).
+- Step 2 (CI) is outstanding.
 
 ## Next step
 
-Settle the point above, then check, review and close the slice (`finish-slice`).
+Step 2 of finish-slice, then close.

@@ -1,4 +1,5 @@
-//! A change of 100,000 items in a library of a million, the request to delete as many of
+//! A change of 100,000 items in a library of a million, an edit of a tag or a field over as
+//! many, what they have in common, the request to delete as many of
 //! its Trash for good, and ranges of 10,000 IDs, measured
 //! by hand through the API, from the request sent to its whole answer read. Run it in
 //! release mode, with the scratch library on a disk rather than in memory, which a commit
@@ -156,6 +157,90 @@ async fn a_change_of_100_000_of_a_million_items() {
             "10,000 IDs at the {name} of All ({total}): {}",
             shown(times)
         );
+    }
+    server.stop().await;
+}
+
+/// Sends the edit of [`CHANGED`] items; how long it took and its answer.
+async fn edit(server: &TestServer, body: Value) -> (Duration, Value) {
+    let started = Instant::now();
+    let reply = server.send(Method::PATCH, "/api/items", body).await;
+    let took = started.elapsed();
+    assert_eq!(reply.status, 200, "{reply:?}");
+    let answer = reply.json();
+    assert_eq!(answer["count"], CHANGED);
+    (took, answer)
+}
+
+/// The tag on every item of the selection stays; another is given and taken off. A field's
+/// 100,000 different values are replaced by one and put back.
+#[tokio::test]
+#[ignore = "fills a library with a million items; run by hand"]
+async fn an_edit_over_100_000_of_a_million_items() {
+    let server = filled("n % 50 = 1").await;
+    let tenth = "SELECT item_id FROM item_tags WHERE tag_id = 1";
+    for sql in [
+        "INSERT INTO tags (id, created_at) VALUES (2, 0)".to_owned(),
+        "INSERT INTO tag_names (folded, name, tag_id, alias) VALUES ('u', 'u', 2, 0)".into(),
+        "INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at) \
+         VALUES (1, 'note', 'note', 'note', 'note', 'text', 0)"
+            .into(),
+        format!(
+            "INSERT INTO item_fields (item_id, field_id, text_value) \
+             SELECT id, 1, 'a note on ' || added_at FROM items WHERE id IN ({tenth})"
+        ),
+        format!(
+            "UPDATE items SET artist = 'artist ' || added_at, rating = 3 WHERE id IN ({tenth})"
+        ),
+    ] {
+        server.sql(&sql, vec![]).await;
+    }
+    let selections = [
+        ("items", json!({"items": every_tenth()})),
+        (
+            "all, a tag's",
+            json!({"all": {"in": {"tag": 1}, "until": i64::MAX}}),
+        ),
+    ];
+    for (name, of) in &selections {
+        let mut times = Vec::new();
+        for _ in 0..RUNS {
+            let started = Instant::now();
+            let reply = server
+                .send(Method::POST, "/api/items/summary", json!({"of": of}))
+                .await;
+            times.push(started.elapsed());
+            let answer = reply.json();
+            assert_eq!(answer["count"], CHANGED);
+            assert_eq!(answer["tags"], json!([{"id": 1, "name": "t"}]));
+            assert_eq!(answer["fields"][0]["value"], 3);
+            assert_eq!(answer["fields"][5]["held"], "mixed");
+        }
+        println!("{name}, summary: {}", shown(times));
+
+        let (mut done, mut undone) = (Vec::new(), Vec::new());
+        for _ in 0..RUNS {
+            let (took, answer) = edit(&server, json!({"of": of, "add_tag": 2})).await;
+            done.push(took);
+            let undo = json!({"of": {"items": answer["changed"]}, "remove_tag": 2});
+            undone.push(edit(&server, undo).await.0);
+        }
+        println!("{name}, add_tag: {}", shown(done));
+        println!("  its undo, remove_tag by items: {}", shown(undone));
+
+        for key in ["note", "artist"] {
+            let (mut done, mut undone) = (Vec::new(), Vec::new());
+            for _ in 0..RUNS {
+                let field = json!({"key": key, "value": "one for all"});
+                let (took, answer) = edit(&server, json!({"of": of, "field": field})).await;
+                done.push(took);
+                assert_eq!(answer["was"].as_array().unwrap().len(), CHANGED);
+                let undo = json!({"restore": {"key": key, "was": answer["was"]}});
+                undone.push(edit(&server, undo).await.0);
+            }
+            println!("{name}, field {key}: {}", shown(done));
+            println!("  its undo, restore: {}", shown(undone));
+        }
     }
     server.stop().await;
 }

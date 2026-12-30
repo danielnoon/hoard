@@ -1034,11 +1034,13 @@ fn write_over(
         ),
         params_from_iter(&parameters),
     )?;
+    // Replaced, not updated: an update has the full-text row written twice by its trigger
+    // (migration `0020-item-album`), and a row that is replaced fires the insert's alone,
+    // which writes it once, from every value the item has by then.
     tx.execute(
         &format!(
-            "INSERT INTO item_fields (item_id, field_id, {column}) \
-             SELECT id, ?1, {new} FROM temp.edited WHERE {new} IS NOT NULL \
-             ON CONFLICT (item_id, field_id) DO UPDATE SET {column} = excluded.{column}"
+            "INSERT OR REPLACE INTO item_fields (item_id, field_id, {column}) \
+             SELECT id, ?1, {new} FROM temp.edited WHERE {new} IS NOT NULL"
         ),
         params_from_iter(&parameters),
     )?;
@@ -2087,6 +2089,60 @@ mod tests {
         assert_eq!(edit(3, written), Some(whole));
         assert_eq!(edit(3, written - 1), None);
         assert_eq!(edit(2, usize::MAX), None);
+    }
+
+    /// A row that is replaced fires no trigger of a deletion, so the insertion's must leave
+    /// the full-text row right.
+    #[test]
+    fn the_full_text_follows_an_edit_over_a_selection() {
+        let mut db = new_database();
+        for (key, value) in [("t", "old"), ("u", "kept")] {
+            field(&mut db, key, FieldType::Text, &[]);
+            for seed in [1, 2] {
+                let id = item(&mut db, seed);
+                set(&mut db, id, key, text(value)).unwrap();
+                set(&mut db, id, "artist", text(value)).unwrap();
+            }
+        }
+        // Two items with `t` and two with `u`; one of the first gets both.
+        let first = db
+            .query_row(
+                "SELECT item_id FROM item_fields WHERE field_id = 1",
+                [],
+                |row| id_from(row, 0),
+            )
+            .unwrap();
+        set(&mut db, first, "u", text("kept")).unwrap();
+        let tx = db.transaction().unwrap();
+        let found = |word: &str| -> i64 {
+            tx.query_row(
+                "SELECT count(*) FROM item_text WHERE item_text MATCH ?1",
+                [format!("fields:{word}")],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!((found("old"), found("kept")), (2, 3));
+        let edit = |value| FieldEdit {
+            key: "t".into(),
+            value,
+        };
+        let new = edit(Some(text("new")));
+        let (_, was) = set_over(&tx, everything(&tx), &new, SEES).unwrap();
+        assert_eq!((found("old"), found("new"), found("kept")), (0, 4, 3));
+        let restore = FieldRestore {
+            key: "t".into(),
+            was: was.unwrap(),
+        };
+        restore_over(&tx, &restore, SEES, true).unwrap();
+        assert_eq!((found("old"), found("new"), found("kept")), (2, 0, 3));
+        set_over(&tx, everything(&tx), &edit(None), SEES).unwrap();
+        assert_eq!((found("old"), found("kept")), (0, 3));
+        tx.execute(
+            "INSERT INTO item_text (item_text) VALUES ('integrity-check')",
+            [],
+        )
+        .unwrap();
     }
 
     /// Migration `0020-item-album` made albums of custom text values, which may be longer

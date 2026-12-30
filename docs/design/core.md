@@ -77,7 +77,10 @@ platform, and leaves rendering and navigation to each toolkit.
   item that is in the Trash, one that is not being refused `not_trashed`, and `hoard-dev
   item-delete <id>` calls it. `delete_items` (`POST /api/trash/delete`) takes an
   `ItemsDeletion` and answers the job's ID as `empty_trash` does, and `hoard-dev
-  trash-delete BODY` sends it. The two media operations are not calls: `file_request` and
+  trash-delete BODY` sends it. `change_items` (`PATCH /api/items`) takes a
+  `SelectionChange`, a change of state or an edit, and `hoard-dev items-change BODY` sends
+  it; `summarise_items` (`POST /api/items/summary`) takes a `SummaryRequest` and answers a
+  `SelectionSummary`, and `hoard-dev items-summary BODY` prints it. The two media operations are not calls: `file_request` and
   `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the
   `GET` request, with the `Authorization` header when the client holds a token, and send
   nothing, because the platform's image and video loaders fetch the bytes
@@ -92,7 +95,7 @@ platform, and leaves rendering and navigation to each toolkit.
   `hoard_api::Sort` writes, and the developer client's `--sort` reads it with `Sort`'s
   parse before it is sent. The developer client has a command for each call; a change with many
   optional parts (`tag-change`, `collection-change`, `collection-items-change`,
-  `items-change`, `trash-delete`, `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
+  `items-change`, `items-summary`, `trash-delete`, `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
   mistakes prints them. `item-tags` adds tags by ID with `--add <id>` and by name or
   alias with `--add-name <name>` (made when missing), so a tag named `1984` can be
   added; `commit` and `add` split `--tag` and `--tag-name` the same way. An answer
@@ -1024,8 +1027,8 @@ impl Edited {
 - **`Edited`** is the app's to keep while it offers Undo. Above the limit on IDs
   `can_undo` is false, as `Changed`'s is.
 
-**In the developer client:** `hoard-dev items-summary` and `items-edit` beside the
-others below. `hoard-dev items-change` and `trash-delete` take their body as JSON, and
+**In the developer client:** `hoard-dev items-edit` beside the others below. `hoard-dev
+items-change`, `items-summary` and `trash-delete` take their body as JSON, and
 `--ids` on the grid command prints the IDs of a range.
 
 **What stays in the app:** the mode's look and its keys; which tile is the end of a

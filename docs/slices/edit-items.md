@@ -103,9 +103,13 @@ in common.
 
 ## State
 
-Approved by the owner, 2026-12-29 (ahead of its turn). Steps 1 to 7 are built, with their tests
-through the API in `tests/selection.rs`.
+Approved by the owner, 2026-12-29 (ahead of its turn). All ten steps are built, with their
+tests, and measured: every median is within its budget (figures in server.md).
+
+One part of a check does not hold as written: `restore` for a field of another type now is
+refused by its values alone, since the request has a key and values and no type. Values the
+new type also takes (text to URL, a date to a number, or null) are put back.
 
 ## Next step
 
-The unit tests of step 9, then step 8, the measurement and step 10.
+Settle the point above, then check, review and close the slice (`finish-slice`).

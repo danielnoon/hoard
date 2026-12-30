@@ -1714,11 +1714,10 @@ selection is [`PATCH /api/items`](#many-items-at-once).
 ### Many items at once
 
 Designed by `design-gnome-selection` on 2026-12-28 for
-[a selection](interaction.md#a-selection). Built: a selection, `PATCH /api/items` with
-its three changes of state (`change-items`), the IDs of a range, and deleting a selection
-of the Trash for good (`delete-items`, [Trash](#trash)). **Not built:** the
-edits over a selection and what a selection has in common, below, whose slices write
-their exact schemas here and measure them.
+[a selection](interaction.md#a-selection) and built: a selection, `PATCH /api/items` with
+its changes of state (`change-items`) and its edits (`edit-items`), what a selection has in
+common (`edit-items`), the IDs of a range, and deleting a selection of the Trash for good
+(`delete-items`, [Trash](#trash)).
 
 **A selection, as a request names it** (`hoard_api::Selection`; `items::selection`
 resolves it), is one of:
@@ -1738,6 +1737,9 @@ resolves it), is one of:
   search's condition, ready items only, through the sensitive filter. The condition is
   made by the code that makes the range's (`items::grid::holds`, `search::holds`), and a
   sort the grid would refuse is refused here.
+- **The Trash** needs `triage`, whatever the operation's own capability: without it `in` the
+  Trash is `forbidden`, and a trashed item named by `items` is passed over as one the caller
+  does not see.
 - `until` is the snapshot the client's grid was answered ([Grids](#grids)), and is
   required: what the snapshot leaves out of a range is left out here, so items added
   after the grid was read are not named. What the snapshot does not hold still is
@@ -1759,10 +1761,11 @@ resolves it), is one of:
   `invalid_query`; `all` with no `until`, and either form with an unknown field, is
   `invalid_request`.
 - **The limit on IDs.** `items` and `except` each take at most `hoard_api::SELECTION_IDS`
-  IDs, 100,000; more is `invalid_request`. The routes of `PATCH /api/items` and
-  `POST /api/trash/delete` alone take a body larger than axum's default of 2 MB, which
-  every other JSON body keeps: 64 bytes for each of that many IDs and 64 KiB beside
-  (`api::items::SELECTION_BODY`). `all` has no limit on how many items it names. A client
+  IDs, 100,000; more is `invalid_request`. The routes of `PATCH /api/items`,
+  `POST /api/items/summary` and `POST /api/trash/delete` alone take a body larger than
+  axum's default of 2 MB, which every other JSON body keeps: `hoard_api::SELECTION_BODY`,
+  twice what [replaced values](#many-items-at-once) may weigh (`SELECTION_WAS`) and 64 KiB
+  beside, 32 MiB in all. `all` has no limit on how many items it names. A client
   knows the constant, so it never sends more: what it does with a selection above it is
   [core.md](core.md#a-selection)'s.
 
@@ -1776,6 +1779,7 @@ Its body, `hoard_api::SelectionChange`, is `of`, a selection, and exactly one ch
 | `inbox`, a boolean | `triage` | As `PATCH /api/items/{id}` does for each |
 | `sensitive`, a boolean | `triage` | The same |
 | `trashed`, a boolean | `triage` | The same |
+| `add_tag`, `remove_tag`, `field`, `restore` | `edit_items` | [Edits](#many-items-at-once), below; `restore` alone takes no `of` |
 
 - **One write, all or none.** The selection is resolved to a condition over `items`
   (`selection::resolve`, which only reads) and the change made in the same write, by one
@@ -1785,7 +1789,8 @@ Its body, `hoard_api::SelectionChange`, is `of`, a selection, and exactly one ch
   no item; an item the caller does not see, by the rules of `PATCH /api/items/{id}` (a
   sensitive one for a caller who does not see them, decided at the start of the write,
   so such a caller can mark items sensitive and no longer sees them). An item in the
-  Trash is seen by anyone with `triage`, so `items` reaches it whatever is changed. A
+  Trash is seen by anyone with `triage`, so `items` reaches it whatever is changed, and by
+  no one else. A
   [processing](#items) item named by `items` is changed as `PATCH /api/items/{id}`
   changes one; no grid holds one, so `all` never names one.
 - **It answers** 200 with `hoard_api::ItemsChanged`: `count`, how many items it
@@ -1807,7 +1812,8 @@ Its body, `hoard_api::SelectionChange`, is `of`, a selection, and exactly one ch
 - **Room for more.** Filing into a collection is a further change of this operation
   ([Collections](#arranging-and-filing-many)), with the capability its single
   operation needs. A caller is checked for the capability of the change it sends and
-  no other.
+  no other: the operation declares both as alternatives
+  ([auth.md](auth.md#the-boundary)), and its handler checks the change's own.
 - **Budget:** 2 s for a change of 100,000 items in a library of 1,000,000, from the
   request to its whole answer. One write of that size holds every other write meanwhile;
   if that proves too long, the question goes back to the owner
@@ -1833,7 +1839,7 @@ all within it; of the 90 changes timed two were over it, undos of `trashed` at 2
 cost a third of items scattered over the whole library.
 
 **Edits over a selection** (designed by `design-gnome-selection-edits` on 2026-12-28,
-not built; [interaction.md](interaction.md#edits-over-a-selection)) are four more
+built by `edit-items`; [interaction.md](interaction.md#edits-over-a-selection)) are four more
 changes of `PATCH /api/items`, one to a request like the others, each needing
 `edit_items`:
 
@@ -1842,7 +1848,7 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
 | `add_tag`, a tag's ID or a name | Gives the tag to every item of the selection that does not carry it. A name is matched as `PATCH /api/items/{id}/tags` matches one, and a name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403 and nothing applied otherwise) | `tag`, the `TagRef` of the tag given |
 | `remove_tag`, a tag's ID | Takes the tag off every item that carries it itself | |
 | `field`, `{"key": …, "value": …}` | Sets the field on every item whose value is another, or clears it where `value` is null. The key and the value are checked as `PATCH /api/items/{id}/fields` checks them, and `title` and `description` are not taken: `invalid_request` | `was`, the values replaced: `[{"value": …, "items": [id, …]}, …]`, one entry for each value that was held, null for none, naming between them exactly the items of `changed` |
-| `restore`, `{"key": …, "was": […]}`, with no `of` | Puts back what a `field` change answered: sets or clears the field on each item named, to the value of its entry, whatever the item holds now. The key and every value are checked as `field` checks them, `title` and `description` refused among them, and one that fails (the field is no more, its type is another, the choice was removed) is `invalid_request` with nothing applied. The entries together name at most `hoard_api::SELECTION_IDS` items | |
+| `restore`, `{"key": …, "was": […]}`, with no `of` | Puts back what a `field` change answered: sets or clears the field on each item named, to the value of its entry, whatever the item holds now. The key and every value are checked as `field` checks them, `title` and `description` refused among them, and one that fails (the field is no more, its type is another, the choice was removed) is `invalid_request` with nothing applied. The entries together name at most `hoard_api::SELECTION_IDS` items, none of them twice: `invalid_request` otherwise | |
 
 - **One tag or one field to a request**, so that what a request changed can be
   reversed exactly: an item that already carried one of two tags would lose it to
@@ -1853,19 +1859,50 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
   and `remove_tag` with the ID of no tag are `not_found`, so the undo of a removal
   whose tag was deleted since changes nothing.
 - **More than the limit on IDs** answers `changed: null` and, for `field`, `was:
-  null`, as any change does.
+  null`, as any change does. So does a `field` change whose replaced values take more than
+  `hoard_api::SELECTION_WAS`, 16 MiB, as the JSON of `was`: it answers `was: null` with its
+  `count` and `changed`, and has no undo. That is room for 100,000 different values of some
+  100 bytes each. Whatever `was` is answered fits the body of a `restore`. `tag` and `was`
+  are left out of the answer to any other change.
+- **The items first.** What an edit writes (a tag, a value, the changed date) may be what
+  its selection's condition reads, so each edit reads the items it will change once, into
+  `temp.edited`, a temporary table on the writer (`items::selection::Edited`), and writes by
+  those IDs (`tags::add_over` and `remove_over`, `fields::set_over` and `restore_over`). The
+  table goes with the edit, or with its write rolled back.
+- **Exactly as they were.** Values are compared as they are stored, and answered in `was` as
+  an item answers them. A number survives the way there and back only because `serde_json`
+  is built with `float_roundtrip` ([dependencies.md](dependencies.md#server)). An album of
+  more than 1,000 characters, which migration `0020-item-album` may have made of a custom
+  text, is taken by `restore` though `field` refuses it.
+- **A field whose type changed since** is known by its values alone: `restore` refuses one
+  the type now does not take. A value both types take, such as a URL put back into a field
+  that was text, is put back.
 - Everything the operation says of one write, of what is passed over, of the changed
   date and of its notice holds. An item passed over for already carrying the tag, or
   holding the value, is not in `changed` and its changed date stays.
-- **Budget.** The building slice measures each over 100,000 items in a library of
-  1,000,000, `field` with 100,000 different values replaced, and writes the figures
-  here.
+- **Budget** (owner's choice, 2026-12-29): 2 s for a tag and 5 s for a field or its undo,
+  over 100,000 items in a library of 1,000,000, judged by medians.
+  Measured by `tests/selection_at_scale.rs` (`an_edit_over_100_000_of_a_million_items`) on
+  the developer's machine on 2026-12-29, release build, library on disk, the median of five
+  runs, the 100,000 items named by `items` and by `all` in a tag:
+
+  | Change | `items` | `all` |
+  |---|---|---|
+  | `add_tag` | 1.20 s | 1.21 s |
+  | `remove_tag`, its undo | 1.15 s | 1.17 s |
+  | `field`, 100,000 different values of a custom text field | 2.55 s | 2.56 s |
+  | `restore`, its undo | 2.57 s | 2.49 s |
+  | `field`, 100,000 different artists | 2.13 s | 2.10 s |
+  | `restore`, its undo | 2.17 s | 2.15 s |
+
+  A custom value is written with `INSERT OR REPLACE`: an upsert fires the update trigger of
+  `item_fields`, which writes the item's full-text row twice, and took 7.2 s.
 
 **What a selection has in common.** `POST /api/items/summary` (`view`; operation
 `summarise_items`) takes `of`, a selection, and reads; it changes nothing. It answers
 `hoard_api::SelectionSummary`:
 
-- `count`, the items of the selection the caller sees;
+- `count`, the items of the selection the caller sees, trashed ones only with `triage`;
 - `tags`, the `TagRef`s of the tags every one of them carries itself, by lowercase
   name, empty when the selection is;
 - `fields`, one entry for each field a person sets: the built-in `rating`, `artist`,
@@ -1876,7 +1913,12 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
 It names no item and no tag that only some carry, so its size does not grow with the
 selection ([decision
 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
-The building slice measures it over 100,000 items and sets its budget.
+`selection::summarise` reads it in one read transaction: the built-in fields and the count
+in one pass over the items, then the custom fields' values, then, of the tags one of the
+items carries, those that as many pairs name as there are items. A field is `same` when
+every item has a value and the least equals the greatest. Its budget is 1 s over 100,000
+items in a library of 1,000,000 (owner's choice, 2026-12-29); measured with the edits, it
+takes 0.36 s over `items` and 0.39 s over `all`.
 
 **The IDs of a range.** Every grid and [search](#search) takes `only=ids`: the same
 range, by the same `sort`, `until`, `offset` and filter, answered as `hoard_api::GridIds`
@@ -2867,7 +2909,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `method_not_allowed` | 405 | The path exists but not with this method; the `Allow` header lists the methods it takes |
 | `internal` | 500 | The server failed in a way the request could not have caused. A database error becomes this through `From<db::Error> for ApiFailure`, which logs the cause and keeps it out of the message. An operation that declares no requirement answers this to everyone ([auth.md](auth.md#the-boundary)) |
 | `unauthenticated` | 401 | A request that did not come over the local socket carries no device token, one that does not read as a token, or one no device holds. The response has `WWW-Authenticate: Bearer` |
-| `forbidden` | 403 | The principal's role lacks the capability the operation requires |
+| `forbidden` | 403 | The principal's role lacks the capability the operation, or what it asks of it, requires |
 | `invalid_request` | 400 | The body, the path's parameters or the query string do not parse (`api::extract::Body`, `Params` and `Query` turn axum's rejections into this, a body that is not JSON, has no JSON content type or is too large included), or a value is not valid, such as an empty name. A change's body refuses a field it does not know, so that an older server never ignores a change a newer client asked for |
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, or another field has the key or name, or a field has another choice of the name, by Unicode case folding (uppercase, then lowercase) |
 | `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
@@ -3529,10 +3571,10 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code`; and what [proves the library](auth.md#proving-the-library): `Challenge`, `proof`, and `StrangerKeys`, the keys that answer for devices the library does not know |
-| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `items::selection` has a [change over many items](#many-items-at-once): `resolve` (a selection to a condition over `items`), `change_state`, and `Changed`, what it did and its notices. `api::items` has the handlers of both |
+| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `items::selection` has a [change over many items](#many-items-at-once): `resolve` (a selection to a condition over `items`), `change_state`, `Edited` (the items an edit writes by), `summarise`, and `Changed`, what a change did and its notices. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
-| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
-| `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
+| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `add_over` and `remove_over` for a selection's, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included), `set_over` and `restore_over` (the edits of a selection's) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
 | `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
 | `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID, `token_hash` the hash a proof is keyed with), `accounts::codes`, and their `accounts::Error` |
@@ -3548,7 +3590,8 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
    `#[utoipa::path(...)]`. Its path is written without `/api`. Its responses list every
    success it returns and `(status = "default", body = ApiError)`; a test fails for any
    operation without that default. It declares what it requires, as
-   `security(("device" = ["edit_items"]))` with the one capability it needs, or
+   `security(("device" = ["edit_items"]))` with the one capability it needs, several of
+   those as alternatives when what is asked decides which (the handler then checks it), or
    `security(())` if anyone may call it with no credential. An operation without one is
    refused for everyone, and a test fails naming it ([auth.md](auth.md#the-boundary)).
 3. Have it return `Result<Json<T>, ApiFailure>` when it can fail, and build the failure

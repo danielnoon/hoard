@@ -108,11 +108,14 @@ at that moment.
 - Each operation declares what it requires in one place, its `#[utoipa::path]`
   annotation, as its OpenAPI security requirement (owner's choice, 2026-12-08,
   [decision 0030](../decisions/0030-capabilities-declared-as-security-requirements.md)):
-  `security(("device" = ["<capability>"]))`, exactly one capability, or `security(())`
-  for an operation anyone may call with no credential, such as `server-info`. The
+  `security(("device" = ["<capability>"]))`, exactly one capability; several of those,
+  `security(("device" = ["triage"]), ("device" = ["edit_items"]))`, which are alternatives:
+  whoever asks needs one of them, and the handler checks the one that what is asked needs
+  (`PATCH /api/items` alone); or `security(())` for an operation anyone may call with no
+  credential, such as `server-info`. The
   boundary reads the requirements from the same route list that builds the router and
   the document, so what is enforced is what is documented. An operation that declares
-  neither, or names no capability this build knows, is refused for everyone with
+  none of these, or names a capability this build does not know, is refused for everyone with
   `internal` and logged, and a unit test fails naming any such operation registered in
   `api::routes()`.
 - A principal whose role lacks the capability gets 403 `forbidden`. Credentials are
@@ -359,7 +362,8 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `GET /api/items/{id}/files/{blob}` | `view` | One of the item's files, byte for byte, with single-range requests; `HEAD` too ([server.md](server.md#media)) |
 | `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` for an item that has none, and for a processing item until it is made |
 | `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |
-| `PATCH /api/items` | `triage` | Changes `inbox`, `sensitive` or `trashed` for every item of a selection in one write; 200 with `{count, changed}`. An item the caller does not see is passed over, and nothing in the answer says so. `result_changed` ([server.md](server.md#many-items-at-once)) |
+| `PATCH /api/items` | `triage` or `edit_items` | Changes one thing for every item of a selection in one write; 200 with `{count, changed}`. `inbox`, `sensitive` and `trashed` need `triage`; `add_tag`, `remove_tag`, `field` and `restore` need `edit_items`, and a tag name no tag has `create_tags_and_collections` as well. Everything in the Trash needs `triage` whatever is changed. An item the caller does not see, a trashed one without `triage` included, is passed over, and nothing in the answer says so. `result_changed` ([server.md](server.md#many-items-at-once)) |
+| `POST /api/items/summary` | `view` | What the items of a selection the caller sees have in common: their count, the tags all of them carry, and each field's value where they agree. The Trash needs `triage`, as above. `result_changed` ([server.md](server.md#many-items-at-once)) |
 | `GET /api/items/processing` | `empty_trash` | The number of items still processing, in every place and whoever may see them: `{count}`, nothing else ([server.md](server.md#items)) |
 | `DELETE /api/items/{id}` | `empty_trash` | Deletes for good one item that is in the Trash, and the files nothing else refers to; 204. `not_trashed` for an item that is not in it ([server.md](server.md#trash)) |
 | `POST /api/trash/delete` | `empty_trash` | Enqueues the `purge` job that deletes for good a selection of the Trash, as far as the caller sees it, and the files nothing else refers to; 202 with `{job}` ([server.md](server.md#trash)) |

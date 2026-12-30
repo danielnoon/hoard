@@ -322,6 +322,12 @@ pub fn hides_chrome(page: Page, kind: Option<ItemKind>, playing: bool) -> bool {
     }
 }
 
+/// Whether the play glyph is over the media: the picture shown is an animation that is
+/// paused. `paused` is the animation's, `None` while there is none.
+pub fn play_glyph(page: Page, paused: Option<bool>) -> bool {
+    page == Page::Picture && paused == Some(true)
+}
+
 /// Whether the zoom's three buttons are shown.
 pub fn zoom_buttons(page: Page) -> bool {
     page == Page::Picture
@@ -493,6 +499,15 @@ mod tests {
             page(&ready(ItemKind::Image), FileState::CouldNotDecode, None),
             Page::CantShowImage
         );
+    }
+
+    #[test]
+    fn the_play_glyph_shows_over_a_paused_animation_only() {
+        assert!(play_glyph(Page::Picture, Some(true)));
+        assert!(!play_glyph(Page::Picture, Some(false)));
+        assert!(!play_glyph(Page::Picture, None));
+        assert!(!play_glyph(Page::Trashed, Some(true)));
+        assert!(!play_glyph(Page::Playback, Some(true)));
     }
 
     #[test]

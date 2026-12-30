@@ -262,6 +262,8 @@ pub struct ViewerPage {
     status_button: gtk::Button,
     action: Cell<Action>,
     spinner: adw::Spinner,
+    /// Over the media while an animation is paused.
+    play_glyph: gtk::Image,
     previous: gtk::Button,
     next: gtk::Button,
     zoom_box: gtk::Box,
@@ -458,6 +460,17 @@ impl ViewerPage {
             .visible(false)
             .can_target(false)
             .build();
+        let play_glyph = gtk::Image::builder()
+            .icon_name("media-playback-start-symbolic")
+            .pixel_size(32)
+            .width_request(64)
+            .height_request(64)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .css_classes(["osd", "circular", "hoard-viewer-play-glyph"])
+            .visible(false)
+            .can_target(false)
+            .build();
         let round = |icon: &str, tooltip: &str, align: gtk::Align| {
             gtk::Button::builder()
                 .icon_name(icon)
@@ -512,6 +525,7 @@ impl ViewerPage {
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(&stack));
         overlay.add_overlay(&spinner);
+        overlay.add_overlay(&play_glyph);
         overlay.add_overlay(&previous);
         overlay.add_overlay(&next);
         overlay.add_overlay(&zoom_box);
@@ -755,6 +769,7 @@ impl ViewerPage {
             status_button,
             action: Cell::new(Action::Back),
             spinner,
+            play_glyph,
             previous,
             next,
             zoom_box,
@@ -2119,12 +2134,17 @@ impl ViewerPage {
                 self.file.set(FileState::Decoded);
                 self.picture.set_picture(picture);
                 let weak = Rc::downgrade(self);
-                let playing =
-                    Playing::start(MainLoop::default(), frames, shown_for, move |texture| {
+                let playing = Playing::start(
+                    MainLoop::default(),
+                    frames,
+                    shown_for,
+                    reduced_motion(),
+                    move |texture| {
                         if let Some(page) = weak.upgrade() {
                             page.picture.set_frame(texture);
                         }
-                    });
+                    },
+                );
                 *self.animation.borrow_mut() = Some(playing);
             }
             Answer::CouldNotDecode => self.file.set(FileState::CouldNotDecode),
@@ -2157,6 +2177,7 @@ impl ViewerPage {
         self.next.set_visible(state.has_next);
 
         self.shown.set(Some(page));
+        self.show_play_glyph();
         // A video or a sound has its own fullscreen button, in its control bar.
         self.zoom_box.set_visible(page == Page::Picture);
         self.zoom_group.set_visible(shown::zoom_buttons(page));
@@ -2308,6 +2329,17 @@ impl ViewerPage {
         if let Some(animation) = &*self.animation.borrow() {
             animation.toggle_pause();
         }
+        self.show_play_glyph();
+    }
+
+    /// Shows or hides the play glyph, by the page shown and the animation's pause.
+    fn show_play_glyph(&self) {
+        let paused = self.animation.borrow().as_ref().map(Playing::paused);
+        self.play_glyph.set_visible(
+            self.shown
+                .get()
+                .is_some_and(|page| shown::play_glyph(page, paused)),
+        );
     }
 
     /// Whether a video is what is shown, with its player.
@@ -2819,6 +2851,13 @@ fn same_key(keys: &gtk::EventControllerKey, keycode: u32) -> Vec<gdk::Key> {
         .filter(|(at, _)| u32::try_from(at.group()) == Ok(layout))
         .map(|(_, key)| key)
         .collect()
+}
+
+/// Whether the desktop's Reduced Motion is on.
+fn reduced_motion() -> bool {
+    gtk::Settings::default().is_some_and(|settings| {
+        settings.gtk_interface_reduced_motion() == gtk::ReducedMotion::Reduce
+    })
 }
 
 /// The desktop's double-click time.

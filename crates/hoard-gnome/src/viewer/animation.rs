@@ -183,15 +183,21 @@ impl Playing {
         clock: impl Clock + 'static,
         source: F,
         first: Duration,
+        paused: bool,
         show: impl FnMut(F::Picture) + 'static,
     ) -> Playing {
         let pause = Rc::new(Pause::default());
+        pause.paused.set(paused);
         let task = glib::spawn_future_local(play(clock, source, first, pause.clone(), show));
         Playing { task, pause }
     }
 
     pub fn toggle_pause(&self) {
         self.pause.toggle();
+    }
+
+    pub fn paused(&self) -> bool {
+        self.pause.paused.get()
     }
 }
 
@@ -336,7 +342,7 @@ mod tests {
                 let clock = Fake::default();
                 let script = Script::new(&clock, &[(0, 2, 10), (0, 3, 10)]);
                 let shown = Rc::new(RefCell::new(Vec::new()));
-                let playing = Playing::start(clock.clone(), script, MS * 10, {
+                let playing = Playing::start(clock.clone(), script, MS * 10, false, {
                     let shown = shown.clone();
                     move |frame| shown.borrow_mut().push(frame)
                 });
@@ -346,6 +352,28 @@ mod tests {
                 // The task got to the pause, its frame's time being over.
                 assert_eq!(clock.now(), MS * 10);
                 playing.toggle_pause();
+                while context.iteration(false) {}
+                assert_eq!(*shown.borrow(), [2, 3]);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn an_animation_started_paused_shows_no_frame_until_it_is_toggled() {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let script = Script::new(&Fake::default(), &[(0, 2, 10), (0, 3, 10)]);
+                let shown = Rc::new(RefCell::new(Vec::new()));
+                let playing = Playing::start(Fake::default(), script, MS, true, {
+                    let shown = shown.clone();
+                    move |frame| shown.borrow_mut().push(frame)
+                });
+                assert!(playing.paused());
+                while context.iteration(false) {}
+                assert!(shown.borrow().is_empty());
+                playing.toggle_pause();
+                assert!(!playing.paused());
                 while context.iteration(false) {}
                 assert_eq!(*shown.borrow(), [2, 3]);
             })
@@ -372,7 +400,7 @@ mod tests {
             .with_thread_default(|| {
                 let script = Script::new(&Fake::default(), &[(0, 2, 10), (0, 3, 10)]);
                 let asked = script.asked.clone();
-                let playing = Playing::start(Stopped, script, MS, |_| panic!("shown"));
+                let playing = Playing::start(Stopped, script, MS, false, |_| panic!("shown"));
                 while context.iteration(false) {}
                 assert_eq!((asked.get(), Rc::strong_count(&asked)), (1, 2));
                 drop(playing);

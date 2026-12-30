@@ -508,10 +508,11 @@ A `GtkPopover` from the header's button
 - The direction's items are listed descending first, but
   for text, which lists "A to Z" (ascending) first, as the words read. A change of tile
   size keeps the tile at the top of the view (the start of its row) in view. Further
-  steps keep that same tile until the person scrolls, so steps one way and back end
-  where they began (#222). Observed under Weston on 2026-12-11 at 1200 × 760 with the
-  sidebar shown: Small 7 columns, Medium 5, Large 4, Extra Large 3. Tile size is also
-  the window's: a grid made by a folder tile, Back or Up takes it.
+  steps keep that same tile until the person scrolls, or the grid's search or width
+  changes, so steps one way and back end where they began (#222). Observed under Weston
+  on 2026-12-11 at 1200 × 760 with the sidebar shown: Small 7 columns, Medium 5, Large 4,
+  Extra Large 3. Tile size is also the window's: a grid made by a folder tile, Back or Up
+  takes it.
 - The order belongs to the place and is the core's to remember. Tile size belongs to
   the app on this computer and is in its settings.
 - Choosing an order reloads the grid from its top. The popover stays open until it is

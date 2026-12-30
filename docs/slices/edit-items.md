@@ -26,7 +26,8 @@ in common.
   an unknown key and a value the field does not take are `invalid_request`.
 - [ ] `restore` with that `was` puts back every item's value exactly, for each of those
   fields and with many different values in one request, whatever the items hold by then. A
-  field that is gone, one of another type now, a removed choice, an item named twice and
+  field that is gone, a value its field does not take by now (another type, a removed
+  choice), an item named twice and
   more than `SELECTION_IDS` items are `invalid_request` with nothing applied. An item that
   is gone or that the caller does not see is passed over.
 - [ ] A selection by a query that the edit makes false (`tag` of the tag removed,
@@ -100,6 +101,9 @@ in common.
 - Budgets at 100,000 items: 2 s for a tag, 5 s for a field and its undo, 1 s for the summary.
 - A field's change whose replaced values are too long to be sent back is answered as one of
   too many items: done, with no undo.
+
+- A `restore` to a field of another type now is refused by its values: one that the new type
+  takes is put back (the owner, 2026-12-29; the request carries the field's key alone).
 
 ## State
 

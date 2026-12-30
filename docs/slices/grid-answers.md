@@ -126,8 +126,29 @@ Built (commits d76d69a2 to 55390982). finish-slice, 2026-12-29:
   refusal of a limit of 10,001 were seen by hand.
 - Step 3 done: every changed file is the plan's.
 - Step 4 done: server.md and auth.md match; no decision beyond 0115, 0117 and 0118.
-- Step 2 (CI on 55390982) and step 5 (review) are running.
+- Step 5: the review ran on 55390982 and found no wrong behaviour. Its findings are the
+  round under Next step.
+- Step 2 (CI) waits for that round.
 
 ## Next step
 
-Read CI and the review.
+One round for the implementer, from the review; nothing else changes:
+
+1. server.md: the rows of `GET /api/tags/{id}/items` and `GET /api/collections/{id}/items`
+   and the opening of Search say they answer a `GridRange`; they answer that or, with
+   `only=ids`, a `GridIds`.
+2. auth.md, "Sensitive items": add the Trash's `unseen` (an admin's, decision 0117) to the
+   list of accepted small channels. Rewrap the paragraph of point 1.
+3. server.md ("A Trash not all seen") and the doc comment of `grid::unseen`: an emptying
+   also deletes processing items, which `unseen` does not count. Say it is not bounded by
+   `until` because an emptying is not, and that a processing item is not counted because no
+   place shows one yet. Reflow the doc comment of `grid_items`.
+4. hoard-dev: a parsing test of `--ids` on its four commands, and of `--limit` being `None`
+   when left out, after `a_search_reads_its_scope_and_a_negative_offset`.
+5. `items/grid.rs`: a test over more than 1,000 items that an IDs-only range answers 1,000
+   with no limit and more than 500 when asked, and one of the search doing the same (insert
+   rows in bulk, so that it stays fast); a custom-field sort in
+   `the_ids_of_a_range_are_the_whole_ranges`.
+6. `tests/collections.rs`: assert which item is the sensitive one. `tests/tags.rs`: `unseen`
+   is absent. `hoard-core/tests/api_organising.rs`: the new test also reads a smart
+   collection's IDs, and ends with `harness.stop().await`.

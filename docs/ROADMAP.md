@@ -162,7 +162,7 @@ Approving it cuts the slices that build it.
   slideshow on purpose, the flat list of slideshows in the sidebar, what a saved one
   holds, changing, renaming and deleting it, whether it is the library's or each
   person's own and who may do what, and what it asks of the server and the core.
-- [ ] `design-gnome-slideshow-layouts` (after `design-gnome-saved-slideshows`): a layout of
+- [x] `design-gnome-slideshow-layouts` (after `design-gnome-saved-slideshows`): a layout of
   several views: tiled views and overlay layers, freely combined in one
   slideshow, each view with a source of its own; how a layout is made and changed, how
   free it is, and what plays sound. Built after slideshows of one view, and may move to

@@ -117,8 +117,10 @@ only and is not bounded by the snapshot.
 
 ## State
 
-Planned, waiting for the owner.
+Approved by the owner, 2026-12-29.
+
+Nothing is built yet.
 
 ## Next step
 
-The owner approves the plan.
+Step 1 of the plan.

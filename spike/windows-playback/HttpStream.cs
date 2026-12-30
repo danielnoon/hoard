@@ -26,7 +26,7 @@ sealed class StreamLog
 /// A random-access stream over HTTP range requests. It follows the reader's seeks, reads one
 /// chunk ahead, and keeps at most <see cref="Kept"/> chunks.
 /// </summary>
-sealed class HttpStream : IRandomAccessStream
+sealed partial class HttpStream : IRandomAccessStream
 {
     public const int Chunk = 256 * 1024;
     const int Kept = 16;

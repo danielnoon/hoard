@@ -4,8 +4,10 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, GridQuery, GridRange,
-    Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ProcessingItems, Sort, TagRef,
+    ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, FieldEdit,
+    FieldRestore, FieldWas, GridAnswer, GridQuery, Item, ItemFieldsChange, ItemId, ItemStateChange,
+    ItemTagsChange, ItemsChanged, ProcessingItems, Selection, SelectionChange, SelectionSummary,
+    Sort, SummaryRequest, TagChoice, TagId, TagRef,
 };
 use rusqlite::OptionalExtension;
 
@@ -17,8 +19,9 @@ use crate::collections;
 use crate::events::ItemsChange;
 use crate::fields;
 use crate::ingest;
-use crate::items::grid::{GridRequest, Place, grid};
-use crate::items::{self, Actor, Error, NewVersion, State as ItemState};
+use crate::items::grid::{GridRequest, Place, grid, unseen};
+use crate::items::selection::{self, Change, Changed};
+use crate::items::{self, Actor, Error, NewVersion, places_of};
 use crate::tags;
 use crate::uploads::{UploadId, rows};
 
@@ -35,20 +38,30 @@ pub(super) async fn range(
     principal: Principal,
     place: Place,
     query: GridQuery,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     let request = GridRequest {
         place,
         sort: parse_sort(query.sort)?,
         offset: query.offset,
         limit: query.limit,
         until: query.until,
+        only: query.only,
     };
     let actor = Actor::from(&principal);
-    let range = state
+    // Only the Trash's range says what it holds that its caller does not see, and only
+    // to one who may empty it.
+    let says_unseen = place == Place::Trash && principal.can(Capability::EmptyTrash);
+    let answer = state
         .database
-        .read(move |connection| grid(connection, &request, actor))
+        .read(move |connection| {
+            let mut answer = grid(connection, &request, actor)?;
+            if says_unseen && let GridAnswer::Range(range) = &mut answer {
+                range.unseen = Some(unseen(connection, actor)?);
+            }
+            Ok::<_, Error>(answer)
+        })
         .await?;
-    Ok(Json(range))
+    Ok(Json(answer))
 }
 
 /// A range of every item that is not in the Trash. Items arrive in the Inbox, so this is
@@ -66,7 +79,7 @@ pub(super) async fn range(
     security(("device" = ["view"])),
     params(GridQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -74,7 +87,7 @@ pub async fn all(
     State(state): State<AppState>,
     principal: Principal,
     Query(query): Query<GridQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     range(state, principal, Place::All, query).await
 }
 
@@ -87,7 +100,7 @@ pub async fn all(
     security(("device" = ["view"])),
     params(GridQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -95,7 +108,7 @@ pub async fn inbox(
     State(state): State<AppState>,
     principal: Principal,
     Query(query): Query<GridQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     range(state, principal, Place::Inbox, query).await
 }
 
@@ -109,7 +122,7 @@ pub async fn inbox(
     security(("device" = ["triage"])),
     params(GridQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -117,7 +130,7 @@ pub async fn trash(
     State(state): State<AppState>,
     principal: Principal,
     Query(query): Query<GridQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     range(state, principal, Place::Trash, query).await
 }
 
@@ -547,6 +560,7 @@ async fn run(
                 };
                 events.items_changed(ItemsChange {
                     items: vec![change.item],
+                    many: false,
                     places,
                     device: Some(device),
                     hidden,
@@ -634,6 +648,7 @@ pub async fn change_tags(
                 if *changed && !item_state.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
+                        many: false,
                         places: item_state.places(),
                         device: Some(device),
                         hidden: item_state.sensitive,
@@ -686,6 +701,7 @@ pub async fn change_fields(
                 if *changed && !item_state.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
+                        many: false,
                         places: item_state.places(),
                         device: Some(device),
                         hidden: item_state.sensitive,
@@ -750,6 +766,7 @@ pub async fn change(
                 if before != after && !after.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
+                        many: false,
                         places: places_of(before, after),
                         device: Some(device),
                         hidden: before.sensitive && after.sensitive,
@@ -761,15 +778,216 @@ pub async fn change(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The places an item was in before a change or is in after it, each once, in the order
-/// All, the Inbox, the Trash.
-fn places_of(before: &ItemState, after: &ItemState) -> Vec<hoard_api::Place> {
-    use hoard_api::Place::{All, Inbox, Trash};
-    let (before, after) = (before.places(), after.places());
-    [All, Inbox, Trash]
+/// What a [`SelectionChange`] asks for.
+#[derive(Debug)]
+enum Asked {
+    Over(Selection, Over),
+    Restore(FieldRestore),
+}
+
+/// A change to every item of a selection.
+#[derive(Debug)]
+enum Over {
+    State(Change),
+    AddTag(TagChoice),
+    RemoveTag(TagId),
+    Field(FieldEdit),
+}
+
+impl Asked {
+    /// The one change `body` has, which needs a selection unless it is `restore`.
+    fn of(body: SelectionChange) -> Result<Asked, ApiFailure> {
+        let invalid = |why| ApiFailure::new(ErrorCode::InvalidRequest, why);
+        let SelectionChange {
+            of,
+            inbox,
+            sensitive,
+            trashed,
+            add_tag,
+            remove_tag,
+            field,
+            restore,
+        } = body;
+        let mut changes = [
+            inbox.map(|inbox| Over::State(Change::Inbox(inbox))),
+            sensitive.map(|sensitive| Over::State(Change::Sensitive(sensitive))),
+            trashed.map(|trashed| Over::State(Change::Trashed(trashed))),
+            add_tag.map(Over::AddTag),
+            remove_tag.map(Over::RemoveTag),
+            field.map(Over::Field),
+        ]
         .into_iter()
-        .filter(|place| before.contains(place) || after.contains(place))
-        .collect()
+        .flatten();
+        match (changes.next(), changes.next(), restore) {
+            (Some(change), None, None) => of
+                .map(|of| Asked::Over(of, change))
+                .ok_or_else(|| invalid("this change needs a selection, `of`")),
+            (None, None, Some(restore)) if of.is_none() => Ok(Asked::Restore(restore)),
+            (None, None, Some(_)) => Err(invalid("`restore` names its own items, not `of`")),
+            _ => Err(invalid(
+                "a change over a selection is exactly one of inbox, sensitive, trashed, add_tag, \
+                 remove_tag, field and restore",
+            )),
+        }
+    }
+
+    /// The capability the change needs.
+    fn needs(&self) -> Capability {
+        match self {
+            Asked::Over(_, Over::State(_)) => Capability::Triage,
+            Asked::Over(_, Over::AddTag(_) | Over::RemoveTag(_) | Over::Field(_))
+            | Asked::Restore(_) => Capability::EditItems,
+        }
+    }
+}
+
+/// What a change over a selection did, as it is answered and told.
+struct Done {
+    changed: Changed,
+    /// The tag given, and whether it was made.
+    tag: Option<(TagRef, bool)>,
+    was: Option<Option<Vec<FieldWas>>>,
+}
+
+impl From<Changed> for Done {
+    fn from(changed: Changed) -> Self {
+        Done {
+            changed,
+            tag: None,
+            was: None,
+        }
+    }
+}
+
+/// Changes one thing for every item of a selection, in one write, all or none. The body has
+/// exactly one change and, with every change but `restore`, `of`.
+///
+/// - `inbox`, `sensitive`, `trashed` (`triage`): puts the items in the Inbox or takes them
+///   out, marks them sensitive or not, moves them to the Trash or restores them.
+/// - `add_tag`, `remove_tag` (`edit_items`): gives the items a tag, or takes off one they
+///   carry themselves. An ID that is no tag is `not_found`; a name no tag has makes a tag
+///   at the root, which also needs `create_tags_and_collections`.
+/// - `field` (`edit_items`): sets one field, built-in or custom, or clears it with null, and
+///   answers the values it replaced. `title` and `description` are not taken.
+/// - `restore` (`edit_items`): puts back the values a `field` change answered, whatever the
+///   items hold now.
+///
+/// The selection is resolved in the same write. Passed over, with no error and nothing in
+/// the answer that says so: an item already as asked, an ID that is no item, and an item
+/// the caller does not see, a trashed one for a caller without `triage` among them.
+/// Everything in the Trash needs `triage`. Answers what it changed, so that the opposite
+/// change over those items undoes it. The change is told to every event stream that may see
+/// the items.
+#[utoipa::path(
+    patch,
+    path = "/items",
+    operation_id = "change_items",
+    tag = "items",
+    security(("device" = ["triage"]), ("device" = ["edit_items"])),
+    request_body = SelectionChange,
+    responses(
+        (status = 200, description = "What was changed", body = ItemsChanged),
+        (status = 409, description = "`result_changed`: the smart collection's query is another by now, and nothing is changed", body = ApiError),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change_items(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(body): Body<SelectionChange>,
+) -> Result<Json<ItemsChanged>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let may_triage = principal.can(Capability::Triage);
+    let may_create = principal.can(Capability::CreateTagsAndCollections);
+    let asked = Asked::of(body)?;
+    if !principal.can(asked.needs()) {
+        return Err(ApiFailure::new(
+            ErrorCode::Forbidden,
+            "the caller's role does not carry the capability this change needs",
+        ));
+    }
+    let done = state
+        .write_and_publish(
+            move |tx| {
+                let (of, change) = match asked {
+                    Asked::Over(of, change) => (of, change),
+                    Asked::Restore(restore) => {
+                        return Ok(fields::restore_over(tx, &restore, actor, may_triage)?.into());
+                    }
+                };
+                let over = selection::resolve(tx, &of, actor, may_triage)?;
+                Ok::<Done, selection::Error>(match change {
+                    Over::State(change) => selection::change_state(tx, over, change, actor)?.into(),
+                    Over::AddTag(choice) => {
+                        let (changed, tag, made) =
+                            tags::add_over(tx, over, &choice, actor, may_create)?;
+                        Done {
+                            tag: Some((tag, made)),
+                            ..changed.into()
+                        }
+                    }
+                    Over::RemoveTag(tag) => tags::remove_over(tx, over, tag, actor)?.into(),
+                    Over::Field(edit) => {
+                        let (changed, was) = fields::set_over(tx, over, &edit, actor)?;
+                        Done {
+                            was: Some(was),
+                            ..changed.into()
+                        }
+                    }
+                })
+            },
+            move |events, done| {
+                if matches!(done.tag, Some((_, true))) {
+                    events.tags_changed(Some(device));
+                }
+                for notice in done.changed.notices(device) {
+                    events.items_changed(notice);
+                }
+            },
+        )
+        .await?;
+    Ok(Json(ItemsChanged {
+        count: done.changed.count,
+        changed: done.changed.ids,
+        tag: done.tag.map(|(tag, _)| tag),
+        was: done.was,
+    }))
+}
+
+/// What the items of a selection have in common: how many the caller sees, the tags every
+/// one of them carries itself, and for each field an edit over a selection takes whether
+/// they hold no value, the same one, or different ones. It names no item, and no tag that
+/// only some carry. The selection is read as `PATCH /api/items` reads it, and refused as
+/// there.
+#[utoipa::path(
+    post,
+    path = "/items/summary",
+    operation_id = "summarise_items",
+    tag = "items",
+    security(("device" = ["view"])),
+    request_body = SummaryRequest,
+    responses(
+        (status = 200, description = "What the items have in common", body = SelectionSummary),
+        (status = 409, description = "`result_changed`: the smart collection's query is another by now", body = ApiError),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn summarise_items(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(body): Body<SummaryRequest>,
+) -> Result<Json<SelectionSummary>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let may_triage = principal.can(Capability::Triage);
+    let summary = state
+        .database
+        .read(move |connection| {
+            let of = selection::resolve(connection, &body.of, actor, may_triage)?;
+            Ok::<_, selection::Error>(selection::summarise(connection, &of)?)
+        })
+        .await?;
+    Ok(Json(summary))
 }
 
 impl From<items::Item> for Item {
@@ -834,6 +1052,38 @@ impl From<items::Item> for Item {
                     media_type: attachment.media_type,
                 })
                 .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// No role carries `edit_items` without `triage`, so what each change needs is
+    /// checked here and not through the API.
+    #[test]
+    fn a_change_over_a_selection_needs_its_own_capability() {
+        let of = json!({"items": []});
+        for (body, needs) in [
+            (json!({"of": of, "inbox": true}), Capability::Triage),
+            (json!({"of": of, "sensitive": true}), Capability::Triage),
+            (json!({"of": of, "trashed": true}), Capability::Triage),
+            (json!({"of": of, "add_tag": 1}), Capability::EditItems),
+            (json!({"of": of, "remove_tag": 1}), Capability::EditItems),
+            (
+                json!({"of": of, "field": {"key": "rating", "value": 1}}),
+                Capability::EditItems,
+            ),
+            (
+                json!({"restore": {"key": "rating", "was": []}}),
+                Capability::EditItems,
+            ),
+        ] {
+            let asked = Asked::of(serde_json::from_value(body.clone()).unwrap()).unwrap();
+            assert_eq!(asked.needs(), needs, "{body}");
         }
     }
 }

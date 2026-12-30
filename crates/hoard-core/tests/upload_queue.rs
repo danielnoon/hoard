@@ -878,9 +878,10 @@ async fn a_commit_whose_answer_is_lost_fails_and_a_retry_ends_with_the_item_it_m
             GridPlace::Inbox,
             GridQuery {
                 offset: 0,
-                limit: 10,
+                limit: Some(10),
                 sort: None,
                 until: None,
+                only: None,
             },
         )
         .await
@@ -1277,6 +1278,7 @@ fn announce(harness: &Harness, items: Vec<ItemId>) {
         .events
         .items_changed(hoard_server::events::ItemsChange {
             items,
+            many: false,
             places: vec![hoard_api::Place::All, hoard_api::Place::Inbox],
             device: None,
             hidden: false,

@@ -8,7 +8,7 @@ use hoard_api::{
     ItemFieldSet, ItemFieldsChange, ItemTagsChange, MistakeReason, NewCollection, NewField, NewTag,
     SearchQuery, SearchScope, SmartQuery, TagChange, TagChoice, TagsQuery,
 };
-use hoard_core::api::ClientError;
+use hoard_core::api::{ClientError, GridPlace};
 
 mod support;
 use support::Harness;
@@ -23,9 +23,10 @@ fn refusal<T: std::fmt::Debug>(result: Result<T, ClientError>) -> (u16, ErrorCod
 fn first_page() -> GridQuery {
     GridQuery {
         offset: 0,
-        limit: 10,
+        limit: Some(10),
         sort: None,
         until: None,
+        only: None,
     }
 }
 
@@ -151,10 +152,11 @@ fn collections_query(parent: Option<CollectionId>) -> CollectionsQuery {
 fn items_query() -> CollectionItemsQuery {
     CollectionItemsQuery {
         offset: 0,
-        limit: 10,
+        limit: Some(10),
         sort: None,
         until: None,
         utc_offset: 0,
+        only: None,
     }
 }
 
@@ -451,8 +453,9 @@ async fn a_search_answers_its_items_and_a_bad_query_its_mistakes() {
         utc_offset: 0,
         sort: None,
         offset: 0,
-        limit: 10,
+        limit: Some(10),
         until: None,
+        only: None,
     };
     let found = client
         .search(search("is:inbox", SearchScope::All))
@@ -519,13 +522,97 @@ async fn a_search_for_awkward_characters_finds_exactly_its_item() {
                 utc_offset: 0,
                 sort: None,
                 offset: 0,
-                limit: 10,
+                limit: Some(10),
                 until: None,
+                only: None,
             })
             .await
             .unwrap();
         let ids: Vec<_> = found.items.iter().map(|found| found.id).collect();
         assert_eq!(ids, vec![item], "a search for {title:?}");
     }
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn the_ids_of_a_range_are_read_from_each_kind_of_grid() {
+    let harness = Harness::start().await;
+    let client = harness.owner();
+    let item = harness.add_item().await;
+    let tag = client
+        .make_tag(NewTag {
+            name: "Cats".into(),
+            parent: None,
+        })
+        .await
+        .unwrap();
+    client
+        .change_item_tags(
+            item,
+            ItemTagsChange {
+                add: vec![TagChoice::Id(tag.id)],
+                ..ItemTagsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    let collection = client
+        .make_collection(NewCollection {
+            name: "Alps".into(),
+            parent: None,
+            smart: None,
+        })
+        .await
+        .unwrap();
+    client
+        .change_collection_items(
+            collection.id,
+            CollectionItemsChange {
+                add: vec![item],
+                ..CollectionItemsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let place = client.grid_ids(GridPlace::All, first_page()).await.unwrap();
+    assert_eq!((place.total, place.ids), (1, vec![item]));
+    let tagged = client.tag_item_ids(tag.id, first_page()).await.unwrap();
+    assert_eq!(tagged.ids, [item]);
+    let filed = client
+        .collection_item_ids(collection.id, items_query())
+        .await
+        .unwrap();
+    assert_eq!(filed.ids, [item]);
+    let smart = client
+        .make_collection(NewCollection {
+            name: "Everything".into(),
+            parent: None,
+            smart: Some(SmartQuery {
+                query: String::new(),
+                sort: None,
+            }),
+        })
+        .await
+        .unwrap();
+    let matched = client
+        .collection_item_ids(smart.id, items_query())
+        .await
+        .unwrap();
+    assert_eq!(matched.ids, [item]);
+    let found = client
+        .search_ids(SearchQuery {
+            q: String::new(),
+            scope: SearchScope::All,
+            utc_offset: 0,
+            sort: None,
+            offset: 0,
+            limit: None,
+            until: None,
+            only: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(found.ids, [item]);
     harness.stop().await;
 }

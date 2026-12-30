@@ -696,8 +696,9 @@ async fn the_mistakes_a_search_answers_become_a_check_on_the_words_span() {
             utc_offset: 0,
             sort: None,
             offset: 0,
-            limit: 1,
+            limit: Some(1),
             until: None,
+            only: None,
         })
         .await
         .unwrap_err();

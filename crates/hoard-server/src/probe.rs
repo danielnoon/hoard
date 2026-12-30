@@ -265,6 +265,7 @@ impl Job for Probe {
             if let Some(state) = changed.filter(|state| !state.processing) {
                 events.items_changed(ItemsChange {
                     items: vec![item],
+                    many: false,
                     places: state.places(),
                     device: None,
                     hidden: state.sensitive,

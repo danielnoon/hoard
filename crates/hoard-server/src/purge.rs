@@ -1,14 +1,15 @@
-//! Deleting items in the Trash for good: all of it, by the `purge` job
+//! Deleting items in the Trash for good: all of it or a selection of it, by the `purge` job
 //! (docs/design/server.md, "Jobs"), or one item, by the request that asks ("Trash").
 //!
-//! `POST /api/trash/empty` enqueues a [`Purge`] with the request's time as its cutoff. The
-//! job deletes the items trashed at or before it, in batches of at most [`BATCH`], each
-//! one database write that also deletes the `blobs` rows nothing refers to any more; then
-//! it removes those blobs' files and thumbnails. `DELETE /api/items/{id}` deletes [`one`]
-//! item as a batch of its own. Both go through [`delete_for_good`], which holds the blob
-//! store's [`Removal`] from before the write until the files are gone, so that a commit
-//! adopting the same bytes, which pins the store until its own write has committed, never
-//! has its blob removed under it.
+//! `POST /api/trash/empty` enqueues a [`Purge`] with the request's time as its cutoff, and
+//! `POST /api/trash/delete` a named one, whose items are in `purge_items`. The job
+//! deletes the items (every one of the Trash, or the ones it names) trashed at or before
+//! the cutoff, in batches of at most [`BATCH`], each one database write that also deletes
+//! the `blobs` rows nothing refers to any more; then it removes those blobs' files and
+//! thumbnails. `DELETE /api/items/{id}` deletes [`one`] item as a batch of its own. Both go
+//! through [`delete_for_good`], which holds the blob store's [`Removal`] from before the
+//! write until the files are gone, so that a commit adopting the same bytes, which pins the
+//! store until its own write has committed, never has its blob removed under it.
 
 use std::collections::BTreeSet;
 
@@ -20,7 +21,7 @@ use crate::blobs::{BlobId, BlobStore, Removal};
 use crate::db::{self, Database};
 use crate::events::{Events, ItemsChange};
 use crate::items::{self, Actor};
-use crate::jobs::{Context, Failure, Job};
+use crate::jobs::{Context, Failure, Job, JobId};
 use crate::thumbnails::Thumbnails;
 
 /// The most items one batch deletes.
@@ -42,13 +43,32 @@ const PROCESSING: &str = "SELECT id, sensitive FROM items \
 const COUNT: &str = "SELECT count(*) FROM items \
      WHERE trashed_at IS NOT NULL AND processing = 0 AND trashed_at <= ?1 AND NOT sensitive";
 
-/// The job: delete every item trashed at or before `until`.
+/// The named items of a job (`?1`) still in the Trash and trashed by a cutoff (`?2`),
+/// processing or not as `?3` says, at most `?4`, in the order of their IDs. `CROSS JOIN`
+/// keeps the job's rows as the ones walked: the Trash may hold far more than it names.
+const NAMED: &str = "SELECT items.id, items.sensitive FROM purge_items \
+     CROSS JOIN items ON items.id = purge_items.item_id \
+     WHERE purge_items.job_id = ?1 AND items.trashed_at <= ?2 AND items.processing = ?3 \
+     ORDER BY purge_items.item_id LIMIT ?4";
+/// How many of a job's (`?1`) named items that [`COUNT`] would count are trashed by a
+/// cutoff (`?2`).
+const NAMED_COUNT: &str = "SELECT count(*) FROM purge_items \
+     CROSS JOIN items ON items.id = purge_items.item_id \
+     WHERE purge_items.job_id = ?1 AND items.trashed_at <= ?2 AND items.processing = 0 \
+     AND NOT items.sensitive";
+
+/// The job: delete every item trashed at or before `until`, or, when `named`, those of
+/// them its rows in `purge_items` name.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Purge {
     /// Milliseconds since the Unix epoch: the time of the request to empty the Trash.
     pub until: i64,
     /// The device that asked, which the notices name.
     pub device: Option<i64>,
+    /// Whether it deletes only the items named for it. A job enqueued before there was
+    /// such a thing has no such field and empties the Trash.
+    #[serde(default)]
+    pub named: bool,
 }
 
 /// What one batch deleted.
@@ -64,32 +84,20 @@ pub struct Batch {
 }
 
 /// Deletes the oldest `limit` items in the Trash trashed at or before `until` (by when
-/// they were trashed, then by ID), the ready ones before the processing ones, with
+/// they were trashed, then by ID), or, for a `named` job, the first `limit` of the items
+/// named for it (by ID) that are such, the ready ones before the processing ones, with
 /// everything that belongs to them, and the rows of the blobs they referred to that no
 /// version or attachment refers to any more.
-pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Error> {
-    let items = tx
-        .prepare(OLDEST)?
-        .query_map(
-            params![until, i64::try_from(limit).unwrap_or(i64::MAX)],
-            |row| {
-                let id: [u8; 16] = row.get(0)?;
-                Ok((ItemId::from_bytes(id), row.get(1)?))
-            },
-        )?
-        .collect::<Result<Vec<(ItemId, bool)>, _>>()?;
+pub fn batch(
+    tx: &Transaction,
+    named: Option<JobId>,
+    until: i64,
+    limit: usize,
+) -> Result<Batch, db::Error> {
+    let items = oldest(tx, named, until, false, limit)?;
     let processing = match limit - items.len() {
         0 => Vec::new(),
-        room => tx
-            .prepare(PROCESSING)?
-            .query_map(
-                params![until, i64::try_from(room).unwrap_or(i64::MAX)],
-                |row| {
-                    let id: [u8; 16] = row.get(0)?;
-                    Ok((ItemId::from_bytes(id), row.get(1)?))
-                },
-            )?
-            .collect::<Result<Vec<_>, _>>()?,
+        room => oldest(tx, named, until, true, room)?,
     };
 
     let all: Vec<ItemId> = items
@@ -103,6 +111,31 @@ pub fn batch(tx: &Transaction, until: i64, limit: usize) -> Result<Batch, db::Er
         processing,
         removed,
     })
+}
+
+/// The next `limit` items a batch may take, ready or processing.
+fn oldest(
+    tx: &Transaction,
+    named: Option<JobId>,
+    until: i64,
+    processing: bool,
+    limit: usize,
+) -> Result<Vec<(ItemId, bool)>, db::Error> {
+    fn item(row: &rusqlite::Row) -> rusqlite::Result<(ItemId, bool)> {
+        Ok((ItemId::from_bytes(row.get(0)?), row.get(1)?))
+    }
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let items = match named {
+        Some(job) => tx
+            .prepare(NAMED)?
+            .query_map(params![job, until, processing, limit], item)?
+            .collect::<Result<_, _>>()?,
+        None => tx
+            .prepare(if processing { PROCESSING } else { OLDEST })?
+            .query_map(params![until, limit], item)?
+            .collect::<Result<_, _>>()?,
+    };
+    Ok(items)
 }
 
 /// Deletes `item`, which must be in the Trash, as a batch of one: [`items::Error::NotFound`]
@@ -166,10 +199,18 @@ pub(crate) fn delete_items(tx: &Transaction, items: &[ItemId]) -> Result<Vec<Blo
 }
 
 /// How many ready items that are not sensitive are in the Trash trashed at or before
-/// `until`: the job's progress counts those only, so that it betrays no sensitive or
-/// processing item to those who do not see them (owner's choice, 2026-12-09).
-pub fn remaining(connection: &Connection, until: i64) -> Result<u64, db::Error> {
-    let count: i64 = connection.query_row(COUNT, [until], |row| row.get(0))?;
+/// `until`, of those named for the job when it is `named`: the job's progress counts those
+/// only, so that it betrays no sensitive or processing item to those who do not see them
+/// (owner's choice, 2026-12-09).
+pub fn remaining(
+    connection: &Connection,
+    named: Option<JobId>,
+    until: i64,
+) -> Result<u64, db::Error> {
+    let count: i64 = match named {
+        Some(job) => connection.query_row(NAMED_COUNT, [job, until], |row| row.get(0))?,
+        None => connection.query_row(COUNT, [until], |row| row.get(0))?,
+    };
     Ok(u64::try_from(count).unwrap_or(0))
 }
 
@@ -177,7 +218,8 @@ impl Job for Purge {
     const KIND: &'static str = "purge";
 
     async fn run(self, context: Context) -> Result<(), Failure> {
-        purge(context, self.until, self.device, BATCH).await
+        let named = self.named.then(|| context.id());
+        purge(context, named, self.until, self.device, BATCH).await
     }
 }
 
@@ -185,20 +227,21 @@ impl Job for Purge {
 /// that are not sensitive; the others are purged all the same.
 async fn purge(
     context: Context,
+    named: Option<JobId>,
     until: i64,
     device: Option<i64>,
     limit: usize,
 ) -> Result<(), Failure> {
     let total = context
         .database()
-        .read(move |connection| remaining(connection, until))
+        .read(move |connection| remaining(connection, named, until))
         .await?;
     let mut done = 0;
     loop {
         // A step, so that a job dropped at the stop deadline still finishes the batch it
         // began: removes its files and announces it.
         let (purged, visible) = context
-            .step(one_batch(context.clone(), until, device, limit))
+            .step(one_batch(context.clone(), named, until, device, limit))
             .await?;
         if purged == 0 {
             return Ok(());
@@ -218,6 +261,7 @@ async fn purge(
 /// it; how many items it deleted, and how many of those were ready and not sensitive.
 async fn one_batch(
     context: Context,
+    named: Option<JobId>,
     until: i64,
     device: Option<i64>,
     limit: usize,
@@ -228,7 +272,7 @@ async fn one_batch(
         context.thumbnails(),
         context.events(),
         device,
-        move |tx| batch(tx, until, limit),
+        move |tx| batch(tx, named, until, limit),
     )
     .await?;
     match failed {
@@ -323,6 +367,7 @@ fn announce(events: &Events, batch: &Batch, device: Option<i64>) {
         if !items.is_empty() {
             events.items_changed(ItemsChange {
                 items,
+                many: false,
                 places: vec![Place::Trash],
                 device,
                 hidden,
@@ -456,7 +501,7 @@ mod tests {
         tx.commit().unwrap();
 
         let tx = connection.transaction().unwrap();
-        let done = batch(&tx, 25, BATCH).unwrap();
+        let done = batch(&tx, None, 25, BATCH).unwrap();
         tx.commit().unwrap();
         assert_eq!(done.items, vec![(first, false), (second, true)]);
         let mut removed = done.removed.clone();
@@ -505,7 +550,7 @@ mod tests {
         );
         // Nothing more by that cutoff.
         let tx = connection.transaction().unwrap();
-        assert_eq!(batch(&tx, 25, BATCH).unwrap(), Batch::default());
+        assert_eq!(batch(&tx, None, 25, BATCH).unwrap(), Batch::default());
     }
 
     #[test]
@@ -516,9 +561,15 @@ mod tests {
         let older = add(&tx, &[stored("o")], &[], Some(10), false);
         tx.commit().unwrap();
         let tx = connection.transaction().unwrap();
-        assert_eq!(batch(&tx, 100, 1).unwrap().items, vec![(older, false)]);
-        assert_eq!(batch(&tx, 100, 1).unwrap().items, vec![(newer, false)]);
-        assert_eq!(batch(&tx, 100, 1).unwrap().items, vec![]);
+        assert_eq!(
+            batch(&tx, None, 100, 1).unwrap().items,
+            vec![(older, false)]
+        );
+        assert_eq!(
+            batch(&tx, None, 100, 1).unwrap().items,
+            vec![(newer, false)]
+        );
+        assert_eq!(batch(&tx, None, 100, 1).unwrap().items, vec![]);
     }
 
     #[test]
@@ -533,9 +584,9 @@ mod tests {
         .unwrap();
         let ready = add(&tx, &[stored("r")], &[], Some(10), false);
         // Not counted: the progress tells of ready items only.
-        assert_eq!(remaining(&tx, 100).unwrap(), 1);
+        assert_eq!(remaining(&tx, None, 100).unwrap(), 1);
         assert_eq!(
-            batch(&tx, 100, 1).unwrap(),
+            batch(&tx, None, 100, 1).unwrap(),
             Batch {
                 items: vec![(ready, false)],
                 processing: vec![],
@@ -543,7 +594,7 @@ mod tests {
             }
         );
         assert_eq!(
-            batch(&tx, 100, 1).unwrap(),
+            batch(&tx, None, 100, 1).unwrap(),
             Batch {
                 items: vec![],
                 processing: vec![(processing, false)],
@@ -564,8 +615,8 @@ mod tests {
         )
         .unwrap();
         add(&tx, &[stored("t")], &[], Some(101), false);
-        assert_eq!(remaining(&tx, 100).unwrap(), 0);
-        assert_eq!(batch(&tx, 100, BATCH).unwrap(), Batch::default());
+        assert_eq!(remaining(&tx, None, 100).unwrap(), 0);
+        assert_eq!(batch(&tx, None, 100, BATCH).unwrap(), Batch::default());
         assert_eq!(count(&tx, "SELECT count(*) FROM items"), 2);
     }
 
@@ -590,13 +641,19 @@ mod tests {
         add(&tx, &[stored("pair")], &[], Some(13), false);
         add(&tx, &[stored("pair")], &[], Some(13), false);
 
-        assert_eq!(batch(&tx, 100, 1).unwrap().removed, vec![stored("only").id]);
-        assert_eq!(batch(&tx, 100, 1).unwrap().removed, vec![]);
         assert_eq!(
-            batch(&tx, 100, 1).unwrap().removed,
+            batch(&tx, None, 100, 1).unwrap().removed,
+            vec![stored("only").id]
+        );
+        assert_eq!(batch(&tx, None, 100, 1).unwrap().removed, vec![]);
+        assert_eq!(
+            batch(&tx, None, 100, 1).unwrap().removed,
             vec![stored("twice").id]
         );
-        assert_eq!(batch(&tx, 100, 2).unwrap().removed, vec![stored("pair").id]);
+        assert_eq!(
+            batch(&tx, None, 100, 2).unwrap().removed,
+            vec![stored("pair").id]
+        );
         let mut left = vec![
             stored("as version").id.to_string(),
             stored("as attachment").id.to_string(),
@@ -616,7 +673,7 @@ mod tests {
         crate::uploads::rows::insert(&tx, &upload, 1, shared.size as i64, "", 100).unwrap();
         crate::uploads::rows::set_blob(&tx, &upload, &shared.id).unwrap();
 
-        let done = batch(&tx, 100, BATCH).unwrap();
+        let done = batch(&tx, None, 100, BATCH).unwrap();
         assert_eq!(done.items.len(), 1);
         assert!(done.removed.is_empty(), "{done:?}");
         assert_eq!(blob_rows(&tx), vec![shared.id.to_string()]);
@@ -690,6 +747,85 @@ mod tests {
         ));
         assert_eq!(count(&tx, "SELECT count(*) FROM items"), 2);
         assert_eq!(blob_rows(&tx).len(), 2);
+    }
+
+    /// A `purge` job's row with `id`, holding `items`.
+    fn name(tx: &Transaction, id: i64, items: &[ItemId]) {
+        tx.execute(
+            "INSERT INTO jobs (id, kind, payload, run_at, enqueued_at) VALUES (?1, 'purge', 'null', 0, 0)",
+            [id],
+        )
+        .unwrap();
+        for item in items {
+            tx.execute(
+                "INSERT INTO purge_items (job_id, item_id) VALUES (?1, ?2)",
+                params![id, item.as_bytes().as_slice()],
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_named_batch_takes_the_job_s_items_still_in_the_trash_ready_ones_first() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let processing = add(&tx, &[stored("p")], &[], Some(1), false);
+        tx.execute(
+            "UPDATE items SET processing = 1 WHERE id = ?1",
+            [processing.as_bytes().as_slice()],
+        )
+        .unwrap();
+        let first = add(&tx, &[stored("a")], &[], Some(10), false);
+        let second = add(&tx, &[stored("b")], &[], Some(20), true);
+        let restored = add(&tx, &[stored("r")], &[], None, false);
+        let again = add(&tx, &[stored("g")], &[], Some(101), false);
+        let unnamed = add(&tx, &[stored("u")], &[], Some(10), false);
+        let other = add(&tx, &[stored("o")], &[], Some(10), false);
+        name(&tx, 1, &[processing, first, second, restored, again]);
+        name(&tx, 2, &[other]);
+        // Ready and not sensitive: `first` alone.
+        assert_eq!(remaining(&tx, Some(1), 100).unwrap(), 1);
+
+        let done = batch(&tx, Some(1), 100, 2).unwrap();
+        assert_eq!(done.items, vec![(first, false), (second, true)]);
+        assert_eq!(done.processing, vec![]);
+        let done = batch(&tx, Some(1), 100, 2).unwrap();
+        assert_eq!(done.items, vec![]);
+        assert_eq!(done.processing, vec![(processing, false)]);
+        assert_eq!(done.removed, vec![stored("p").id]);
+        assert_eq!(batch(&tx, Some(1), 100, 2).unwrap(), Batch::default());
+
+        for item in [restored, again, unnamed, other] {
+            assert!(items::state(&tx, item, SEES).unwrap().is_some());
+        }
+        // The rows of the items deleted went with them; the others wait for the job's end.
+        assert_eq!(count(&tx, "SELECT count(*) FROM purge_items"), 3);
+        tx.execute("DELETE FROM jobs", []).unwrap();
+        assert_eq!(count(&tx, "SELECT count(*) FROM purge_items"), 0);
+    }
+
+    #[test]
+    fn a_named_batch_and_its_count_look_up_each_row_by_key() {
+        let connection = new_database();
+        for (sql, parameters) in [
+            (NAMED, params![1, 0, false, 1]),
+            (NAMED_COUNT, params![1, 0]),
+        ] {
+            let plan: Vec<String> = connection
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(parameters, |row| row.get(3))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            let plan = plan.join("; ");
+            assert!(
+                plan.contains("SEARCH purge_items USING PRIMARY KEY (job_id=?)"),
+                "{plan}"
+            );
+            assert!(plan.contains("sqlite_autoindex_items_1 (id=?)"), "{plan}");
+            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        }
     }
 
     #[test]
@@ -809,6 +945,7 @@ mod tests {
         let sentinel = ItemId::new_v7(0, [0xee; 10]);
         hub.items_changed(ItemsChange {
             items: vec![sentinel],
+            many: false,
             places: vec![Place::All],
             device: None,
             hidden: false,
@@ -861,6 +998,7 @@ mod tests {
         Purge {
             until: 100,
             device: Some(7),
+            named: false,
         }
         .run(context)
         .await
@@ -878,6 +1016,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![plain],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },
@@ -886,6 +1025,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![hidden],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },
@@ -923,6 +1063,7 @@ mod tests {
         Purge {
             until: 100,
             device: Some(7),
+            named: false,
         }
         .run(context)
         .await
@@ -936,6 +1077,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![ready, processing[0]],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },
@@ -944,6 +1086,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![processing[1]],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },
@@ -962,6 +1105,7 @@ mod tests {
         Purge {
             until: 100,
             device: None,
+            named: false,
         }
         .run(context)
         .await
@@ -993,6 +1137,7 @@ mod tests {
         Purge {
             until: 1_000,
             device: None,
+            named: false,
         }
         .run(context)
         .await
@@ -1021,7 +1166,7 @@ mod tests {
                 .await;
         }
         let (context, mut events, _stop) = library.context();
-        purge(context, 100, None, 1).await.unwrap();
+        purge(context, None, 100, None, 1).await.unwrap();
         assert_eq!(library.items().await, 0);
         assert_eq!(progress(&mut events), vec![(1, 2), (1, 2), (2, 2), (2, 2)]);
     }
@@ -1037,7 +1182,7 @@ mod tests {
         // The first batch waits at the gate until the server is stopping, so the job is
         // told between its first batch and its second.
         let pin = library.blobs.pin().await;
-        let job = tokio::spawn(purge(context, 100, None, 1));
+        let job = tokio::spawn(purge(context, None, 100, None, 1));
         // It is counted waiting once it has asked for the gate, which a pin holds.
         library
             .blobs
@@ -1053,8 +1198,63 @@ mod tests {
         assert_eq!(progress(&mut events), vec![(1, 3)]);
 
         let (context, mut events, _stop) = library.context();
-        purge(context, 100, None, 1).await.unwrap();
+        purge(context, None, 100, None, 1).await.unwrap();
         assert_eq!(library.items().await, 0);
         assert_eq!(progress(&mut events), vec![(1, 2), (2, 2)]);
+    }
+
+    #[tokio::test]
+    async fn a_named_job_stopped_between_batches_and_run_again_deletes_what_is_left() {
+        let library = Library::new();
+        let mut items = Vec::new();
+        for n in 0..3 {
+            let blob = library.store(&format!("item {n}")).await;
+            items.push(library.add(vec![blob], vec![], Some(n), false).await);
+        }
+        let kept = library
+            .add(vec![stored("kept")], vec![], Some(0), false)
+            .await;
+        library
+            .database
+            .write(move |tx| {
+                name(tx, 1, &items);
+                Ok::<_, db::Error>(())
+            })
+            .await
+            .unwrap();
+        let (context, mut events, stop) = library.context();
+        let pin = library.blobs.pin().await;
+        let job = tokio::spawn(purge(context, Some(1), 100, None, 1));
+        library
+            .blobs
+            .waiting()
+            .wait_for(|waiting| waiting.removals == 1)
+            .await
+            .unwrap();
+        stop.send_replace(Some(std::time::Instant::now()));
+        drop(pin);
+        let failure = job.await.unwrap().unwrap_err();
+        assert_eq!(failure.to_string(), Failure::stopped().to_string());
+        assert_eq!(library.items().await, 3);
+        assert_eq!(progress(&mut events), vec![(1, 3)]);
+
+        // Run again, as the runner does, with the context's job ID.
+        let (context, mut events, _stop) = library.context();
+        Purge {
+            until: 100,
+            device: None,
+            named: true,
+        }
+        .run(context)
+        .await
+        .unwrap();
+        assert_eq!(library.items().await, 1);
+        assert_eq!(progress(&mut events), vec![(2, 2)]);
+        let left = library
+            .database
+            .read(move |connection| items::state(connection, kept, SEES))
+            .await
+            .unwrap();
+        assert!(left.is_some());
     }
 }

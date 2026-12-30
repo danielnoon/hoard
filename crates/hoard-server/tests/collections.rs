@@ -1332,3 +1332,50 @@ async fn a_collection_write_is_told_to_every_stream_with_its_device_and_a_refuse
     owner.quiet(&server).await;
     other.quiet(&server).await;
 }
+
+#[tokio::test]
+async fn a_collections_range_says_what_is_sensitive_and_answers_its_ids_alone() {
+    let server = TestServer::start().await;
+    let regular = make(&server, "R", None).await;
+    let smart = make_smart(&server, "S", None).await;
+    let items = [
+        item(&server, "cats one", 10).await,
+        item(&server, "cats two", 20).await,
+        item(&server, "cats three", 30).await,
+    ];
+    file(&server, regular, &items).await;
+    mark_sensitive(&server, items[1]).await;
+    // The titles of the items of a range that say they are sensitive, and of those that
+    // say they are not.
+    let said = |range: Value, sensitive: bool| -> Vec<String> {
+        let mut titles: Vec<String> = range["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["sensitive"].as_bool().unwrap() == sensitive)
+            .map(|item| item["title"].as_str().unwrap().to_owned())
+            .collect();
+        titles.sort();
+        titles
+    };
+    for id in [regular, smart] {
+        let range = server.ids_are_the_ranges(&items_path(id)).await;
+        assert!(said(range.clone(), true).is_empty());
+        assert_eq!(said(range, false), ["cats one", "cats three"]);
+    }
+    owner_sees_sensitive(&server).await;
+    for id in [regular, smart] {
+        let path = items_path(id);
+        let range = server.ids_are_the_ranges(&path).await;
+        assert!(range.get("unseen").is_none(), "{range}");
+        assert_eq!(said(range.clone(), true), ["cats two"]);
+        assert_eq!(said(range, false), ["cats one", "cats three"]);
+        server
+            .ids_are_the_ranges(&format!("{path}?sort=added:asc&offset=1&limit=1"))
+            .await;
+        let reply = server.get(&format!("{path}?only=ids&limit=10001")).await;
+        assert_error(&reply, 400, "invalid_request");
+        let reply = server.get(&format!("{path}?limit=501")).await;
+        assert_error(&reply, 400, "invalid_request");
+    }
+}

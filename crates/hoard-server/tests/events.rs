@@ -25,6 +25,7 @@ fn changed(id: ItemId, places: &[&str], device: Option<i64>) -> Value {
 fn notice(server: &TestServer, id: ItemId, hidden: bool) {
     server.hub().items_changed(ItemsChange {
         items: vec![id],
+        many: false,
         places: vec![Place::All],
         device: None,
         hidden,

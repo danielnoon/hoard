@@ -559,6 +559,23 @@ async fn an_admin_lists_and_revokes_any_users_devices() {
 // Sensitive items.
 
 #[tokio::test]
+async fn the_owner_is_granted_sensitive_items_and_sees_them_once_the_device_opts_in() {
+    let server = TestServer::start().await;
+    let me = server.get("/api/me").await.json();
+    assert_eq!(me["user"]["sensitive_granted"], true);
+    assert_eq!(me["sees_sensitive"], false);
+    let reply = server
+        .send(
+            Method::PATCH,
+            "/api/me/device",
+            json!({"shows_sensitive": true}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(server.get("/api/me").await.json()["sees_sensitive"], true);
+}
+
+#[tokio::test]
 async fn sensitive_items_need_the_grant_and_the_opt_in() {
     let server = TestServer::start().await;
     let sam = server.pair("Sam", Role::Viewer).await;

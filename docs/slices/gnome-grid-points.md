@@ -72,6 +72,17 @@ setter took the entry out of the header before `Content::set_width` ran; the app
 sets the header's title itself, in `arrange`. The entry then takes the focus at once, so
 `focus_entry` is unchanged. Seen under headless Weston (scratch hooks, not committed).
 
+Finishing (`finish-slice`), on e729af11:
+
+- Step 1, the orchestrator's own: hoard-gnome 641 passed; the toasts' grep holds; the diff
+  read against each check. The Weston observations are the implementer's.
+- Step 3: every changed file is the plan's; the departure in step 2 is accepted.
+- Step 4: gnome-screens.md's three places match the code.
+- Step 5: the review is running.
+- For "Not verified": no real keyboard or pointer was used (#310's typing was text put in
+  by the program); a dimmed tile's refusal of clicks, keys and menu on a page made
+  meanwhile, a mark as triaged there and a change that fails were not tried in the app.
+
 ## Next step
 
-The orchestrator's: check and review.
+The review's findings, then CI, then the close-out.

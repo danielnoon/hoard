@@ -145,7 +145,7 @@ Approving it cuts the slices that build it.
   page's versions and their switcher, and a version added to an item that is ready. Split
   from `design-gnome-pages` on 2026-12-28.
 - [x] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.
-- [ ] `design-gnome-slideshow-playing` (after `design-gnome-image-edits`): playing a place,
+- [x] `design-gnome-slideshow-playing` (after `design-gnome-image-edits`): playing a place,
   a search or a selection at once, unsaved: where it is started, whether it is a mode of
   the viewer or a page of its own, its controls and keys, its settings (interval, order,
   transition, whether an item's sound plays), how videos, sounds, animations and items

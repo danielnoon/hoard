@@ -16,6 +16,17 @@ pub fn shown(idle: Duration, over_control: bool, focus_in_control: bool) -> bool
     over_control || focus_in_control || idle < HIDE_AFTER
 }
 
+/// Whether a control takes the pointer: while `shown`, unless a press on the media
+/// revealed it less than `double_click` ago (`revealed_by_press` is how long ago), so
+/// that the second press of a double-click reaches the media too.
+pub fn takes_pointer(
+    shown: bool,
+    revealed_by_press: Option<Duration>,
+    double_click: Duration,
+) -> bool {
+    shown && revealed_by_press.is_none_or(|since| since >= double_click)
+}
+
 /// When to ask again if nothing happens in between: the time left until they hide.
 /// None while they are hidden or held, which only a movement, a key or the pointer or
 /// the focus leaving a control changes.
@@ -38,6 +49,24 @@ mod tests {
         assert!(shown(2 * SECOND, false, false));
         assert!(!shown(3 * SECOND, false, false));
         assert!(!shown(60 * SECOND, false, false));
+    }
+
+    #[test]
+    fn a_control_a_press_revealed_takes_no_pointer_for_the_double_click_time() {
+        let double_click = Duration::from_millis(400);
+        let after = |millis| Some(Duration::from_millis(millis));
+        assert!(!takes_pointer(true, after(0), double_click));
+        assert!(!takes_pointer(true, after(399), double_click));
+        assert!(takes_pointer(true, after(400), double_click));
+        assert!(takes_pointer(true, after(5000), double_click));
+    }
+
+    #[test]
+    fn a_control_takes_the_pointer_while_it_is_shown() {
+        let double_click = Duration::from_millis(400);
+        assert!(takes_pointer(true, None, double_click));
+        assert!(!takes_pointer(false, None, double_click));
+        assert!(!takes_pointer(false, Some(SECOND), double_click));
     }
 
     #[test]

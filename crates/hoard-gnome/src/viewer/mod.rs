@@ -316,6 +316,9 @@ pub struct ViewerPage {
     made_fullscreen: Cell<bool>,
     wait: RefCell<Option<glib::SourceId>>,
     last_activity: Cell<Instant>,
+    /// When a press on the media revealed the controls, until the double-click time has
+    /// passed since.
+    revealed_by_press: Cell<Option<Instant>>,
     last_pointer: Cell<(f64, f64)>,
     hide: RefCell<Option<glib::SourceId>>,
     window: RefCell<Option<(gtk::Window, glib::SignalHandlerId)>>,
@@ -774,6 +777,7 @@ impl ViewerPage {
             made_fullscreen: Cell::new(false),
             wait: RefCell::new(None),
             last_activity: Cell::new(Instant::now()),
+            revealed_by_press: Cell::new(None),
             last_pointer: Cell::new((-1.0, -1.0)),
             hide: RefCell::new(None),
             window: RefCell::new(None),
@@ -1030,6 +1034,10 @@ impl ViewerPage {
             let weak = weak.clone();
             move |click, _, _, _| {
                 if let Some(page) = weak.upgrade() {
+                    // The press is on the media where the controls take no pointer.
+                    if !page.header.can_target() {
+                        page.revealed_by_press.set(Some(Instant::now()));
+                    }
                     page.activity();
                     page.stack.grab_focus();
                 }
@@ -1446,6 +1454,13 @@ impl ViewerPage {
         let idle = self.last_activity.get().elapsed();
         let (over, focused) = self.held();
         let shown = !self.hides.get() || chrome::shown(idle, over, focused);
+        let double_click = double_click_time();
+        let since_press = self.revealed_by_press.get().map(|at| at.elapsed());
+        let takes_pointer = chrome::takes_pointer(shown, since_press, double_click);
+        let wait = since_press.and_then(|since| double_click.checked_sub(since));
+        if wait.is_none() {
+            self.revealed_by_press.set(None);
+        }
         for control in [
             self.header.upcast_ref::<gtk::Widget>(),
             self.previous.upcast_ref::<gtk::Widget>(),
@@ -1458,13 +1473,15 @@ impl ViewerPage {
             } else {
                 control.add_css_class("hoard-viewer-hidden");
             }
-            control.set_can_target(shown);
+            control.set_can_target(takes_pointer);
         }
         // The pointer hides with them while a video plays.
         let no_pointer = !shown && self.shown.get() == Some(Page::Playback);
         self.toolbar
             .set_cursor_from_name(no_pointer.then_some("none"));
-        let due = chrome::recheck_in(idle, over, focused).filter(|_| self.hides.get());
+        // The next change is the end of that wait or the hiding, whichever comes first.
+        let hide = chrome::recheck_in(idle, over, focused).filter(|_| self.hides.get());
+        let due = wait.filter(|_| shown).into_iter().chain(hide).min();
         if let Some(due) = due {
             let weak = Rc::downgrade(self);
             let timer = glib::timeout_add_local_once(due + Duration::from_millis(20), move || {
@@ -2727,6 +2744,12 @@ fn same_key(keys: &gtk::EventControllerKey, keycode: u32) -> Vec<gdk::Key> {
         .filter(|(at, _)| u32::try_from(at.group()) == Ok(layout))
         .map(|(_, key)| key)
         .collect()
+}
+
+/// The desktop's double-click time.
+fn double_click_time() -> Duration {
+    let millis = gtk::Settings::default().map_or(400, |settings| settings.gtk_double_click_time());
+    Duration::from_millis(u64::try_from(millis).unwrap_or(0))
 }
 
 #[cfg(test)]

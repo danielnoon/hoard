@@ -402,6 +402,8 @@ The stock player alone is not used: it does not promise the set.
   [the set](server.md#the-set), with seeking, on a clean Windows 11, and names what
   fails. It needs no bindings: a stream over any HTTP server that serves ranges will
   do. It also says whether the player's FFmpeg and the server's can be one copy.
+  LibVLCSharp is tried only if FFmpegInteropX fails; the virtual machine is tried first
+  and the owner's Windows machine after it (owner, 2026-12-29).
 - The player's FFmpeg is LGPL and loaded into the app, unlike the server's, which is
   run. What the LGPL asks there (that a user can replace the library) inside a package
   the Store signs is unexamined; VLC ships in the Store this way. The spike reads it.

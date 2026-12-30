@@ -2612,6 +2612,13 @@ one = "1 file added"
 other = "{count} files added"
 label = true
 
+[added_and_failed_list_head]
+note = "GNOME list of files being added, its heading once nothing is unfinished and some files were added and some failed; the count is of the files added"
+args = { count = "number", failed = "number" }
+one = "1 file added, {failed} failed"
+other = "{count} files added, {failed} failed"
+label = true
+
 [cancel_all]
 note = "GNOME list of files being added, the button in its head that stops every file not yet added"
 text = "Cancel all"
@@ -2729,7 +2736,7 @@ note = "GNOME notification of a batch that added items, its body"
 text = "They are in the Inbox"
 
 [notification_files_not_added]
-note = "GNOME notification of a batch with files that could not be added, its title"
+note = "GNOME notification of a batch with files that could not be added, its title; GNOME list of files being added, its heading once nothing is unfinished and every file failed"
 args = { count = "number" }
 one = "1 file couldn't be added"
 other = "{count} files couldn't be added"

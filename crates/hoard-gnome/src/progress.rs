@@ -78,14 +78,10 @@ pub fn indicator(state: &UploadListState) -> Indicator {
             finishing: batch.finishing,
         };
     }
-    let failed = state
-        .rows
-        .iter()
-        .filter(|row| matches!(row.state, UploadRowState::Failed { .. }))
-        .count();
+    let failed = failures(state);
     if failed > 0 {
         Indicator::Failed {
-            line: strings::files_not_added(failed as u64),
+            line: strings::files_not_added(failed),
         }
     } else {
         Indicator::None
@@ -102,13 +98,27 @@ pub fn tooltip(indicator: &Indicator) -> &'static str {
     }
 }
 
+/// How many rows are of files that could not be added.
+fn failures(state: &UploadListState) -> u64 {
+    state
+        .rows
+        .iter()
+        .filter(|row| matches!(row.state, UploadRowState::Failed { .. }))
+        .count() as u64
+}
+
 /// The list's head: while anything is unfinished it counts the running batch's files,
-/// otherwise the rows the list shows.
+/// otherwise the rows the list shows, the failed ones apart.
 pub fn list_head(state: &UploadListState) -> String {
     if unfinished(state) {
-        strings::adding_list_head(state.batch.files.into())
-    } else {
-        strings::added_list_head(state.rows.len() as u64)
+        return strings::adding_list_head(state.batch.files.into());
+    }
+    let failed = failures(state);
+    let added = state.rows.len() as u64 - failed;
+    match (added, failed) {
+        (_, 0) => strings::added_list_head(added),
+        (0, _) => strings::notification_files_not_added(failed),
+        _ => strings::added_and_failed_list_head(added, failed),
     }
 }
 
@@ -466,6 +476,36 @@ mod tests {
         assert_eq!(list_head(&forgotten), "3 Files Added");
         let none = list(Vec::new(), BatchProgress::default());
         assert_eq!(list_head(&none), "0 Files Added");
+    }
+
+    #[test]
+    fn the_head_counts_the_failures_and_says_when_every_file_failed() {
+        let added = || UploadRowState::Added { item: None };
+        let refused = || failed(false, UploadFailure::NotMedia);
+        let head = |states: Vec<UploadRowState>| {
+            let rows: Vec<UploadRow> = states
+                .into_iter()
+                .zip(1..)
+                .map(|(state, id)| file(id, 1, state))
+                .collect();
+            let files = rows.len() as u32;
+            list_head(&list(rows, batch(files, files)))
+        };
+        let some = |ok: usize, bad: usize| {
+            let mut states = vec![added(); ok];
+            states.extend(vec![refused(); bad]);
+            head(states)
+        };
+        assert_eq!(some(10, 2), "10 Files Added, 2 Failed");
+        assert_eq!(some(1, 1), "1 File Added, 1 Failed");
+        assert_eq!(some(1, 2), "1 File Added, 2 Failed");
+        assert_eq!(some(0, 2), "2 Files Couldn't Be Added");
+        assert_eq!(some(0, 1), "1 File Couldn't Be Added");
+        // A file already in the library counts as added.
+        assert_eq!(
+            head(vec![UploadRowState::AlreadyHeld { item: None }, refused()]),
+            "1 File Added, 1 Failed"
+        );
     }
 
     #[test]

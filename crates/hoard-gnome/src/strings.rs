@@ -2785,6 +2785,15 @@ pub fn added_list_head(count: u64) -> String {
     }
 }
 
+/// GNOME list of files being added, its heading once nothing is unfinished and some files were added and some failed; the count is of the files added
+pub fn added_and_failed_list_head(count: u64, failed: u64) -> String {
+    if count == 1 {
+        format!("1 File Added, {failed} Failed")
+    } else {
+        format!("{count} Files Added, {failed} Failed")
+    }
+}
+
 /// GNOME list of files being added, the button in its head that stops every file not yet added
 pub fn cancel_all() -> &'static str {
     "Cancel All"
@@ -2926,7 +2935,7 @@ pub fn notification_in_the_inbox() -> &'static str {
     "They are in the Inbox"
 }
 
-/// GNOME notification of a batch with files that could not be added, its title
+/// GNOME notification of a batch with files that could not be added, its title; GNOME list of files being added, its heading once nothing is unfinished and every file failed
 pub fn notification_files_not_added(count: u64) -> String {
     if count == 1 {
         "1 File Couldn't Be Added".to_owned()

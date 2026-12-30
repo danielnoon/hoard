@@ -16,20 +16,20 @@ uploads by accident, and a database upgrade has all the time it needs.
 
 ## Acceptance checks
 
-- [ ] #267: a row that is Added or Already in the library, whose item is known, shows the
+- [x] #267: a row that is Added or Already in the library, whose item is known, shows the
   item's thumbnail in place of its kind's icon; the icon stays until then, and when the
   item has none or it cannot be fetched. Items are read only while the list is open, one
   at a time. Tests: which row wants a thumbnail; the order and the one at a time, against a
   scripted reader. The look: seen under headless Weston or in the development copy.
-- [ ] #330: in a window 370 px wide, Enter or Space pressed at once on "Stop Adding Files?"
+- [x] #330: in a window 370 px wide, Enter or Space pressed at once on "Stop Adding Files?"
   keeps Hoard open; once the person has moved to Stop and Close, Enter stops. The existing
   tests of `QuestionKeys`, and the key pressed under headless Weston.
-- [ ] #349: while the server says it is upgrading its database, no time limit runs; five
+- [x] #349: while the server says it is upgrading its database, no time limit runs; five
   minutes run anew from when it says it has finished. Tests: the supervisor's rules, an
   earlier wait's deadline included; the server says both, in order, for a database with
   migrations pending, and neither for a new or an up-to-date one; the app knows both lines
   as the server's log writes them.
-- [ ] #357: the head, once nothing is unfinished, is "12 Files Added" with no failure,
+- [x] #357: the head, once nothing is unfinished, is "12 Files Added" with no failure,
   "10 Files Added, 2 Failed" with some, and "2 Files Couldn't Be Added" when every row
   failed. Tests of each, with one file as well as several.
 
@@ -93,10 +93,20 @@ Owner, 2026-12-29:
 
 ## State
 
-Approved by the owner, 2026-12-29.
+Approved by the owner, 2026-12-29. Built, the same day: steps 1 to 5 are done and their
+crates' tests and lints pass here.
 
-Nothing is built yet.
+Seen under headless Weston (Xwayland, key events by XTEST, a scratch library), 2026-12-29:
+the heading "4 Files Added, 1 Failed"; the rows' thumbnails, with the icons of a refused
+file and a sound kept; at 370 px, Enter and Space pressed at once on the question keep
+Hoard open, and Enter on Stop and Close, reached with Tab, quits. An upgrade was not run
+end to end: the server's test reads the two lines from its log as written to a pipe.
+
+Choices made while building:
+
+- A row's picture has corners of 5 px, as `.thumb` in the mockups has; its kind's icon
+  takes the same 32 px of width, so that names line up.
 
 ## Next step
 
-Step 1.
+The orchestrator's: push, check CI, review and close the slice.

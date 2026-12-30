@@ -135,9 +135,32 @@ items it touched.
 
 ## State
 
-Built, 2026-12-29: every step of the plan is done, measured within the budget, and
-documented. Not yet checked or reviewed by the orchestrator.
+Built, 2026-12-29 (03e69624, d62cb0c5): every step of the plan, measured and documented.
+finish-slice, 2026-12-29:
+
+- Step 1 done: the slice's tests run and pass for the orchestrator too; the measurement and
+  `hoard-dev items-change` are the implementer's observation.
+- Steps 3 and 4 done: every changed file is the plan's, and the documents match.
+- Step 5: the review ran on d62cb0c5 and found no defect. Its missing tests are the round
+  under Next step. Dropped: the generic message for a malformed `in` (the code is right),
+  the plan test's lack of statistics (the server gathers none), a new trashed date after an
+  undone restore (as one item's undo has it).
+- The budget: every median is under 2 s; 2 of the 90 timed changes were over it, undos of
+  `trashed` at 2.02 and 2.34 s. Put to the owner.
+- Step 2 (CI) waits for the round.
 
 ## Next step
 
-The orchestrator's check and review (`finish-slice`).
+One round, tests and one sentence, in `crates/hoard-server/tests/selection.rs` and
+server.md:
+
+1. A change by `all` of `inbox` and of `trashed` by a caller who does not see sensitive
+   items, over a tag, a regular collection, a smart one and a search that each hold a
+   sensitive item in the state to change: only what the caller's own range holds changes,
+   and the sensitive item stays as it was. It must fail with the filter taken out of the
+   condition.
+2. The JSON answer of a change above the limit has its `count` and the key `changed` as
+   null: a test of `ItemsChanged`'s wire form in `hoard-api` is enough.
+3. An `utc_offset` out of range is `invalid_request` for a smart collection too.
+4. server.md, "Many items at once": a regular collection ignores `utc_offset`, as its range
+   does.

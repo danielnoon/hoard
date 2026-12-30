@@ -13,6 +13,7 @@ use std::time::Duration;
 use adw::prelude::*;
 use futures_util::StreamExt;
 use gtk::{gio, glib};
+use hoard_api::serve::Upgrade;
 use hoard_core::api::ApiClient;
 use hoard_core::http::ReqwestHttpClient;
 use hoard_core::libraries::HoardCore;
@@ -966,7 +967,20 @@ impl App {
     }
 
     fn spawn(self: &Rc<Self>, generation: u64) {
-        match ServerProcess::spawn(&self.paths.serve(), self.lines.clone()) {
+        let on_line = {
+            let app = Rc::downgrade(self);
+            move |line: &str| {
+                let event = match Upgrade::of_line(line) {
+                    Some(Upgrade::Begins) => Event::UpgradeBegan { generation },
+                    Some(Upgrade::Ends) => Event::UpgradeEnded { generation },
+                    None => return,
+                };
+                if let Some(app) = app.upgrade() {
+                    app.handle(event);
+                }
+            }
+        };
+        match ServerProcess::spawn(&self.paths.serve(), self.lines.clone(), on_line) {
             Ok((process, exited)) => {
                 *self.process.borrow_mut() = Some((generation, process));
                 self.live.store(generation, Ordering::SeqCst);

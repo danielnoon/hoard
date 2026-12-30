@@ -13,8 +13,9 @@ pub const ONE_SECOND: Duration = Duration::from_secs(1);
 /// the requests and jobs in progress up to ten seconds, and a step a job began three more.
 pub const QUIT_DEADLINE: Duration = Duration::from_secs(15);
 
-/// How long a server has to answer before it is stopped. Long, because a database
-/// upgrade runs in this time and one that is stopped begins again.
+/// How long a server has to answer before it is stopped. None of it runs while the server
+/// says it is upgrading its database, and all of it runs anew once it has: an upgrade
+/// that is stopped begins again.
 pub const ANSWER_DEADLINE: Duration = Duration::from_secs(300);
 
 /// A run at least this long before the server exited resets the count of exits in a
@@ -79,8 +80,13 @@ pub enum Event {
     /// The server of `generation`, told to stop because its core could not be made,
     /// has had its time.
     StopDeadline { generation: u64 },
-    /// The server of `generation` has had its time to answer.
-    AnswerDeadline { generation: u64 },
+    /// The server of `generation` has had its time to answer, in the `wait`th wait for
+    /// an answer.
+    AnswerDeadline { generation: u64, wait: u32 },
+    /// The server of `generation` says it is upgrading its database.
+    UpgradeBegan { generation: u64 },
+    /// The server of `generation` says it has upgraded its database.
+    UpgradeEnded { generation: u64 },
 }
 
 /// What to do, in order.
@@ -138,6 +144,9 @@ pub struct Supervisor {
     restarting: bool,
     /// Whether [`Action::Exit`] has been answered.
     exited: bool,
+    /// Counts the waits for a server to answer; names the present one, so that the
+    /// deadline of an earlier one does nothing.
+    wait: u32,
 }
 
 impl Default for Supervisor {
@@ -156,6 +165,7 @@ impl Supervisor {
             in_a_row: 0,
             restarting: false,
             exited: false,
+            wait: 0,
         }
     }
 
@@ -217,7 +227,16 @@ impl Supervisor {
                     Vec::new()
                 }
             }
-            Event::AnswerDeadline { generation } => self.answer_deadline(generation),
+            Event::AnswerDeadline { generation, wait } => self.answer_deadline(generation, wait),
+            // No time limit runs while the database is upgraded.
+            Event::UpgradeBegan { generation } => {
+                self.new_wait(generation);
+                Vec::new()
+            }
+            Event::UpgradeEnded { generation } => match self.new_wait(generation) {
+                Some(deadline) => vec![deadline],
+                None => Vec::new(),
+            },
             Event::StopDeadline { generation } => match self.child {
                 Child::Stopping { generation: of, .. } if of == generation => {
                     vec![Action::Kill]
@@ -271,10 +290,27 @@ impl Supervisor {
             return vec![Action::Terminate];
         }
         let generation = self.generation;
-        vec![
-            Action::MakeCore { generation },
-            Action::After(ANSWER_DEADLINE, Event::AnswerDeadline { generation }),
-        ]
+        self.wait += 1;
+        vec![Action::MakeCore { generation }, self.deadline(generation)]
+    }
+
+    /// The deadline of the present wait for the server of `generation`.
+    fn deadline(&self, generation: u64) -> Action {
+        let wait = self.wait;
+        Action::After(ANSWER_DEADLINE, Event::AnswerDeadline { generation, wait })
+    }
+
+    /// Begins another wait if the server of `generation` is running and waited for, which
+    /// ends the deadline of the one before. The deadline the new wait may be given.
+    fn new_wait(&mut self, generation: u64) -> Option<Action> {
+        if generation != self.generation
+            || self.child != (Child::Running { core_made: false })
+            || self.state == LibraryState::Quitting
+        {
+            return None;
+        }
+        self.wait += 1;
+        Some(self.deadline(generation))
     }
 
     fn core_made(&mut self, generation: u64) -> Vec<Action> {
@@ -309,8 +345,8 @@ impl Supervisor {
 
     /// A server that has not answered in time could not start, as one whose core
     /// could not be made.
-    fn answer_deadline(&mut self, generation: u64) -> Vec<Action> {
-        if self.child != (Child::Running { core_made: false }) {
+    fn answer_deadline(&mut self, generation: u64, wait: u32) -> Vec<Action> {
+        if wait != self.wait || self.child != (Child::Running { core_made: false }) {
             return Vec::new();
         }
         // Empty for an earlier server's deadline, and while quitting.
@@ -404,16 +440,25 @@ mod tests {
         let mut supervisor = Supervisor::new();
         let actions = supervisor.start();
         let generation = spawned(&actions).expect("the first start spawns");
-        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation, 1));
         (supervisor, generation)
     }
 
     /// What a server that runs is answered with.
-    fn waiting(generation: u64) -> Vec<Action> {
+    fn waiting(generation: u64, wait: u32) -> Vec<Action> {
         vec![
             Action::MakeCore { generation },
-            Action::After(ANSWER_DEADLINE, Event::AnswerDeadline { generation }),
+            answer_deadline(generation, wait),
         ]
+    }
+
+    /// The deadline of the `wait`th wait for an answer, the server's of `generation`.
+    fn answer_deadline(generation: u64, wait: u32) -> Action {
+        Action::After(ANSWER_DEADLINE, deadline(generation, wait))
+    }
+
+    fn deadline(generation: u64, wait: u32) -> Event {
+        Event::AnswerDeadline { generation, wait }
     }
 
     /// A supervisor whose server answered and whose core is made.
@@ -585,7 +630,7 @@ mod tests {
             supervisor.handle(exited(None, BRIEF)),
             vec![Action::Spawn { generation }]
         );
-        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation, 2));
         // A fresh start: an exit before the core is made could not start.
         assert_eq!(
             supervisor.handle(exited(Some(3), BRIEF)),
@@ -632,7 +677,7 @@ mod tests {
     fn a_server_that_has_not_answered_at_its_deadline_is_stopped_and_could_not_start() {
         let (mut supervisor, generation) = started();
         assert_eq!(
-            supervisor.handle(Event::AnswerDeadline { generation }),
+            supervisor.handle(deadline(generation, 1)),
             no_answer(generation)
         );
         assert_eq!(
@@ -649,9 +694,9 @@ mod tests {
     fn a_restarted_server_that_does_not_answer_could_not_start() {
         let (mut supervisor, _) = ready();
         let generation = spawned(&supervisor.handle(exited(Some(1), BRIEF))).unwrap();
-        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation, 2));
         assert_eq!(
-            supervisor.handle(Event::AnswerDeadline { generation }),
+            supervisor.handle(deadline(generation, 2)),
             no_answer(generation)
         );
         // Its exit is not one in a row: nothing is started again.
@@ -661,11 +706,7 @@ mod tests {
     #[test]
     fn a_server_that_answered_is_not_touched_by_its_deadline() {
         let (mut supervisor, generation) = ready();
-        assert!(
-            supervisor
-                .handle(Event::AnswerDeadline { generation })
-                .is_empty()
-        );
+        assert!(supervisor.handle(deadline(generation, 1)).is_empty());
         assert_eq!(*supervisor.state(), LibraryState::Ready);
     }
 
@@ -675,11 +716,7 @@ mod tests {
         supervisor.handle(exited(Some(3), BRIEF));
         supervisor.handle(Event::TryAgain);
         supervisor.handle(Event::Spawned);
-        assert!(
-            supervisor
-                .handle(Event::AnswerDeadline { generation: first })
-                .is_empty()
-        );
+        assert!(supervisor.handle(deadline(first, 1)).is_empty());
         assert_eq!(*supervisor.state(), LibraryState::Starting { shown: false });
     }
 
@@ -687,12 +724,75 @@ mod tests {
     fn the_deadline_is_ignored_while_quitting() {
         let (mut supervisor, generation) = started();
         supervisor.handle(Event::Quit);
+        assert!(supervisor.handle(deadline(generation, 1)).is_empty());
+        assert_eq!(*supervisor.state(), LibraryState::Quitting);
+    }
+
+    #[test]
+    fn a_server_upgrading_its_database_has_no_deadline_until_it_has_finished() {
+        let (mut supervisor, generation) = started();
         assert!(
             supervisor
-                .handle(Event::AnswerDeadline { generation })
+                .handle(Event::UpgradeBegan { generation })
                 .is_empty()
         );
-        assert_eq!(*supervisor.state(), LibraryState::Quitting);
+        // The deadline of the wait before it does nothing.
+        assert!(supervisor.handle(deadline(generation, 1)).is_empty());
+        assert_eq!(*supervisor.state(), LibraryState::Starting { shown: false });
+        // Five minutes run anew once it has finished.
+        assert_eq!(
+            supervisor.handle(Event::UpgradeEnded { generation }),
+            vec![answer_deadline(generation, 3)]
+        );
+        // Neither earlier wait's deadline counts.
+        assert!(supervisor.handle(deadline(generation, 1)).is_empty());
+        assert!(supervisor.handle(deadline(generation, 2)).is_empty());
+        assert_eq!(
+            supervisor.handle(deadline(generation, 3)),
+            no_answer(generation)
+        );
+    }
+
+    #[test]
+    fn an_upgrade_of_another_server_or_of_one_that_answered_changes_nothing() {
+        let (mut supervisor, generation) = started();
+        for event in [
+            Event::UpgradeBegan {
+                generation: generation + 1,
+            },
+            Event::UpgradeEnded {
+                generation: generation + 1,
+            },
+        ] {
+            assert!(supervisor.handle(event).is_empty());
+        }
+        // The first wait's deadline still counts.
+        assert_eq!(
+            supervisor.handle(deadline(generation, 1)),
+            no_answer(generation)
+        );
+        // Told to stop: nothing is waited for.
+        assert!(
+            supervisor
+                .handle(Event::UpgradeEnded { generation })
+                .is_empty()
+        );
+
+        let (mut supervisor, generation) = ready();
+        for event in [
+            Event::UpgradeBegan { generation },
+            Event::UpgradeEnded { generation },
+        ] {
+            assert!(supervisor.handle(event).is_empty());
+        }
+
+        let (mut supervisor, generation) = started();
+        supervisor.handle(Event::Quit);
+        assert!(
+            supervisor
+                .handle(Event::UpgradeEnded { generation })
+                .is_empty()
+        );
     }
 
     #[test]
@@ -739,7 +839,7 @@ mod tests {
             ONE_SECOND,
             Event::OneSecondPassed { generation }
         )));
-        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation));
+        assert_eq!(supervisor.handle(Event::Spawned), waiting(generation, 2));
         assert_eq!(
             supervisor.handle(Event::CoreMade { generation }),
             vec![Action::Draw(LibraryState::Ready)]

@@ -134,13 +134,14 @@ pub struct ServerProcess {
 }
 
 impl ServerProcess {
-    /// Runs `argv`. Each line of its standard error is written to this program's and
-    /// kept in `lines`, on the thread-default main context. The future ends with the
+    /// Runs `argv`. Each line of its standard error is written to this program's, kept in
+    /// `lines` and given to `on_line`, on the thread-default main context. The future ends with the
     /// exit, once what the server had written by then is read: a child of its own that
     /// holds standard error open is not waited for.
     pub fn spawn(
         argv: &[OsString],
         lines: Rc<RefCell<Lines>>,
+        mut on_line: impl FnMut(&str) + 'static,
     ) -> Result<(ServerProcess, impl Future<Output = Exit> + 'static), glib::Error> {
         let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::STDERR_PIPE);
         // In the child, before it runs the server: if this app dies, even by SIGKILL,
@@ -163,7 +164,8 @@ impl ServerProcess {
                 let mut buffer = [0; 4096];
                 let mut pass_on = |line: String| {
                     eprintln!("{line}");
-                    lines.borrow_mut().push(line);
+                    lines.borrow_mut().push(line.clone());
+                    on_line(&line);
                 };
                 // Waiting fails only when cancelled, and nothing cancels it.
                 let mut wait = subprocess.wait_future();
@@ -264,9 +266,12 @@ mod tests {
     fn the_exit_status_and_standard_error_come_back() {
         let lines = Rc::new(RefCell::new(Lines::default()));
         let exit = run(async {
-            let (_process, exited) =
-                ServerProcess::spawn(&sh("echo one >&2; echo two >&2; exit 3"), lines.clone())
-                    .unwrap();
+            let (_process, exited) = ServerProcess::spawn(
+                &sh("echo one >&2; echo two >&2; exit 3"),
+                lines.clone(),
+                |_| {},
+            )
+            .unwrap();
             exited.await
         });
         assert_eq!(exit.code, Some(3));
@@ -274,11 +279,35 @@ mod tests {
     }
 
     #[test]
+    fn each_line_is_told_once_it_is_kept() {
+        let lines = Rc::new(RefCell::new(Lines::default()));
+        let told = Rc::new(RefCell::new(Vec::new()));
+        run(async {
+            let on_line = {
+                let (lines, told) = (lines.clone(), told.clone());
+                move |line: &str| {
+                    let kept = lines.borrow().iter().any(|kept| kept == line);
+                    told.borrow_mut().push((line.to_owned(), kept));
+                }
+            };
+            let script = "echo one >&2; printf two >&2";
+            let (_process, exited) =
+                ServerProcess::spawn(&sh(script), lines.clone(), on_line).unwrap();
+            exited.await
+        });
+        assert_eq!(
+            *told.borrow(),
+            [("one".to_owned(), true), ("two".to_owned(), true)]
+        );
+    }
+
+    #[test]
     fn the_last_fifty_lines_are_kept() {
         let lines = Rc::new(RefCell::new(Lines::default()));
         let exit = run(async {
             let script = "i=1; while [ $i -le 60 ]; do echo line $i >&2; i=$((i+1)); done";
-            let (_process, exited) = ServerProcess::spawn(&sh(script), lines.clone()).unwrap();
+            let (_process, exited) =
+                ServerProcess::spawn(&sh(script), lines.clone(), |_| {}).unwrap();
             exited.await
         });
         assert_eq!(exit.code, Some(0));
@@ -292,7 +321,8 @@ mod tests {
         let script = "trap 'echo stopped >&2; exit 0' TERM; echo ready >&2; \
                       while :; do sleep 0.05; done";
         let exit = run(async {
-            let (process, exited) = ServerProcess::spawn(&sh(script), lines.clone()).unwrap();
+            let (process, exited) =
+                ServerProcess::spawn(&sh(script), lines.clone(), |_| {}).unwrap();
             // Read standard error meanwhile, as the app does.
             let exited = glib::spawn_future_local(exited);
             // Once the trap is set.
@@ -311,7 +341,7 @@ mod tests {
         let lines = Rc::new(RefCell::new(Lines::default()));
         let exit = run(async {
             let (process, exited) =
-                ServerProcess::spawn(&sh("exec sleep 30"), lines.clone()).unwrap();
+                ServerProcess::spawn(&sh("exec sleep 30"), lines.clone(), |_| {}).unwrap();
             process.kill();
             exited.await
         });
@@ -346,7 +376,8 @@ mod tests {
             fifo.display()
         );
         let exit = run(async {
-            let (_process, exited) = ServerProcess::spawn(&sh(&script), lines.clone()).unwrap();
+            let (_process, exited) =
+                ServerProcess::spawn(&sh(&script), lines.clone(), |_| {}).unwrap();
             glib::future_with_timeout(HANG, exited).await
         });
         // Opening waits for the child to read, so it is alive until here. Released
@@ -387,7 +418,8 @@ mod tests {
         });
         // The server's process is kept, and with it the pipe, until the child is stopped.
         let (_process, exit) = run(async {
-            let (process, exited) = ServerProcess::spawn(&sh(&script), lines.clone()).unwrap();
+            let (process, exited) =
+                ServerProcess::spawn(&sh(&script), lines.clone(), |_| {}).unwrap();
             let exited = glib::spawn_future_local(exited);
             // Once the child writes and its process id is known.
             glib::future_with_timeout(HANG, async {
@@ -494,9 +526,13 @@ mod tests {
     fn a_program_that_cannot_run_is_an_error() {
         let lines = Rc::new(RefCell::new(Lines::default()));
         let error = run(async {
-            ServerProcess::spawn(&[OsString::from("/nonexistent/hoard-server")], lines)
-                .err()
-                .expect("it does not run")
+            ServerProcess::spawn(
+                &[OsString::from("/nonexistent/hoard-server")],
+                lines,
+                |_| {},
+            )
+            .err()
+            .expect("it does not run")
         });
         assert!(!error.message().is_empty());
     }

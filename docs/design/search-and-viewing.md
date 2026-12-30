@@ -455,10 +455,13 @@ is built.
   and it is saved from a show that plays
   ([data-model.md](data-model.md#slideshows),
   [interaction.md](interaction.md#a-saved-slideshow), designed 2026-12-29).
-- A **layout** is one view, or any arrangement of tiled views and overlay layers shown
-  at half opacity over what is beneath them, freely combined in the same slideshow.
-  Each view plays a source of its own. Slideshows of one view are built first.
-  Designed by `design-gnome-slideshow-layouts`.
+- A **layout** is one view, or tiled views made by splitting a view in two as often
+  as wanted, with overlay layers over one view or over the whole, each at an opacity
+  of its own; eight views at most. Each view plays a source of its own, in its own
+  order and time, and every view may be heard. It is made and changed while the
+  slideshow plays ([data-model.md](data-model.md#slideshows),
+  [interaction.md](interaction.md#a-layout), designed 2026-12-29). Slideshows of one
+  view are built first.
 - Settings: the interval; the order, which for an unsaved slideshow is its source's
   or shuffled, and for a saved one may be a sort of its own; whether it repeats; the
   transition (none, crossfade or slide); whether item sound plays; the longest a

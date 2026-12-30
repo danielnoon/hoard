@@ -915,8 +915,8 @@ The rules every app shares for playing items one after another by themselves (ow
 [0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
 [0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)). Designed
 by `design-gnome-slideshow-playing` and not built. This is an **unsaved slideshow** of
-one view; [a saved one](#a-saved-slideshow) follows, and a layout of several views is
-`design-gnome-slideshow-layouts`'s ([the roadmap](../ROADMAP.md)). GNOME's screens are in
+one view; [a saved one](#a-saved-slideshow) and [a layout](#a-layout) of several
+views follow. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#a-slideshow); what it asks of the core is in
 [core.md](core.md#a-slideshow), and of the library nothing new
 ([server.md](server.md#grids)).
@@ -1075,6 +1075,50 @@ and the core is in [server.md](server.md#slideshows) and
   changed, renamed and deleted on any device, at once. A slideshow deleted while its
   page is open leaves for All; one changed while it plays does not disturb the
   playing.
+
+#### A layout
+
+Designed by `design-gnome-slideshow-layouts` on 2026-12-29 and not built; built
+after slideshows of one view
+([data-model.md](data-model.md#slideshows), decisions
+[0199](../decisions/0199-a-layout-is-views-split-in-two-with-overlays.md) to
+[0202](../decisions/0202-an-overlays-opacity-is-its-own.md)). GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#layouts).
+
+- **Every show has a layout**, which is one view until it is changed. Any show can
+  be given more, saved or not.
+- **It is changed while it plays**, in a mode of the show's page, Edit Layout
+  ([0201](../decisions/0201-a-layout-is-changed-while-it-plays.md)). The views go on
+  playing under it. In the mode one view is picked, and the picked view is: split in
+  two, side by side or one above the other; removed, its neighbour taking its room;
+  given an overlay, over itself or over the whole; given another source, order,
+  time, fit and sound; and, an overlay, another opacity. The line between two halves
+  is dragged.
+- **A new view** starts as a copy of the picked one, source and settings, from that
+  source's start. An overlay starts at 50 percent.
+- **Leaving the mode** is Done or Cancel. Cancel puts the layout back as it was when
+  the mode was entered. Done keeps it: for a saved slideshow played by someone who
+  may manage slideshows it is written to that slideshow, layout and views; for any
+  other show it lasts for that playing, and Save Slideshow… keeps it.
+- **Each view plays on its own**: its own source read as a show of one view reads
+  it, its own order, its own time. A video in one view holds no other view. With
+  Repeat off a view that reaches its end stays on its last slide, and the show ends
+  when every view has.
+- **Pause, next, previous and first act on every view at once.** The transition is
+  the slideshow's, used in each view.
+- **Every view may be heard**
+  ([0200](../decisions/0200-every-view-of-a-layout-may-be-heard.md)): each has its
+  own Play Item Sound, and all that are on are mixed at the show's one volume. The
+  soundtrack ducks while any view's own sound is heard.
+- **A view with nothing to play** (its source gone, empty, or all passed over) says
+  so in its own room, and the others go on. A show whose every view has nothing is
+  a show with nothing to play.
+- **Saving** a show with a layout saves every view as a reference. Views that play
+  a selection share the one collection the saving makes.
+- **Where it started.** A show whose layout has more than one view when it is left
+  returns to the grid or the viewer as it was when the show began.
+- **The limits:** eight views; a view is not split when a half would be too small to
+  pick.
 
 ### A library that changes
 
@@ -1973,6 +2017,11 @@ For [a saved slideshow](#a-saved-slideshow) (GNOME M3; designed, not built,
   order or a setting; rename; delete.
 - A show made from a saved slideshow, which begins with its order and settings.
   Changes to that show's settings stay in the show.
+- For [a layout](#a-layout): the show's layout as a tree of splits and its views,
+  each with what it shows now, its own state and its settings; the mode's commands
+  (enter, pick nothing: the app keeps the pick; split, set a ratio, add an overlay,
+  remove, change a view's source or settings or opacity, done, cancel), done
+  answering once a saved slideshow has taken it; whether another view can be added.
 
 ### The upload list (GNOME M2)
 

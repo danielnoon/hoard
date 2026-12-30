@@ -108,10 +108,29 @@ The owner's answers of 2026-12-29, before the plan:
 9. At most eight views, tiles and overlays together (recommended).
 10. Each view has Fit or Fill, Fit by default (recommended).
 
+Choices made while writing, put to the owner with the draft (2026-12-29):
+
+- A new view is a copy of the picked one, source and options; an overlay opens its
+  options at once.
+- With several views the control bar and the keys act on every view; a click never
+  picks a view outside Edit Layout.
+- The slideshow holds Repeat, Transition and Soundtrack; a view holds its source,
+  order, seconds, Fit or Fill, item sound and longest video.
+- With Repeat off the show ends when every view has reached its end.
+- Cancel asks before a changed layout is dropped.
+- A saved slideshow's page shows a layout and does not change one; Edit Layout…
+  there plays it into the mode.
+- A half is at least a tenth and 160 sp. Overlays lie in the order they were added;
+  there is no reordering.
+- A show of several views returns to where it started, unmoved.
+- Keys: Ctrl+L enters the mode; Ctrl+D and Shift+Ctrl+D split.
+
 ## State
 
-Approved by the owner, 2026-12-29. Drafted from the owner's ten answers of that day.
+Approved as a plan by the owner, 2026-12-29. The documents, five mockups, decisions
+0199 to 0202 and the roadmap's build slices are drafted. Not yet approved as a
+design or reviewed.
 
 ## Next step
 
-Step 1 of the plan.
+Step 6 of the plan: the owner's review of the draft.

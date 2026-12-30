@@ -2437,6 +2437,119 @@ pub enum SlideshowError {
 **What stays in the app:** the page's widgets, the dialogs, the transition's
 drawing, and where the app goes after a deletion.
 
+### A layout
+
+Designed for every app by `design-gnome-slideshow-layouts` on 2026-12-29
+([interaction.md](interaction.md#a-layout), decisions
+[0199](../decisions/0199-a-layout-is-views-split-in-two-with-overlays.md) to
+[0202](../decisions/0202-an-overlays-opacity-is-its-own.md)), and **not built**:
+built after slideshows of one view. The library's side is in
+[server.md](server.md#slideshows).
+
+```rust
+pub enum LayoutNode {
+    View { id: u32 },
+    Split { direction: SplitDirection, ratio: f32, first: Box<LayoutNode>, second: Box<LayoutNode> },
+}
+pub enum SplitDirection { Row, Column }
+pub enum Over { View { id: u32 }, All }
+pub enum Fit { Fit, Fill }
+
+pub struct ViewSettings {
+    pub order: SlideshowOrder,
+    pub interval_ms: u32,
+    pub item_sound: bool,
+    pub longest_ms: Option<u32>,
+    pub fit: Fit,
+}
+
+pub struct ViewState {
+    pub id: u32,
+    /// Tiles in reading order, then overlays as added: 1 and up.
+    pub number: u32,
+    pub over: Option<Over>,
+    /// 10 to 90; an overlay's only.
+    pub opacity: Option<u8>,
+    pub source: SavedSource,
+    /// `source` cannot say a selection: true for a view that plays the show's.
+    pub selection: bool,
+    pub settings: ViewSettings,
+    /// What `SlideshowState` holds for a show of one view, for this view.
+    pub phase: SlideshowPhase,
+    pub slide: Option<Slide>,
+    pub timing: Option<SlideTiming>,
+}
+
+pub struct SlideshowState {
+    // …
+    pub layout: LayoutNode,
+    /// One at least. With one, the fields above are its own.
+    pub views: Vec<ViewState>,
+    pub editing: bool,
+    /// Whether `finish_layout` writes to a saved slideshow.
+    pub done_saves: bool,
+    pub can_add_view: bool,
+}
+
+#[uniffi::export]
+impl SlideshowModel {
+    /// Enters the mode and remembers the layout, the sources and the settings.
+    pub fn edit_layout(&self);
+    /// The new view's id. `None` at the limit, or for an overlay.
+    pub fn split(&self, view: u32, direction: SplitDirection) -> Option<u32>;
+    /// The split whose first half holds `first`, a view's id in that half.
+    pub fn set_ratio(&self, first: u32, second: u32, ratio: f32);
+    pub fn add_overlay(&self, copy_of: u32, over: Over) -> Option<u32>;
+    /// False for the only tile. A tile's overlays go with it.
+    pub fn remove_view(&self, view: u32) -> bool;
+    pub async fn set_view_source(&self, view: u32, source: SourceChoice) -> Result<(), SlideshowError>;
+    pub fn set_view_settings(&self, view: u32, settings: ViewSettings);
+    pub fn set_opacity(&self, view: u32, opacity: u8);
+    /// Leaves the mode. With `done_saves` it answers once the slideshow has taken
+    /// the layout, and on an error the mode stays.
+    pub async fn finish_layout(&self) -> Result<(), SlideshowError>;
+    /// Leaves the mode and puts back what `edit_layout` remembered.
+    pub fn cancel_layout(&self);
+    /// Whether anything changed since `edit_layout`.
+    pub fn layout_changed(&self) -> bool;
+    /// For a view's player: what `advance`, `track_finished` and their like are
+    /// for a show of one view, named by view.
+    pub fn view_shown(&self, view: u32, serial: u64);
+    pub fn view_ended(&self, view: u32, serial: u64);
+    pub fn view_failed(&self, view: u32, serial: u64);
+}
+```
+
+- **A view is a sequence of one view's show.** Each reads its own source, keeps its
+  own order, pass and timing rule, and is passed over and fails as one view does.
+  `pause`, `resume`, `next`, `previous` and `first` act on every view. With Repeat
+  off the show is at its end when every view is at its own.
+- **A show of one view** is a layout of one: the slices that build one view build
+  `views` of one, and `set_settings` goes on naming that view's rows.
+  `set_settings` for a show of several changes `repeat` alone; a view's rows are
+  `set_view_settings`'s.
+- **`split`** copies the view's source and settings into a new view that starts at
+  its source's start; **`set_view_source`** checks a search's query, answers when
+  the source's first range has been asked for, and starts that view afresh; no
+  other command of the mode asks the library anything.
+- **`finish_layout`** with `done_saves` (a show made by `slideshow_of_saved`, with
+  `manage_slideshows`) writes `views` and `layout` whole. Options changed by
+  `set_settings` and `set_soundtrack` are not written
+  ([0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  The slideshow deleted meanwhile is `Gone`.
+- **`save`** saves `views` and `layout`. Views of a selection share the collection
+  it makes.
+- **`SavedSlideshow`** gains `layout` and `views` (each a `SavedView`: `id`, `over`,
+  `opacity`, `source`, `settings`), and `SavedSlideshowModel::plays()` is the first
+  view's; `set_source` and `set_order` are for a slideshow of one view.
+- **Whether every view is heard** is the app's to mix: the core says each view's
+  `item_sound`.
+- **In the developer client:** `hoard-dev slides --layout <JSON>` plays several
+  views' sequences in text.
+
+**What stays in the app:** the rectangles, the picked view, the dividers' drag
+until it ends, the players and their mixing.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

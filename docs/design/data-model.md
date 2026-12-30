@@ -309,8 +309,22 @@ Designed by `design-gnome-saved-slideshows` on 2026-12-29 and not built
   them, compared as tag names are, trimmed, not empty, at most 128 characters and
   without control characters. A library holds at most 500.
 - It holds a name, one **source**, an order, how it plays, and a soundtrack or none.
-  A layout of several views, each with a source of its own, is
-  `design-gnome-slideshow-layouts`'s to add.
+  A slideshow of several views holds a **layout** and, for each view, a source and
+  what is said of a view below.
+- **A layout** ([0199](../decisions/0199-a-layout-is-views-split-in-two-with-overlays.md), designed by
+  `design-gnome-slideshow-layouts` on 2026-12-29, built after slideshows of one
+  view) is the slideshow's area divided among **tiled views**: a view alone, or a
+  split in two, side by side or one above the other, at a ratio from a tenth to
+  nine tenths, each half a view or a split again. An **overlay** is a view drawn
+  over one tiled view or over the whole area, at an opacity of its own from 10 to
+  90 percent, 50 at first; several lie over the same thing in the order they were
+  added. A slideshow holds at most eight views, tiles and overlays together, and
+  at least one tile.
+- **Each view holds** its source, its order, its seconds per slide, whether its
+  items' sound plays, the longest a video or a sound plays in it, and how a picture
+  fills it: fit, whole with bars, or fill, cropped to cover it; fit at first. **The
+  slideshow holds** whether it repeats, the transition and the soundtrack. A view
+  whose source is gone shows nothing and the others play.
 - **The source is a reference**
   ([0196](../decisions/0196-a-saved-slideshows-source-is-a-reference.md)), never a
   list of items: All or the Inbox; a tag, which is the items carrying that tag

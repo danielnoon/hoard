@@ -240,3 +240,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0196](0196-a-saved-slideshows-source-is-a-reference.md) | A saved slideshow's source is a reference | Accepted |
 | [0197](0197-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md) | A saved slideshow has a page, and a double-click plays it | Accepted |
 | [0198](0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md) | A change while a saved slideshow plays is that playing's alone | Accepted |
+| [0199](0199-a-layout-is-views-split-in-two-with-overlays.md) | A layout is views split in two, with overlays | Accepted |
+| [0200](0200-every-view-of-a-layout-may-be-heard.md) | Every view of a layout may be heard | Accepted |
+| [0201](0201-a-layout-is-changed-while-it-plays.md) | A layout is changed while it plays | Accepted |
+| [0202](0202-an-overlays-opacity-is-its-own.md) | An overlay's opacity is its own | Accepted |

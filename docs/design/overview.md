@@ -120,6 +120,8 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Slideshow** | Items played one after another by themselves. An unsaved one plays a place, a search or a selection at once; a **saved slideshow** is kept on purpose, in a flat list of its own, with its sources, layout, order, transition and soundtrack. It is the library's. |
 | **Source** | What a slideshow, or one view of it, plays: All, the Inbox, a tag, a collection or a search, and for an unsaved slideshow a selection too. A saved slideshow keeps it as a reference, never as a list of items. |
 | **Layout** | How a slideshow fills the screen: one view, or tiled views and overlay layers at half opacity, each view playing a source of its own. |
+| **Layout** | How a slideshow's area is divided among its views: tiled views made by splitting a view in two, and overlays drawn over a view or over the whole at an opacity of their own. |
+| **View** (of a slideshow) | One part of a layout, a tile or an overlay, playing a source of its own in its own order and time. A slideshow has one to eight. |
 | **Slide** | What a slideshow shows at one time in a view: one page of an item. An item of several pages is as many slides. |
 | **Soundtrack** | The sounds of one collection, regular or smart, played behind a slideshow in that collection's order. It ducks under a slide's own sound. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |

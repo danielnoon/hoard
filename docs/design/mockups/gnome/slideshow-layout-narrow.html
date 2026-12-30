@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: A layout in a narrow window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.dim { color: var(--dim); }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.vhead { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0)); height: 64px; align-items: flex-start; padding-top: 6px; color: #fff; }
+.vhead .title { padding-top: 5px; }
+.vhead .title small { color: rgba(255,255,255,.6); }
+.sbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; }
+.sbar .gap { width: 10px; }
+.sbar .prog { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.2); }
+.sbar .prog b { display: block; height: 100%; border-radius: 2px; background: #fff; }
+.opts { padding: 8px; }
+.opts .boxed { margin: 0; }
+.opts .arow { min-height: 46px; padding: 6px 12px; }
+.spin { display: flex; align-items: center; gap: 0; background: var(--fill); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.spin span { padding: 4px 10px; }
+.spin b { padding: 4px 9px; font-weight: 400; box-shadow: -1px 0 var(--border); }
+.combo { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.combo i[data-i] { width: 12px; height: 12px; }
+.sound { display: grid; justify-items: center; gap: 14px; color: #fff; }
+.sound .art { width: 200px; height: 200px; border-radius: 14px; background: #8f7ab3; display: grid; place-items: center; }
+.sound .art i[data-i] { width: 72px; height: 72px; }
+.playwide { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; margin: 8px; border-radius: 9px; background: var(--fill); font-weight: 700; }
+
+.pg { padding: 18px 0; display: flex; flex-direction: column; gap: 18px; width: 520px; margin: 0 auto; }
+.pg .group h5 { margin: 0 0 8px 2px; }
+.strip { display: flex; gap: 6px; padding: 10px 12px; }
+.strip .ph { flex: 1; aspect-ratio: 1; border-radius: 6px; }
+.hero { display: flex; align-items: center; gap: 14px; }
+.hero h2 { margin: 0; font-size: 22px; font-weight: 800; }
+.hero small { color: var(--dim); display: block; font-size: 13px; font-weight: 400; }
+
+.lay { position: absolute; inset: 0; background: #000; }
+.lv { position: absolute; display: grid; place-items: center; overflow: hidden; color: rgba(255,255,255,.75); }
+.lv i[data-i] { width: 40px; height: 40px; opacity: .6; }
+.lv .lab { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; }
+.lv.frame { box-shadow: inset 0 0 0 1px rgba(255,255,255,.45); }
+.lv.pick { box-shadow: inset 0 0 0 3px var(--accent-bg); }
+.lv.ov.frame { box-shadow: none; outline: 2px dashed rgba(255,255,255,.7); outline-offset: -2px; }
+.lv.ov.pick { outline: 3px dashed var(--accent-bg); outline-offset: -3px; }
+.lv .msg { display: grid; justify-items: center; gap: 6px; font-size: 13px; opacity: .7; }
+.lv .msg i[data-i] { width: 32px; height: 32px; }
+.hd { position: absolute; background: rgba(255,255,255,.85); border-radius: 4px; z-index: 3; }
+.tb { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; z-index: 5; }
+.tb small { color: rgba(255,255,255,.6); padding: 0 10px 0 8px; font-size: 12px; }
+.ehead { position: absolute; left: 0; right: 0; top: 0; z-index: 6; }
+.lpic { position: relative; margin: 12px; aspect-ratio: 16/9; background: var(--fill); border-radius: 8px; }
+.lpic b { position: absolute; display: grid; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--fg) 14%, transparent); font-weight: 800; }
+.lpic b.o { background: color-mix(in srgb, var(--accent-bg) 22%, transparent); outline: 2px dashed var(--accent-bg); outline-offset: -2px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="103">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:26px;padding:6px;overflow:visible;align-items:flex-start;max-width:1500px">
+<div class="panel"><p class="cap">A layout keeps its shares</p><div class="win sm dark" style="width:360px;height:640px"><div class="content" style="background:#000;position:relative"><div class="lay" style="top:0px"><div class="lv" style="left:calc(0% + 1px);top:calc(0% + 1px);width:calc(100% - 2px);height:calc(45% - 2px);background:hsl(210,30%,38%)"><i data-i="image"></i></div><div class="lv" style="left:calc(0% + 1px);top:calc(45% + 1px);width:calc(100% - 2px);height:calc(55% - 2px);background:hsl(30,30%,38%)"><i data-i="video"></i></div></div><div class="headerbar vhead"><span class="btn "><i data-i="left"></i></span><span class="title">Evening wall</span><div class="winctl" style="padding-top:5px"><b style="background:rgba(255,255,255,.15)"><i data-i="close"></i></b></div></div><div class="osd-bar sbar" style=""><span class="btn "><i data-i="prev"></i></span><span class="btn "><i data-i="pause"></i></span><span class="btn "><i data-i="next"></i></span><span class="gap"></span><span class="btn "><i data-i="volume"></i></span><span class="btn"><i data-i="settings"></i></span><span class="btn "><i data-i="fullscreen"></i></span></div></div></div><b class="co" style="left:6px;top:250px">1</b></div><div class="panel"><p class="cap">A view's options as a sheet</p><div class="win sm dark" style="width:360px;height:640px"><div class="content" style="background:#000;position:relative"><div class="lay" style="top:46px"><div class="lv frame" style="left:calc(0% + 1px);top:calc(0% + 1px);width:calc(100% - 2px);height:calc(45% - 2px);background:hsl(210,30%,38%)"><i data-i="image"></i><span class="lab" style="top:8px">1 · Reference</span></div><div class="lv frame pick" style="left:calc(0% + 1px);top:calc(45% + 1px);width:calc(100% - 2px);height:calc(55% - 2px);background:hsl(30,30%,38%)"><i data-i="video"></i><span class="lab" style="top:8px">2 · Wallpapers</span></div><div class="hd" style="left:30%;top:calc(45% - 4px);width:40%;height:8px"></div></div><div class="headerbar ehead" style="background:#242428;color:#fff"><span class="btn text">Cancel</span><span class="title">Edit Layout</span><span class="btn text suggested">Done</span></div><div class="dialog" style="position:absolute;left:0;right:0;bottom:0;border-radius:15px 15px 0 0;z-index:8"><div class="opts"><div class="boxed"><div class="arow"><span class="t">Plays<small>Collection · Wallpapers</small></span><span class="v" style="display:flex;align-items:center"><span class="combo"><i data-i="right"></i></span></span></div><div class="arow"><span class="t">Order</span><span class="v" style="display:flex;align-items:center"><span class="combo">Shuffled<i data-i="down"></i></span></span></div><div class="arow"><span class="t">Seconds per Slide</span><span class="v" style="display:flex;align-items:center"><span class="spin"><span>12</span><b>−</b><b>+</b></span></span></div><div class="arow"><span class="t">Scale</span><span class="v" style="display:flex;align-items:center"><span class="combo">Fill<i data-i="down"></i></span></span></div><div class="arow"><span class="t">Play Item Sound</span><span class="v" style="display:flex;align-items:center"><span class="switch on"></span></span></div></div></div></div></div></div><b class="co" style="left:6px;top:330px">2</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>A layout is shares of the page, so it plays in any window as it was made.</li>
+  <li>Under 500 sp a view's options are a sheet from the bottom, and the toolbar drops its count.</li>
+</ol>
+</body>
+</html>

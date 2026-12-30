@@ -2670,6 +2670,28 @@ Playing one asks nothing more: its source is read as a grid or a search is
   `POST /api/slideshows`. They are not one write: a failure after the first leaves
   the collection. The client checks the name and the count against its list before
   the first.
+- **A layout** (designed by `design-gnome-slideshow-layouts` on 2026-12-29, built
+  after the rest, [data-model.md](data-model.md#slideshows)). A `Slideshow` of one
+  view is as above. One of several has `views` and `layout`, and the members above
+  that are a view's are its first view's:
+
+  | Member | Is |
+  |---|---|
+  | `views` | 1 to `hoard_api::SLIDESHOW_VIEWS` (8) of: `id`, an integer of the client's choosing, unique in the slideshow; `source`, with `source_name`, `source_gone` and `source_broken` in an answer; `order`; `interval`; `item_sound`; `longest`; `fit`, `"fit"` or `"fill"`; and for an overlay `over`, a tile's `id` or `"all"`, with `opacity`, 10 to 90 |
+  | `layout` | A tree: `{"view": id}`, or `{"split": "row" or "column", "ratio": 0.1 to 0.9, "first": …, "second": …}`. Its leaves are the views with no `over`, each once |
+  | `playing` | `repeat` and `transition` alone |
+
+  `POST` takes `views` and `layout` in place of `source`, `order` and the view's
+  members of `playing`; `PATCH` takes the two together, whole, and no part of them.
+  Overlays lie in the order `views` has them. A tree that does not hold every tile
+  once, an `over` naming no tile, an opacity or a ratio out of range, and more
+  views than the limit are `invalid_request`. Each view's source is checked,
+  followed, rewritten and lost as a slideshow's one source is, and
+  `slideshows_changed` says so. The table gains `slideshow_views`, a row for each
+  view with what `slideshows` held for one, deleted with its slideshow, and
+  `slideshows` keeps the tree as text. `save-slideshows` builds the two tables from
+  the start, with one view allowed, so that the layout's slice changes no stored
+  shape.
 - **Export and import** do not carry slideshows until `export` is given them (issue
   #427).
 

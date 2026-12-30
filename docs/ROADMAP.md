@@ -97,6 +97,8 @@ in its own session; how many run at once is the owner's call.
 | `server-slideshows` | `save-slideshows`, `slideshow-sources` | `design-gnome-slideshows`, `server-tags`, `server-collections` |
 | `core-saved-slideshows` | `vm-saved-slideshows`, `vm-save-slideshow` | `server-slideshows`, `core-slideshows`, `core-collections`, `core-tags` |
 | `gnome-saved-slideshows` | `gnome-slideshows-list`, `gnome-saved-slideshow-page`, `gnome-save-slideshow` | `core-saved-slideshows`, `gnome-slideshows` |
+| `core-slideshow-layouts` | `slideshow-views`, `vm-slideshow-views`, `vm-layout-edit` | `core-saved-slideshows` |
+| `gnome-slideshow-layouts` | `gnome-layout-playing`, `gnome-layout-edit`, `gnome-layout-saved` | `core-slideshow-layouts`, `gnome-saved-slideshows` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -535,7 +537,8 @@ Built from `design-gnome-saved-slideshows`
   and its five operations, the capability `manage_slideshows` in the bundles and in
   `GET /api/me`, the names' rules, the checks and refusals with `too_many_slideshows`,
   and the notice `slideshows_changed`; the core's calls and `hoard-dev`'s
-  commands for them.
+  commands for them. The tables are `slideshows` and `slideshow_views` from the
+  start, with one view allowed.
 - [ ] `slideshow-sources` (large; after `save-slideshows`, `merge-tags` and
   `arrange-collections`): what a slideshow names
   followed through the library: `source_name` and `source_broken`, a deleted tag or
@@ -567,6 +570,37 @@ Built from `design-gnome-saved-slideshows`
 - [ ] `gnome-save-slideshow` (medium; after `gnome-saved-slideshow-page` and
   `vm-save-slideshow`): Save Slideshow… in Slideshow Options and its dialog, a
   selection's collection, the refusals and the toast.
+
+Built from `design-gnome-slideshow-layouts`
+([interaction.md](design/interaction.md#a-layout),
+[gnome-screens.md](design/gnome-screens.md#layouts)). Layouts of several views,
+after everything above, and free to move to a later milestone
+([decision 0186](decisions/0186-a-slideshow-is-a-thing-of-its-own.md)):
+
+- [ ] `slideshow-views` (medium; after `slideshow-sources`):
+  [server.md](design/server.md#slideshows)'s `views` and `layout` taken and
+  answered for more than one view, their checks, and each view's source followed
+  as one source is; the core's calls.
+- [ ] `vm-slideshow-views` (large; after `vm-save-slideshow`):
+  [core.md](design/core.md#a-layout)'s show of several views, each a sequence of its
+  own, the commands that act on all, the end, saving and playing a saved layout.
+  Large for several sequences' state under one show.
+- [ ] `vm-layout-edit` (medium; after `vm-slideshow-views` and `slideshow-views`):
+  the mode's commands, Cancel's copy, `finish_layout` writing a saved slideshow.
+- [ ] `gnome-layout-playing` (large; after `vm-slideshow-views` and
+  `gnome-saved-slideshow-page`): the widget that lays views out, overlays at their
+  opacity, Fit and Fill, a player for each view and the mixing, the page's header,
+  controls and states for several views. Large because it first finds what
+  [is not confirmed](design/gnome-screens.md#not-confirmed) of several players and
+  of opacity over video, and comes back to the owner where it cannot.
+- [ ] `gnome-layout-edit` (large; after `gnome-layout-playing` and
+  `vm-layout-edit`): Edit Layout with its header, frames, picking, dividers,
+  toolbar, a view's options with the chooser, Done, Cancel and its question, the
+  keys and the narrow window. Large for the pointer's and the focus's rules over
+  live views.
+- [ ] `gnome-layout-saved` (medium; after `gnome-layout-edit` and
+  `gnome-save-slideshow`): a saved slideshow's page with Views and the picture of
+  the layout, Edit Layout… from the page, and Save Slideshow… for several views.
 
 What needs no such design:
 

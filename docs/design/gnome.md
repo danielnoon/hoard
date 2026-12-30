@@ -651,6 +651,32 @@ is listed [there](gnome-screens.md#not-confirmed).
   `chrome.rs`. The sequence and the timing rule are the core's
   ([core.md](core.md#a-slideshow)).
 
+### In a layout
+
+Designed by `design-gnome-slideshow-layouts` on 2026-12-29 and **not built**
+([gnome-screens.md](gnome-screens.md#layouts)); what has not been seen is listed
+[there](gnome-screens.md#not-confirmed).
+
+- **One widget lays the views out.** The page's content is a widget of the app's
+  own that holds a child for each view and gives each its rectangle from the
+  layout's tree and the page's size: tiles first, then overlays over their tile or
+  the whole, in order. Nested `GtkPaned` are not used: an overlay has no place in
+  them, and their handles are wanted in Edit Layout alone. The dividers and the
+  frames of Edit Layout are children of the same widget, there only in the mode.
+- **A view is the stack of one view**, as [In a slideshow](#in-a-slideshow) says:
+  two children and the transition. An overlay's has the widget `opacity` of its
+  view. Fit and Fill are `GtkPicture`'s `content-fit`, contain and cover.
+- **A player for each view that plays.** A view makes a GstPlay when its slide is a
+  video or a sound and drops it when the slide after is neither, so a layout of
+  pictures holds none. At most eight, with the soundtrack's a ninth.
+- **One volume.** Each view's player is at the page's volume, or muted while its
+  view's Play Item Sound is off. The soundtrack's level is 0.2 while any view's
+  player that is not muted reports sound, and 1 otherwise.
+- **The screen is kept awake** while any view plays, as for one.
+- **Edit Layout** changes the core's layout through its commands and draws what the
+  core answers; a divider's drag is drawn at once and told to the core when it
+  ends.
+
 ## Grid
 
 A `GtkGridView` over a sparse list model. Measured in a spike to hold at 100k and 1M

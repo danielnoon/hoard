@@ -174,7 +174,7 @@ Built from `design-gnome-selection`
 ([interaction.md](design/interaction.md#a-selection),
 [gnome-screens.md](design/gnome-screens.md#selecting)):
 
-- [ ] `grid-answers` (medium): a grid's items say whether they are sensitive, the Trash's
+- [x] `grid-answers` (medium): a grid's items say whether they are sensitive, the Trash's
   range says whether it holds what its admin does not see, and every grid and search
   answers a range's IDs alone ([server.md](design/server.md#many-items-at-once)). The
   library's owner is granted sensitive items from the start

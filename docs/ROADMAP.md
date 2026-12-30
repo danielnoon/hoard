@@ -429,8 +429,7 @@ Built from `design-gnome-files`
 - [ ] `gnome-attachments` (medium; after `vm-upload-files`): Attachments in the
   details, in the pane and the sheet: rows, the row's menu, Add Attachment, the drop
   on the details, the two groups of an item of several pages, Remove with its toast
-  and Undo, "Attached to" in the upload progress and the batch's toast; and a
-  sound's cover in the viewer. Takes issue #336.
+  and Undo, "Attached to" in the upload progress and the batch's toast.
 - [ ] `gnome-subtitles` (large; after `gnome-attachments`): attached subtitles in the
   player's Subtitles menu. Large because it first finds how the player takes a
   track from a second address while it plays

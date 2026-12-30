@@ -158,7 +158,12 @@ Finishing (`finish-slice`):
 - Step 3: every changed file is the plan's. `embedded/mod.rs` is step 5's "where a file's
   date is chosen".
 - Step 4: gnome-screens.md, gnome.md, data-model.md and server.md compared; they match.
-- Step 5: the review of 6e862451 is running.
+- Step 5: the review of 6e862451 has run. Four defects and three missing tests are under
+  Next step. Two stale lines (ROADMAP's `gnome-attachments`, gnome-screens.md on #336) and
+  the Czech and Slovak exception to #254 are corrected in the documents. Filed as an
+  issue, being a change to the plan: Try Again does not fetch a failed cover again.
+- For the owner: on Czech and Slovak layouts Ctrl with the 1 key is Zoom In, since the key
+  gives `+`; Ctrl+Plus was kept.
 - For "Not verified": nothing was driven in the running app: the reason pages, Keyboard
   Shortcuts, Ctrl+0 and Ctrl+1 on AZERTY, a double-click over hidden controls, Reduced
   Motion, and the cover and the glyph in the real viewer (the widgets were seen in a
@@ -167,4 +172,24 @@ Finishing (`finish-slice`):
 
 ## Next step
 
-The review's findings, then CI, then the close-out.
+The implementer fixes the review's findings, one commit, tests with each:
+
+1. **#253, `viewer/mod.rs`, the capture-phase click.** `!header.can_target()` is also true
+   while the controls are shown and waiting, so each press in the wait restarts it. Only a
+   press that lands while the controls are hidden (not shown) sets `revealed_by_press`; a
+   press during the wait leaves the time as it was, and one after it has run out while
+   the controls are hidden sets it anew. Make the choice a pure function in `chrome.rs`,
+   used by the page, and test the sequence: hidden, press at 0, press at 300 ms, and the
+   controls take the pointer at 400 ms.
+2. **#295, `probe::exif_date` and `embedded/mod.rs`.** A `DateTimeOriginal` that parses but
+   is no usable moment (`0000:01:01 00:00:00`, `0000:00:00 00:00:00`, out of range) must
+   fall to `DateTimeDigitized`, then to the next source. Test both with a good
+   `DateTimeDigitized`.
+3. **#254, `zoom::level_key` and `same_key`.** Only the Shift level of the same key and
+   group counts as "another level", not every level (`lt` and `us` have variants with a
+   digit on a letter key's third or fifth level). Put the filtering by group and level in
+   a pure function and test it, AZERTY and such a variant included.
+4. **Test, `fields.rs`.** The custom date's test reads the edges back from the custom
+   field too.
+
+Update the design files' sentences where a fix changes them. Then CI, then the close-out.

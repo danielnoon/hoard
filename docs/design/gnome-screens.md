@@ -1094,7 +1094,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press does not count that became a drag (it moved past GTK's drag threshold, even if it came back) or a pinch, or that began before the animation showed. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer (on a layout where the digits want Shift, such as AZERTY, Ctrl with the main row's 0 and 1 keys alone is Best Fit and Full Size too: `zoom::level_key`). Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer (on a layout where the digits want Shift, such as AZERTY, Ctrl with the main row's 0 and 1 keys alone is Best Fit and Full Size too: `zoom::level_key`; a key that gives `+` without Shift, as Czech's and Slovak's 1 key does, stays Zoom In). Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 | Move to Trash; in the Trash's viewer, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |
@@ -2006,9 +2006,9 @@ while the page plays joins the menu without stopping it; removing the one that
 shows turns subtitles Off.
 
 **A sound's cover** (3) takes the place of the tinted square in the viewer, fitted
-into the same 240 sp square with its corners rounded, on the tile and in the grid of
+into the same 240 px square with its corners rounded, on the tile and in the grid of
 pages, whether the file carried it or it was attached. A sound with none keeps the
-placeholder. This is what issue #336 asks of the viewer.
+placeholder. The viewer does this already.
 
 **In the Trash's viewer** the section shows as for someone who may not edit: rows,
 Open in Another App… and Save a Copy….

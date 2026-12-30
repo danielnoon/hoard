@@ -243,6 +243,53 @@ impl QuestionKeys {
     }
 }
 
+/// Keeps a question's Enter and Space from the destructive button until the person has
+/// moved the focus, and the focus ring on Cancel: `dialog`'s default response. Gives the
+/// handler on `window`, the one the dialog is presented on, to be let go when the question
+/// closes.
+pub fn guard_focus(dialog: &adw::AlertDialog, window: &gtk::Window) -> glib::SignalHandlerId {
+    let keys = Rc::new(RefCell::new(QuestionKeys::default()));
+    let controller = gtk::EventControllerKey::new();
+    controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+    controller.connect_key_pressed({
+        let (keys, dialog) = (keys.clone(), dialog.downgrade());
+        move |_, key, _, _| {
+            let cancels = keys.borrow_mut().cancels(key);
+            if !cancels {
+                return glib::Propagation::Proceed;
+            }
+            if let Some(dialog) = dialog.upgrade() {
+                // Closing gives the close response.
+                dialog.close();
+            }
+            glib::Propagation::Stop
+        }
+    });
+    dialog.add_controller(controller);
+    let dialog = dialog.downgrade();
+    window.connect_focus_widget_notify(move |window| {
+        let Some(dialog) = dialog.upgrade() else {
+            return;
+        };
+        let other_button = gtk::prelude::GtkWindowExt::focus(window).is_some_and(|focus| {
+            focus.is::<gtk::Button>()
+                && focus.is_ancestor(&dialog)
+                && dialog
+                    .default_widget()
+                    .is_some_and(|cancel| cancel != focus)
+        });
+        if other_button && !keys.borrow().moved() {
+            // Not from inside the change of focus.
+            let dialog = dialog.downgrade();
+            glib::idle_add_local_once(move || {
+                if let Some(cancel) = dialog.upgrade().and_then(|d| d.default_widget()) {
+                    cancel.grab_focus();
+                }
+            });
+        }
+    })
+}
+
 /// What a failure's toast said could not be done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -716,13 +763,17 @@ impl ItemStates {
                 }
             }
         });
-        let keys = self.guard_focus(&dialog);
+        let keys = self
+            .toasts
+            .root()
+            .and_downcast::<gtk::Window>()
+            .map(|window| (guard_focus(&dialog, &window), window));
         // However it goes, the question is over.
         dialog.connect_closed({
             let this = Rc::downgrade(self);
             let watched = Cell::new(keys);
             move |_| {
-                if let Some((window, handler)) = watched.take() {
+                if let Some((handler, window)) = watched.take() {
                     window.disconnect(handler);
                 }
                 if let Some(this) = this.upgrade() {
@@ -733,57 +784,6 @@ impl ItemStates {
             }
         });
         dialog.present(Some(&self.toasts));
-    }
-
-    /// Keeps a question's Enter and Space from the destructive button until the person
-    /// has moved the focus, and the focus ring on Cancel. What it watches of the window,
-    /// to be let go when the question closes.
-    fn guard_focus(
-        &self,
-        dialog: &adw::AlertDialog,
-    ) -> Option<(gtk::Window, glib::SignalHandlerId)> {
-        let keys = Rc::new(RefCell::new(QuestionKeys::default()));
-        let controller = gtk::EventControllerKey::new();
-        controller.set_propagation_phase(gtk::PropagationPhase::Capture);
-        controller.connect_key_pressed({
-            let (keys, dialog) = (keys.clone(), dialog.downgrade());
-            move |_, key, _, _| {
-                let cancels = keys.borrow_mut().cancels(key);
-                if !cancels {
-                    return glib::Propagation::Proceed;
-                }
-                if let Some(dialog) = dialog.upgrade() {
-                    // Closing gives the close response.
-                    dialog.close();
-                }
-                glib::Propagation::Stop
-            }
-        });
-        dialog.add_controller(controller);
-        let window = self.toasts.root().and_downcast::<gtk::Window>()?;
-        let dialog = dialog.downgrade();
-        let handler = window.connect_focus_widget_notify(move |window| {
-            let Some(dialog) = dialog.upgrade() else {
-                return;
-            };
-            let other_button = gtk::prelude::GtkWindowExt::focus(window).is_some_and(|focus| {
-                focus.is::<gtk::Button>()
-                    && focus.is_ancestor(&dialog)
-                    && dialog
-                        .default_widget()
-                        .is_some_and(|cancel| cancel != focus)
-            });
-            if other_button && !keys.borrow().moved() {
-                // Not from inside the change of focus.
-                let dialog = dialog.downgrade();
-                glib::idle_add_local_once(move || {
-                    if let Some(cancel) = dialog.upgrade().and_then(|d| d.default_widget()) {
-                        cancel.grab_focus();
-                    }
-                });
-            }
-        });
-        Some((window, handler))
     }
 
     /// Asks the library to empty the Trash, counted for quitting until it has taken the

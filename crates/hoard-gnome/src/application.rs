@@ -25,6 +25,7 @@ use hoard_core::upload_queue::{BatchSummary, UploadListState, UploadListener};
 
 use crate::background::{self, Close};
 use crate::dialogs;
+use crate::item_states::guard_focus;
 use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
@@ -774,17 +775,31 @@ impl App {
                 }
             }
         });
+        let window = self
+            .window
+            .borrow()
+            .as_ref()
+            .map(|window| window.widget().clone().upcast::<gtk::Window>());
+        // In a narrow window the focus lands on Stop and Close by itself.
+        let keys = Cell::new(
+            window
+                .as_ref()
+                .map(|window| (guard_focus(&dialog, window), window.clone())),
+        );
         // However it goes, the question is over.
         dialog.connect_closed({
             let app = Rc::downgrade(self);
             move |_| {
+                if let Some((handler, window)) = keys.take() {
+                    window.disconnect(handler);
+                }
                 if let Some(app) = app.upgrade() {
                     app.asking.set(false);
                 }
             }
         });
-        if let Some(window) = &*self.window.borrow() {
-            dialog.present(Some(window.widget()));
+        if let Some(window) = &window {
+            dialog.present(Some(window));
         }
     }
 

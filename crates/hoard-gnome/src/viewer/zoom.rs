@@ -42,9 +42,22 @@ pub enum LevelKey {
     Full,
 }
 
+/// What the key being pressed gives with Shift, in the layout `group`: of `keys`, every
+/// (group, level, keyval) of its keycode.
+pub fn with_shift(
+    keys: impl IntoIterator<Item = (i32, i32, gdk::Key)>,
+    group: u32,
+) -> Vec<gdk::Key> {
+    keys.into_iter()
+        // Level 1 is Shift's; AltGr's and a fifth level may hold digits too.
+        .filter(|&(of, level, _)| u32::try_from(of) == Ok(group) && level == 1)
+        .map(|(_, _, key)| key)
+        .collect()
+}
+
 /// The level a key pressed with Ctrl asks for: the digit it gives, on the main row or
 /// the keypad. Where a layout wants Shift for the digit (AZERTY), the key without Shift
-/// counts too: `others` are what the same key gives at the other levels of the layout.
+/// counts too: `others` are what the same key gives with Shift ([`with_shift`]).
 pub fn level_key(key: gdk::Key, shift: bool, others: &[gdk::Key]) -> Option<LevelKey> {
     match key {
         gdk::Key::_0 | gdk::Key::KP_0 => Some(LevelKey::Fit),
@@ -262,6 +275,34 @@ mod tests {
         ] {
             assert_eq!(level_key(key, true, &zero), Some(level));
         }
+    }
+
+    #[test]
+    fn only_the_shift_level_of_the_same_layout_counts_as_another_level() {
+        // AZERTY's 0 key, in the second layout of two.
+        let azerty = [
+            (0, 0, gdk::Key::_0),
+            (0, 1, gdk::Key::parenright),
+            (1, 0, gdk::Key::agrave),
+            (1, 1, gdk::Key::_0),
+            (1, 2, gdk::Key::at),
+        ];
+        let others = with_shift(azerty, 1);
+        assert_eq!(
+            level_key(gdk::Key::agrave, false, &others),
+            Some(LevelKey::Fit)
+        );
+        // Variants with a digit on a letter key's third or fifth level (`lt`, `us`),
+        // or in another layout.
+        let variant = [
+            (0, 0, gdk::Key::q),
+            (0, 1, gdk::Key::Q),
+            (0, 2, gdk::Key::_1),
+            (0, 4, gdk::Key::_0),
+            (1, 1, gdk::Key::_1),
+        ];
+        let others = with_shift(variant, 0);
+        assert_eq!(level_key(gdk::Key::q, false, &others), None);
     }
 
     #[test]

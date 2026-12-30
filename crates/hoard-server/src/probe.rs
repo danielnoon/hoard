@@ -1267,22 +1267,26 @@ pub fn read_exif(path: &Path) -> Option<exif::Exif> {
 }
 
 /// When the photo was taken: `DateTimeOriginal`, else `DateTimeDigitized`, with the
-/// offset the file gives when it gives one, else read in `zone`.
+/// offset the file gives when it gives one, else read in `zone`. One that is no moment
+/// within [`fields::DATES`] is passed over.
 pub fn exif_date(exif: &exif::Exif, zone: &TimeZone) -> Option<i64> {
     let ascii = |tag| match &exif.get_field(tag, exif::In::PRIMARY)?.value {
         exif::Value::Ascii(values) => values.first().cloned(),
         _ => None,
     };
-    // The first that is there and parses.
-    let (mut parsed, offset) = [
+    [
         (exif::Tag::DateTimeOriginal, exif::Tag::OffsetTimeOriginal),
         (exif::Tag::DateTimeDigitized, exif::Tag::OffsetTimeDigitized),
     ]
     .into_iter()
     .find_map(|(taken, offset)| {
-        let parsed = exif::DateTime::from_ascii(&ascii(taken)?).ok()?;
-        Some((parsed, ascii(offset)))
-    })?;
+        exif_moment(&ascii(taken)?, ascii(offset), zone).filter(|at| fields::DATES.contains(at))
+    })
+}
+
+/// An EXIF date and time with its offset, as milliseconds since the epoch.
+fn exif_moment(taken: &[u8], offset: Option<Vec<u8>>, zone: &TimeZone) -> Option<i64> {
+    let mut parsed = exif::DateTime::from_ascii(taken).ok()?;
     if let Some(offset) = offset {
         // A bad offset is as good as none.
         let _ = parsed.parse_offset(&offset);

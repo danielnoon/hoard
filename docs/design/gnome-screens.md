@@ -1031,7 +1031,8 @@ named by its language as GStreamer reports it, or "Track 2" when it has none.
   `none` cursor on the media's toolbar view.
 - **A control a press reveals waits for the pointer.** A control that was faded when a
   press landed on the media takes no pointer until the desktop's double-click time
-  (`gtk-double-click-time`) has passed since that press, so that the second press of a
+  (`gtk-double-click-time`) has passed since that press (a further press within that time
+  does not start it anew, `chrome::revealed_by`), so that the second press of a
   double-click reaches the media, where a control would otherwise have just appeared.
   A video's first press pauses it, which shows the controls, and the same holds there.
   Pointer movement within the time does not end the wait, since a double-click jitters
@@ -1094,7 +1095,7 @@ The keys are [interaction.md](interaction.md#viewing)'s. What this file adds:
 | Play or pause | A click on a video or an animation, or Space. On a video the click acts on the press; on an animation on the release, and a press does not count that became a drag (it moved past GTK's drag threshold, even if it came back) or a pinch, or that began before the animation showed. A double-click is fullscreen; its two clicks pause and play again, which leaves playback as it was (an animation that was paused may show a later frame) |
 | Fullscreen | A double-click on the media, whether a picture, a video or a sound ([decision 0068](../decisions/0068-a-double-click-in-the-viewer-is-fullscreen.md)) |
 | Previous, next | The scroll wheel over the media, while Preferences' Scroll Wheel is Previous and Next: down is next, up is previous |
-| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer (on a layout where the digits want Shift, such as AZERTY, Ctrl with the main row's 0 and 1 keys alone is Best Fit and Full Size too: `zoom::level_key`; a key that gives `+` without Shift, as Czech's and Slovak's 1 key does, stays Zoom In). Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
+| Zoom a picture | The wheel with Ctrl, or a pinch, at the pointer; the wheel alone while Scroll Wheel is Zoom; Ctrl+1 shows it at 100 % about the pointer (on a layout where the digits want Shift, such as AZERTY, Ctrl with the main row's 0 and 1 keys alone is Best Fit and Full Size too, going by what the key gives with Shift in the layout in use and at no other level: `zoom::level_key`; a key that gives `+` without Shift, as Czech's and Slovak's 1 key does, stays Zoom In). Zoomed in, a drag (once past GTK's drag threshold), a touch drag or a two-finger scroll pans, and the back gesture is withheld until the picture fits again |
 | Back to the grid | The mouse's back button, and a sideways swipe on a touchpad or touch screen (the navigation view's own back gesture), as well as Escape, Alt+Left and the header's button |
 | Copy | Ctrl+C |
 | Move to Trash; in the Trash's viewer, for an admin, Delete Permanently… | Delete, with the focus on the media or the header; in the details it is the row's own key |

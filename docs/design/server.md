@@ -1168,7 +1168,8 @@ measured, and a 10-bit encode's speed is not known.
     for each element that declares one, which could take gigabytes, and compares an
     element's attributes pairwise). What does not parse says nothing, and is never an error.
   - A photo's EXIF is read in-process with kamadak-exif: `DateTimeOriginal`, else
-    `DateTimeDigitized`, with its offset tag when present, else in the commit's zone
+    `DateTimeDigitized` (also where the first does not parse or is outside a date's
+    range), with its offset tag when present, else in the commit's zone
     (UTC without one) ([decision
     0045](../decisions/0045-a-zoneless-date-is-read-in-the-clients-zone.md)); an
     orientation of 5 to 8 swaps the width and height read. Anything else comes from

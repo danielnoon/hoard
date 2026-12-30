@@ -117,7 +117,6 @@ pub fn of_file(path: &Path, video: bool, exif: Option<&Exif>, zone: &TimeZone) -
         rating: xmp.rating,
         date: exif
             .and_then(|exif| probe::exif_date(exif, zone))
-            .filter(in_range)
             .or_else(|| xmp.taken.iter().find_map(xmp_date))
             .or_else(|| iptc.date(zone).filter(in_range))
             .or_else(|| xmp_date(&xmp.created)),
@@ -419,6 +418,35 @@ mod tests {
         let xmp = packet("exif:DateTimeOriginal='0000' xmp:CreateDate='2004'", "");
         let file = a_jpeg(xmp.as_bytes(), &record(55, b"00000101"));
         assert_eq!(read(&file, vec![taken]).date, at("2004-01-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn an_exif_date_that_is_no_usable_moment_falls_to_when_it_was_digitized() {
+        let file = a_jpeg(packet("xmp:CreateDate='2004'", "").as_bytes(), b"");
+        for original in [
+            "0000:01:01 00:00:00",
+            "0000:00:00 00:00:00",
+            "0001:01:01 00:00:00",
+            "soon",
+        ] {
+            let dates = |digitized| {
+                vec![
+                    (Tag::DateTimeOriginal, ascii(original)),
+                    (Tag::DateTimeDigitized, ascii(digitized)),
+                ]
+            };
+            assert_eq!(
+                read(&file, dates("2001:01:01 00:00:00")).date,
+                at("2001-01-01T00:00:00Z"),
+                "{original}"
+            );
+            // Then the next source.
+            assert_eq!(
+                read(&file, dates("0000:00:00 00:00:00")).date,
+                at("2004-01-01T00:00:00Z"),
+                "{original}"
+            );
+        }
     }
 
     #[test]

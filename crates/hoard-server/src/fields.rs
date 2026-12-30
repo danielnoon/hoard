@@ -917,6 +917,13 @@ mod tests {
         for key in ["date", "taken"] {
             for at in [FIRST, LAST] {
                 set(&mut connection, item, key, FieldValue::Integer(at)).unwrap();
+                // The built-in date is a column of the item, checked below.
+                if key != "date" {
+                    assert_eq!(
+                        values(&connection, item),
+                        [(key.to_owned(), FieldValue::Integer(at))]
+                    );
+                }
             }
             for at in [FIRST - 1, LAST + 1, i64::MIN, i64::MAX] {
                 let refused = set(&mut connection, item, key, FieldValue::Integer(at));

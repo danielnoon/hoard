@@ -1075,10 +1075,12 @@ impl ViewerPage {
             let weak = weak.clone();
             move |click, _, _, _| {
                 if let Some(page) = weak.upgrade() {
-                    // The press is on the media where the controls take no pointer.
-                    if !page.header.can_target() {
-                        page.revealed_by_press.set(Some(Instant::now()));
-                    }
+                    let shown = !page.header.has_css_class("hoard-viewer-hidden");
+                    page.revealed_by_press.set(chrome::revealed_by(
+                        shown,
+                        page.revealed_by_press.get(),
+                        Instant::now(),
+                    ));
                     page.activity();
                     page.stack.grab_focus();
                 }
@@ -2846,21 +2848,20 @@ fn fullscreen_item(fullscreen: bool) -> gio::MenuItem {
     )
 }
 
-/// What the key being pressed, of `keycode`, gives at the levels of the layout in use.
+/// What the key being pressed, of `keycode`, gives with Shift in the layout in use.
 fn same_key(keys: &gtk::EventControllerKey, keycode: u32) -> Vec<gdk::Key> {
     let current = keys.current_event();
     let Some(event) = current.and_then(|event| event.downcast::<gdk::KeyEvent>().ok()) else {
         return Vec::new();
     };
     let layout = event.layout();
-    event
+    let keys = event
         .display()
         .and_then(|display| display.map_keycode(keycode))
         .into_iter()
         .flatten()
-        .filter(|(at, _)| u32::try_from(at.group()) == Ok(layout))
-        .map(|(_, key)| key)
-        .collect()
+        .map(|(at, key)| (at.group(), at.level(), key));
+    zoom::with_shift(keys, layout)
 }
 
 /// Whether the desktop's Reduced Motion is on.

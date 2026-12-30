@@ -288,10 +288,9 @@ costs nothing, since all are asked at once and none gets the token unproved
 Two switches, both must be on:
 
 1. An admin grants a user the right to see sensitive items (`sensitive_granted`, through
-   `PATCH /api/users/{id}`). The library's owner will hold it from the start (designed,
-   not built; slice `grid-answers`): a new library's owner is created with it, and a
-   migration grants it once to the owner of a library that already exists. It is a
-   grant like any other after that, and an admin may withdraw it (owner's choice,
+   `PATCH /api/users/{id}`). The library's owner holds it from the start: migration
+   `0021-owner-sees-sensitive` grants it once, to the owner of a new library and of one
+   that already existed. It is a grant like any other after that, and an admin may withdraw it (owner's choice,
    2026-12-28, [decision 0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)).
 2. That user turns them on for a particular device (`shows_sensitive`, through
    `PATCH /api/me/device`, from that device). Off by default, the owner's local device

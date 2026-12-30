@@ -1443,7 +1443,8 @@ several times slower.
 | Query | |
 |---|---|
 | `offset` | Items to skip, default 0 |
-| `limit` | 1 to 500, default 100 |
+| `limit` | 1 to 500, default 100; with `only=ids`, 1 to 10,000, default 1,000 |
+| `only` | `ids` answers the range's IDs alone ([The IDs of a range](#many-items-at-once)); left out, its items |
 | `sort` | A sort as `hoard_api::Sort` writes it ([search-and-viewing.md](search-and-viewing.md#query-language)): `<key>:asc` or `<key>:desc` by any field, built-in or custom, its key compared as `names::fold` compares it, ignoring case and surrounding whitespace (owner's choice, 2026-12-11; a space after the direction is refused); `random:<seed>`, a seed from 0 to 4294967295; `collection` in a regular collection; `trashed:asc` or `trashed:desc` in the Trash. The place's default when left out: `added:desc`, `collection` in a regular collection, `trashed:desc` in the Trash |
 | `until` | The snapshot of an earlier range of the same grid |
 
@@ -1454,7 +1455,7 @@ duration of its first page's default version, `file` (that version's blob as `b3
 64 hex digits, the one its thumbnail is made from; null for an item with no page), its
 page count, `has_original` (whether that page keeps the file as it was added beside its
 conversion, [Converting](#converting); false for an item with no page), `sensitive`
-(designed and not built, below) and `sort_value`: the
+and `sort_value`: the
 item's value for the sort's key as a `FieldValue` (a string, a number, an integer or a
 boolean; a date in milliseconds, a choice's or a user's name, a kind's name), the
 item's position in `collection`, and null when it has no value and in random. A client
@@ -1463,21 +1464,25 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
 ([Media](#media)). Every grid and search answer builds its items in
 `items::grid::grid_items`, which reads `file` with the kind, file name, duration and `has_original`.
 
-- **Designed by `design-gnome-selection` and not built** (2026-12-28):
-  - Each item of a range says whether it is `sensitive`, so that a tile can show it
-    ([decision 0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
-    Only a caller who sees sensitive items is ever answered a sensitive one, so for
-    anyone else it is always false. Every place's index already holds the column.
-  - A range of the Trash, for a caller with `empty_trash`, has `unseen`: whether the
-    Trash holds any item the sensitive filter keeps out of this caller's range, read
-    in the range's transaction ([decision
-    0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md),
-    issue #316). It is false for a caller who sees sensitive items, and absent in
-    every other place and for a caller without `empty_trash`. No notice reaches such
-    a caller's stream when a hidden item is trashed or restored, so the value is as
-    fresh as the read. A client reads the Trash's range again when a `purge` job
-    ends, whose `job` notices do reach it, so the value is right after an emptying.
-  - `only=ids` answers a range's IDs alone ([Many items at once](#many-items-at-once)).
+- **What is sensitive.** Each item of a range says whether it is `sensitive`, so that
+  a tile can show it
+  ([decision 0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
+  Only a caller who sees sensitive items is ever answered a sensitive one, so for
+  anyone else it is always false. Every place's index already holds the column.
+- **A Trash not all seen.** A range of the Trash, for a caller with `empty_trash`, has
+  `unseen`: true when the Trash holds a [ready](#items) sensitive item and the caller
+  does not see sensitive items, read in the range's transaction, whatever the range's
+  `until`, since it says what an emptying would delete ([decision
+  0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md),
+  issue #316; `items::grid::unseen`). It is false for a caller who sees sensitive items,
+  and absent in every other place, in a search, in an answer of IDs and for a caller
+  without `empty_trash`. No notice reaches such a caller's stream when a hidden item is
+  trashed or restored, so the value is as fresh as the read. A client reads the Trash's
+  range again when a `purge` job ends, whose `job` notices do reach it, so the value is
+  right after an emptying.
+- **IDs alone.** `only=ids` answers a range's IDs alone
+  ([The IDs of a range](#many-items-at-once)). The OpenAPI document shows both answers
+  of each grid and search, as `hoard_api::GridAnswer`.
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
   (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place
@@ -1544,8 +1549,8 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   checks their plans); only its range is ordered in a temporary B-tree there.
 - **Refused** as `invalid_request`: a sort that does not parse, a key no field has or
   that no value sorts by (`text`, `in`, `is`), `collection` outside a regular
-  collection, `trashed` outside the Trash, a `limit` of 0 or over 500, and a query
-  string that does not parse. An offset past the end answers no items and the total.
+  collection, `trashed` outside the Trash, a `limit` of 0 or over 500 (with `only=ids`,
+  over 10,000), an `only` that is not `ids`, and a query string that does not parse. An offset past the end answers no items and the total.
 
 #### Measured at 1M items
 
@@ -1698,8 +1703,9 @@ selection is [`PATCH /api/items`](#many-items-at-once), designed and not built.
 ### Many items at once
 
 Designed by `design-gnome-selection` on 2026-12-28 for
-[a selection](interaction.md#a-selection), and **not built**: no operation here exists
-yet. The slices that build it write the exact schemas into this section and measure it.
+[a selection](interaction.md#a-selection), and **not built** but for
+[the IDs of a range](#many-items-at-once), below. The slices that build the rest write
+the exact schemas into this section and measure it.
 
 **A selection, as a request names it** (`hoard_api::Selection`), is one of:
 
@@ -1830,9 +1836,12 @@ selection ([decision
 The building slice measures it over 100,000 items and sets its budget.
 
 **The IDs of a range.** Every grid and [search](#search) takes `only=ids`: the same
-range, by the same `sort`, `until` and filter, answered as `hoard_api::GridIds` with
-`total`, `offset`, `until` and `ids`, and nothing else of the items. `limit` is then 1
-to 10,000, default 1,000. This is how a client learns which items a range made by hand
+range, by the same `sort`, `until`, `offset` and filter, answered as `hoard_api::GridIds`
+with `total`, `offset`, `until` and `ids`, and nothing else: no sort, no items and no
+`unseen`. `limit` is then 1 to 10,000, default 1,000 (`items::grid::checked_limit`). The
+snapshot, the count, the conditions and the order are the same code as the range's; only
+the last query's columns differ, so no item is built. A range of 10,000 IDs is not yet
+measured at scale. This is how a client learns which items a range made by hand
 covers when it has not loaded them ([core.md](core.md#a-selection)).
 
 **Deleting a selection for good** is [Trash](#trash)'s `POST /api/trash/delete`.
@@ -2606,7 +2615,7 @@ a `GridRange` of its matches:
 | `scope` | `all` (the default), `inbox`, `tag:{id}` (the items carrying the tag or any tag beneath it) or `collection:{id}` (the items in the regular collection or any collection beneath it). Anything else is `invalid_request`; a tag or collection that is not there is `not_found`, a smart collection `invalid_request` |
 | `utc_offset` | The client's offset from UTC in minutes, −1080 to 1080, default 0: dates in the query are read in that time zone |
 | `sort` | Any field sort or random, as in [Grids](#grids); `added:desc` when left out. `collection` and `trashed` are `invalid_request` |
-| `offset`, `limit`, `until` | As in [Grids](#grids) |
+| `offset`, `limit`, `until`, `only` | As in [Grids](#grids) |
 
 - **What it holds.** The untrashed, [ready](#items) items in the scope that match, through the sensitive
   filter, which applies to the range, the total and the snapshot alike, `is:sensitive`

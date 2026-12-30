@@ -119,8 +119,10 @@ only and is not bounded by the snapshot.
 
 Approved by the owner, 2026-12-29.
 
-Steps 1 to 4 are built, with the server's tests; `cargo test -p hoard-server` passed.
+All seven steps are built, with their tests. The last local runs passed:
+`cargo test` of `hoard-api`, `hoard-server`, `hoard-core` and `hoard-dev`, and `cargo
+clippy` of each.
 
 ## Next step
 
-Step 5 (core and developer client), its tests, then the documents and OpenAPI (step 7).
+The orchestrator's check and review (`finish-slice`).

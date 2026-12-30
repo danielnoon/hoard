@@ -215,7 +215,7 @@ Built from `design-gnome-selection-edits`
 [gnome-screens.md](design/gnome-screens.md#the-details-of-a-selection)), each the last
 slice of its track above:
 
-- [ ] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
+- [x] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
   /api/items` with what each answers, `restore`, and `POST /api/items/summary`
   ([server.md](design/server.md#many-items-at-once)), each measured at 100,000 items.
   Large for the values a field's change must answer and put back exactly.

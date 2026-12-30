@@ -184,7 +184,7 @@ Built from `design-gnome-selection`
   the answer beyond it, the notice for many items, and a smart collection whose query
   changed, measured at 100,000 items against a budget it sets. Large for one write over
   many rows, and for the sensitive filter, which decides what a caller may change.
-- [ ] `delete-items` (medium; after `change-items`): `POST /api/trash/delete`, the `purge`
+- [x] `delete-items` (medium; after `change-items`): `POST /api/trash/delete`, the `purge`
   job deleting a selection of the Trash.
 - [ ] `vm-selection` (large; after `change-items`): the selection in the core's grid
   ([core.md](design/core.md#a-selection)): held as items, ranges over tiles that are not

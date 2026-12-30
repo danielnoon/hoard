@@ -13,6 +13,7 @@ use std::time::Duration;
 use adw::prelude::*;
 use futures_util::StreamExt;
 use gtk::{gio, glib};
+use hoard_api::serve::Upgrade;
 use hoard_core::api::ApiClient;
 use hoard_core::http::ReqwestHttpClient;
 use hoard_core::libraries::HoardCore;
@@ -25,6 +26,7 @@ use hoard_core::upload_queue::{BatchSummary, UploadListState, UploadListener};
 
 use crate::background::{self, Close};
 use crate::dialogs;
+use crate::item_states::guard_focus;
 use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
@@ -774,17 +776,31 @@ impl App {
                 }
             }
         });
+        let window = self
+            .window
+            .borrow()
+            .as_ref()
+            .map(|window| window.widget().clone().upcast::<gtk::Window>());
+        // In a narrow window the focus lands on Stop and Close by itself.
+        let keys = Cell::new(
+            window
+                .as_ref()
+                .map(|window| (guard_focus(&dialog, window), window.clone())),
+        );
         // However it goes, the question is over.
         dialog.connect_closed({
             let app = Rc::downgrade(self);
             move |_| {
+                if let Some((handler, window)) = keys.take() {
+                    window.disconnect(handler);
+                }
                 if let Some(app) = app.upgrade() {
                     app.asking.set(false);
                 }
             }
         });
-        if let Some(window) = &*self.window.borrow() {
-            dialog.present(Some(window.widget()));
+        if let Some(window) = &window {
+            dialog.present(Some(window));
         }
     }
 
@@ -951,7 +967,20 @@ impl App {
     }
 
     fn spawn(self: &Rc<Self>, generation: u64) {
-        match ServerProcess::spawn(&self.paths.serve(), self.lines.clone()) {
+        let on_line = {
+            let app = Rc::downgrade(self);
+            move |line: &str| {
+                let event = match Upgrade::of_line(line) {
+                    Some(Upgrade::Begins) => Event::UpgradeBegan { generation },
+                    Some(Upgrade::Ends) => Event::UpgradeEnded { generation },
+                    None => return,
+                };
+                if let Some(app) = app.upgrade() {
+                    app.handle(event);
+                }
+            }
+        };
+        match ServerProcess::spawn(&self.paths.serve(), self.lines.clone(), on_line) {
             Ok((process, exited)) => {
                 *self.process.borrow_mut() = Some((generation, process));
                 self.live.store(generation, Ordering::SeqCst);

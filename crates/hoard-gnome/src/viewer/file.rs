@@ -8,6 +8,7 @@ use hoard_core::http::{HttpError, HttpResponse};
 use hoard_core::runtime::TaskFailed;
 
 use super::animation::{Frame, Glycin};
+use super::shown::FileFailure;
 
 /// What came of fetching and decoding a file.
 #[derive(Clone, Debug)]
@@ -21,7 +22,7 @@ pub enum Answer {
     /// The bytes came and would not decode.
     CouldNotDecode,
     /// The file did not come: no answer, an error status or a timeout.
-    CouldNotFetch,
+    CouldNotFetch(FileFailure),
 }
 
 /// Waits for `fetched`, then decodes the body. `animate` opens it as an animation: where
@@ -40,7 +41,9 @@ pub async fn load(
                 None => decode(bytes).await,
             }
         }
-        _ => Answer::CouldNotFetch,
+        Ok(Ok(response)) => Answer::CouldNotFetch(FileFailure::of_status(response.head.status)),
+        Ok(Err(error)) => Answer::CouldNotFetch(FileFailure::of_error(&error)),
+        Err(_) => Answer::CouldNotFetch(FileFailure::Other),
     }
 }
 
@@ -123,13 +126,22 @@ mod tests {
 
     #[test]
     fn an_error_status_or_a_failure_could_not_be_fetched() {
-        assert!(matches!(run(response(404, b"")), Answer::CouldNotFetch));
-        assert!(matches!(run(response(500, PNG)), Answer::CouldNotFetch));
+        for (status, failure) in [
+            (401, FileFailure::DeviceRevoked),
+            (403, FileFailure::NotAllowed),
+            (404, FileFailure::Other),
+            (500, FileFailure::Other),
+        ] {
+            match run(response(status, PNG)) {
+                Answer::CouldNotFetch(why) => assert_eq!(why, failure, "{status}"),
+                other => panic!("{other:?}"),
+            }
+        }
         assert!(matches!(
             run(Ok(Err(HttpError::Connect {
                 detail: String::new()
             }))),
-            Answer::CouldNotFetch
+            Answer::CouldNotFetch(FileFailure::NoAnswer)
         ));
     }
 }

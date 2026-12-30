@@ -49,8 +49,9 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0018-refused-items"),
     migration!("0019-originals"),
     migration!("0020-item-album"),
-    migration!("0021-owner-sees-sensitive"),
-    migration!("0022-purge-items"),
+    migration!("0021-dates-in-range"),
+    migration!("0022-owner-sees-sensitive"),
+    migration!("0023-purge-items"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -752,10 +753,59 @@ mod tests {
     }
 
     #[test]
+    fn dates_stored_outside_the_years_1_to_9999_are_emptied_and_no_changed_date_moves() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        assert_eq!(MIGRATIONS[20].name, "0021-dates-in-range");
+        migrate(&mut connection, &MIGRATIONS[..20]).unwrap();
+        // The first and last moments there can be, and one past each.
+        connection
+            .execute_batch(
+                "INSERT INTO items (id, title, content_at, added_at, changed_at)
+                 VALUES (x'01000000000000000000000000000000', 'first', -62135510400000, 1, 7),
+                        (x'02000000000000000000000000000000', 'last', 253402214399999, 1, 8),
+                        (x'03000000000000000000000000000000', 'early', -62135510400001, 1, 9),
+                        (x'04000000000000000000000000000000', 'late', 253402214400000, 1, 10);
+                 INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at)
+                 VALUES (1, 'taken', 'taken', 'Taken', 'taken', 'date', 1),
+                        (2, 'flag', 'flag', 'Flag', 'flag', 'yes_no', 1);
+                 INSERT INTO item_fields (item_id, field_id, integer_value)
+                 VALUES (x'01000000000000000000000000000000', 1, -62135510400000),
+                        (x'02000000000000000000000000000000', 1, 253402214399999),
+                        (x'03000000000000000000000000000000', 1, -62135510400001),
+                        (x'04000000000000000000000000000000', 1, 253402214400000),
+                        (x'04000000000000000000000000000000', 2, 1);",
+            )
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        assert_eq!(
+            rows(
+                &connection,
+                "SELECT title || ' ' || coalesce(content_at, 'none') || ' ' || changed_at
+                 FROM items ORDER BY id",
+            ),
+            [
+                "first -62135510400000 7",
+                "last 253402214399999 8",
+                "early none 9",
+                "late none 10",
+            ]
+        );
+        assert_eq!(
+            rows(
+                &connection,
+                "SELECT items.title || ' ' || item_fields.field_id FROM item_fields
+                 JOIN items ON items.id = item_fields.item_id
+                 ORDER BY items.id, item_fields.field_id",
+            ),
+            ["first 1", "last 1", "late 2"]
+        );
+    }
+
+    #[test]
     fn the_owner_alone_is_granted_sensitive_items_and_only_once() {
         let mut connection = Connection::open_in_memory().unwrap();
-        assert_eq!(MIGRATIONS[20].name, "0021-owner-sees-sensitive");
-        migrate(&mut connection, &MIGRATIONS[..20]).unwrap();
+        assert_eq!(MIGRATIONS[21].name, "0022-owner-sees-sensitive");
+        migrate(&mut connection, &MIGRATIONS[..21]).unwrap();
         connection
             .execute_batch("INSERT INTO users (name, role, created_at) VALUES ('Sam', 'admin', 1);")
             .unwrap();

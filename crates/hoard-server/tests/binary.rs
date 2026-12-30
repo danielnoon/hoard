@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use hoard_api::serve::Upgrade;
 use hoard_server::local_endpoint::default_path;
 use support::{HANG, Scratch, TestServer, endpoint_answers, endpoint_is_gone};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -168,6 +169,38 @@ async fn serves_a_new_library_and_stops_cleanly() {
         !library.join("hoard.db-wal").exists(),
         "the database was not closed before the server exited"
     );
+}
+
+/// The app sets no time limit between these two lines of the log.
+#[test]
+fn it_says_when_it_upgrades_its_database_and_says_nothing_of_it_otherwise() {
+    let scratch = Scratch::new();
+    let library = scratch.path().join("library");
+    let said = || {
+        let mut child = serve(&["--library".as_ref(), library.as_ref(), LOCAL_ONLY.as_ref()]);
+        wait_until_serving(&mut child, &library);
+        let output = terminate(child);
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{}: {log}", output.status);
+        log.lines().filter_map(Upgrade::of_line).collect::<Vec<_>>()
+    };
+    assert_eq!(said(), [], "a new library");
+
+    // One version back, with what 0023 made taken out, so that it runs again.
+    let database = rusqlite::Connection::open(library.join("hoard.db")).unwrap();
+    let version: i64 = database
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        version, 23,
+        "a migration was added: take out here what it makes, and set this library back past it"
+    );
+    database.execute_batch("DROP TABLE purge_items").unwrap();
+    database.pragma_update(None, "user_version", 22).unwrap();
+    drop(database);
+
+    assert_eq!(said(), [Upgrade::Begins, Upgrade::Ends]);
+    assert_eq!(said(), [], "an up-to-date library");
 }
 
 /// The app's way to stop it, on every system.

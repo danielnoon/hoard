@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::ops::RangeInclusive;
 
 use hoard_api::{
     BUILT_IN_KEYS, Choice, ChoiceId, EDITABLE_KEYS, ErrorCode, Field, FieldChange, FieldEdit,
@@ -550,6 +551,14 @@ fn resolve(named: &mut HashMap<String, Field>, key: &str) -> Result<Target, Erro
         .ok_or_else(|| Error::Invalid(format!("no field has the key `{key}`")))
 }
 
+/// The dates there can be, in milliseconds since the Unix epoch: from
+/// 0001-01-02T00:00:00.000Z to 9999-12-30T23:59:59.999Z, a day inside each end of the
+/// years 1 to 9999 so that the day exists in every time zone (decision 0189).
+pub(crate) const DATES: RangeInclusive<i64> = -62_135_510_400_000..=253_402_214_399_999;
+
+/// What a date outside [`DATES`] is refused with.
+const WANTS_A_DATE: &str = "a date from 0001-01-02 to 9999-12-30, in milliseconds";
+
 fn wrong_type(key: &str, wants: &str) -> Error {
     Error::Invalid(format!("the value of `{key}` must be {wants}"))
 }
@@ -585,7 +594,8 @@ fn built_in_value(key: &str, value: &FieldValue) -> Result<Value, Error> {
             Ok(Value::Integer(*rating))
         }
         ("rating", _) => Err(wrong_type(key, "an integer from 1 to 5")),
-        ("date", FieldValue::Integer(at)) => Ok(Value::Integer(*at)),
+        ("date", FieldValue::Integer(at)) if DATES.contains(at) => Ok(Value::Integer(*at)),
+        ("date", FieldValue::Integer(_)) => Err(wrong_type(key, WANTS_A_DATE)),
         ("date", _) => Err(wrong_type(key, "an integer of milliseconds")),
         _ => unreachable!("only editable built-in keys are resolved"),
     }
@@ -632,7 +642,10 @@ fn custom_value(
             Ok(Some(Stored::Number(*number)))
         }
         (FieldType::Number, _) => Err(wrong_type(key, "a number")),
-        (FieldType::Date, FieldValue::Integer(at)) => Ok(Some(Stored::Integer(*at))),
+        (FieldType::Date, FieldValue::Integer(at)) if DATES.contains(at) => {
+            Ok(Some(Stored::Integer(*at)))
+        }
+        (FieldType::Date, FieldValue::Integer(_)) => Err(wrong_type(key, WANTS_A_DATE)),
         (FieldType::Date, _) => Err(wrong_type(key, "an integer of milliseconds")),
         (FieldType::YesNo, FieldValue::Bool(yes)) => Ok(Some(Stored::Integer(i64::from(*yes)))),
         (FieldType::YesNo, _) => Err(wrong_type(key, "true or false")),
@@ -1242,6 +1255,41 @@ mod tests {
 
     fn text(value: &str) -> FieldValue {
         FieldValue::Text(value.into())
+    }
+
+    #[test]
+    fn a_date_outside_the_years_1_to_9999_is_refused_and_each_edge_is_taken() {
+        // 0001-01-02T00:00:00.000Z and 9999-12-30T23:59:59.999Z.
+        const FIRST: i64 = -62_135_510_400_000;
+        const LAST: i64 = 253_402_214_399_999;
+        let mut connection = new_database();
+        let item = item(&mut connection, 1);
+        field(&mut connection, "taken", FieldType::Date, &[]);
+        for key in ["date", "taken"] {
+            for at in [FIRST, LAST] {
+                set(&mut connection, item, key, FieldValue::Integer(at)).unwrap();
+                // The built-in date is a column of the item, checked below.
+                if key != "date" {
+                    assert_eq!(
+                        values(&connection, item),
+                        [(key.to_owned(), FieldValue::Integer(at))]
+                    );
+                }
+            }
+            for at in [FIRST - 1, LAST + 1, i64::MIN, i64::MAX] {
+                let refused = set(&mut connection, item, key, FieldValue::Integer(at));
+                assert!(
+                    matches!(&refused, Err(Error::Invalid(why)) if why.ends_with(
+                        "a date from 0001-01-02 to 9999-12-30, in milliseconds"
+                    )),
+                    "{key} {at}: {refused:?}"
+                );
+            }
+        }
+        let stored: i64 = connection
+            .query_row("SELECT content_at FROM items", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stored, LAST);
     }
 
     fn values(connection: &Connection, item: ItemId) -> Vec<(String, FieldValue)> {

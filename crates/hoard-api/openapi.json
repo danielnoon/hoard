@@ -4595,7 +4595,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "When the content was made, milliseconds since the Unix epoch, UTC."
+            "description": "When the content was made, milliseconds since the Unix epoch, UTC, from\n0001-01-02 to 9999-12-30."
           },
           "description": {
             "type": [

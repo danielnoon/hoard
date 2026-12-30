@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use hoard_api::{Proof, ProveRequest};
 use tokio::runtime::Runtime;
+use tokio::sync::Semaphore;
 
 use super::HttpClient;
 use crate::addresses::proof;
@@ -25,7 +26,7 @@ pub use gate::{At, GatedClient, RequestGate};
 #[cfg(all(windows, feature = "local-pipe"))]
 pub use local::local_over_pipe;
 #[cfg(feature = "local-pipe")]
-pub use local::local_over_tcp;
+pub use local::{local_over_tcp, local_over_tcp_as_over_a_pipe};
 pub use memory::MemoryHttpClient;
 pub use script::{RecordedRequest, Route, Step};
 pub use server::ScriptedServer;
@@ -68,12 +69,45 @@ pub fn http_contract_cases() -> Vec<String> {
     cases::CASES.iter().map(|c| c.name.to_owned()).collect()
 }
 
-/// Runs one contract case against `client`. The case runs on the testing module's own
+/// How a client under test says that it has begun to block in a read of a body, for one
+/// that reads on a thread the case cannot see into: the case waits for it before it
+/// releases, cancels or drops.
+#[derive(uniffi::Object)]
+pub struct ReadProbe {
+    reads: Semaphore,
+}
+
+#[uniffi::export]
+impl ReadProbe {
+    #[allow(clippy::new_without_default)]
+    #[uniffi::constructor]
+    pub fn new() -> Arc<ReadProbe> {
+        Arc::new(ReadProbe {
+            reads: Semaphore::new(0),
+        })
+    }
+
+    /// The client's test build calls this as it begins to block in a read.
+    pub fn reading(&self) {
+        self.reads.add_permits(1);
+    }
+}
+
+impl ReadProbe {
+    async fn wait(&self) {
+        let read = self.reads.acquire().await;
+        read.expect("the semaphore is never closed").forget();
+    }
+}
+
+/// Runs one contract case against `client`; `probe` is the one the client reports to, if
+/// it has one, and serves this case alone. The case runs on the testing module's own
 /// runtime; the caller only waits for it, and cancelling the wait stops the case.
 #[uniffi::export]
 pub async fn run_http_contract_case(
     name: String,
     client: Arc<dyn HttpClient>,
+    probe: Option<Arc<ReadProbe>>,
 ) -> Result<(), HttpContractFailure> {
     let case = cases::CASES
         .iter()
@@ -82,7 +116,8 @@ pub async fn run_http_contract_case(
     // The timer is made inside the task: the caller's executor is not tokio's, and
     // `tokio::time::timeout` panics when made outside a runtime.
     let run = case.run;
-    let task = runtime().spawn(async move { tokio::time::timeout(CASE_LIMIT, run(client)).await });
+    let task =
+        runtime().spawn(async move { tokio::time::timeout(CASE_LIMIT, run(client, probe)).await });
     let _stop_if_cancelled = AbortOnDrop(task.abort_handle());
     match task.await {
         Ok(Ok(Ok(()))) => Ok(()),

@@ -749,7 +749,8 @@ async fn nothing_moves_under_an_open_viewer_and_a_restore_makes_it_ready_again()
     ready(&viewer).await;
     wait_for_stream(&desktop).await;
 
-    // This device's own change: the grid does not reload, it may have changed.
+    // The grid does not reload: the item keeps its place.
+    let states = GridStates::of(&grid);
     owner
         .change_item(
             image,
@@ -766,8 +767,12 @@ async fn nothing_moves_under_an_open_viewer_and_a_restore_makes_it_ready_again()
     .await;
     assert_eq!(state.position, Some(1));
     assert_eq!(current(&state), image.to_string());
-    assert!(grid.state().may_have_changed);
+    notices_met(&owner, &grid, 0).await;
     assert_eq!(grid.state().item_count, Some(3));
+    assert_eq!(
+        tile_id(&grid.tiles(1, 1)[0]),
+        Some(image.to_string().as_str())
+    );
 
     // Restored, the item is shown again.
     owner
@@ -805,6 +810,7 @@ async fn nothing_moves_under_an_open_viewer_and_a_restore_makes_it_ready_again()
     })
     .await;
     assert_eq!(state.position, Some(2));
+    states.assert_no_pill();
 }
 
 #[tokio::test]
@@ -1160,6 +1166,25 @@ async fn nothing_is_sent_for_a_value_the_check_refuses() {
         .filter(|r| r.starts_with("PATCH"))
         .count();
     assert_eq!(patches, 0, "nothing was sent");
+}
+
+#[tokio::test]
+async fn a_tag_name_too_long_is_sent_and_refused_and_one_short_in_nfc_is_kept() {
+    let harness = Harness::local_only(0).await;
+    let id = harness.add_item().await;
+    let desktop = desktop(&harness).await;
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    let add = |name: String| viewer.add_tag(id.to_string(), TagToAdd::New { name });
+    let refused = add("x".repeat(129)).await;
+    assert!(
+        matches!(refused, Err(EditError::Refused { .. })),
+        "{refused:?}"
+    );
+    // 100 characters typed decomposed are 200, and 100 in NFC.
+    assert_eq!(add("e\u{301}".repeat(100)).await, Ok(()));
+    let kept = "\u{e9}".repeat(100);
+    until(&viewer, "the tag", |s| tag_names(s) == [kept.clone()]).await;
 }
 
 #[tokio::test]
@@ -1673,7 +1698,7 @@ async fn a_tag_made_by_typing_under_an_open_viewer_leaves_a_tag_grid_alone() {
 }
 
 #[tokio::test]
-async fn an_own_edit_that_moves_an_item_out_of_the_place_may_have_changed_it() {
+async fn an_own_edit_that_takes_an_item_out_of_the_place_keeps_it_at_its_position() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();
     let id = harness.add_item().await;
@@ -1705,19 +1730,14 @@ async fn an_own_edit_that_moves_an_item_out_of_the_place_may_have_changed_it() {
     let viewer = grid.open(0);
     ready(&viewer).await;
     wait_for_stream(&desktop).await;
+    let states = GridStates::of(&grid);
     viewer.remove_tag(id.to_string(), art.id.0).await.unwrap();
-    let deadline = tokio::time::Instant::now() + SOON;
-    while !grid.state().may_have_changed {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "not may_have_changed"
-        );
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a poll: nothing announces the grid's state here; SOON bounds it"
-        )]
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    // The grid will hold no item once the viewer is dropped, which its state says when the
+    // item is found gone.
+    let state = until(&viewer, "found gone", |s| s.tile_after.is_none()).await;
+    assert_eq!((state.position, state.count), (Some(0), Some(1)));
+    assert_eq!(tile_id(&grid.tiles(0, 1)[0]), Some(id.to_string().as_str()));
+    states.assert_no_pill();
 }
 
 #[tokio::test]
@@ -2332,8 +2352,7 @@ async fn until_holds(grid: &GridModel, ids: &[String]) {
 }
 
 /// Steps to `position` and waits for its item, which must be `id`, and for the item's
-/// read: hundreds of reads out at once are more connections than the server's socket
-/// queues, and one refused fails the grid's page.
+/// read.
 async fn step_to(viewer: &ItemViewer, position: u64, id: &str) -> ViewerState {
     viewer.go(position);
     let state = until(viewer, "the item at the position", |s| {
@@ -2373,7 +2392,12 @@ async fn run_of(place: Place, of: GridPlace) -> Run {
             change(&owner, id, None, Some(true)).await;
         }
     }
-    let ids = held(&owner, of).await;
+    run_in(harness, place, of).await
+}
+
+/// As [`run_of`], in a library that has its items.
+async fn run_in(harness: Harness, place: Place, of: GridPlace) -> Run {
+    let ids = held(&harness.owner(), of).await;
     assert_eq!(ids.len(), 250);
     let desktop = desktop(&harness).await;
     let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
@@ -2457,6 +2481,60 @@ async fn items_marked_on_the_way_through_the_inbox_shift_nothing() {
 async fn items_restored_and_deleted_on_the_way_through_the_trash_shift_nothing() {
     let acts = [Act::Restore, Act::Delete, Act::Restore, Act::Delete];
     going_through(Place::Trash, GridPlace::Trash, acts).await;
+}
+
+#[tokio::test]
+async fn items_untagged_on_the_way_through_a_tag_shift_nothing() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let art = NewTag {
+        name: "art".into(),
+        parent: None,
+    };
+    let art = owner.make_tag(art).await.unwrap().id;
+    for _ in 0..250 {
+        let change = ItemTagsChange {
+            add: vec![TagChoice::Id(art)],
+            remove: vec![],
+        };
+        let id = harness.add_item().await;
+        owner.change_item_tags(id, change).await.unwrap();
+    }
+    // The tag holds what All holds, in the same order.
+    let run = run_in(harness, Place::Tag { id: art.0 }, GridPlace::All).await;
+    let (grid, viewer, ids) = (&run.grid, run.viewer.clone(), &run.ids);
+    let owner = run.harness.owner();
+    let states = GridStates::of(grid);
+    assert_eq!(
+        grid.tiles(200, 1),
+        [Tile::Waiting],
+        "a page not read before"
+    );
+    let untagged = [0, 1, 7, 99, 100, 220];
+    for (position, id) in ids.iter().enumerate() {
+        let state = step_to(&viewer, position as u64, id).await;
+        assert_eq!(state.count, Some(250));
+        assert_eq!(state.has_next, position < 249);
+        if untagged.contains(&position) {
+            viewer.remove_tag(id.clone(), art.0).await.unwrap();
+            notices_met(&owner, grid, position as u64 + 1).await;
+        }
+    }
+    // Back through what was read before the last left.
+    for position in [221, 220, 101, 100, 99, 98, 7, 0] {
+        step_to(&viewer, position as u64, &ids[position]).await;
+    }
+    assert_eq!(grid.state().item_count, Some(250));
+
+    drop(run.viewer);
+    drop(viewer);
+    grid.show(0, 250);
+    let left: Vec<String> = (ids.iter().enumerate())
+        .filter(|(position, _)| !untagged.contains(position))
+        .map(|(_, id)| id.clone())
+        .collect();
+    until_holds(grid, &left).await;
+    states.assert_no_pill();
 }
 
 #[tokio::test]
@@ -2674,4 +2752,34 @@ async fn a_reload_under_an_open_viewer_skips_nothing_after_items_were_taken_out(
     }
     notices_met(&run.harness.owner(), grid, 249).await;
     states.assert_no_pill();
+}
+
+#[tokio::test]
+async fn stepping_without_waiting_has_two_reads_out_at_most_and_ends_on_the_last_item() {
+    let run = run_of(Place::All, GridPlace::All).await;
+    let (viewer, ids) = (&run.viewer, &run.ids);
+    run.grid.show(0, 250);
+    loaded(&run.grid, 0, 250).await;
+    let made = || {
+        let requests = run.desktop.requests.lock().unwrap();
+        let of_an_item = |r: &&String| r.starts_with("GET /API/ITEMS/");
+        requests.iter().filter(of_an_item).count()
+    };
+    let before = made();
+    // Every read of an item from now on is held.
+    let reads = run.desktop.gate.hold(HttpMethod::Get, "", At::Send);
+    for _ in 1..250 {
+        viewer.next();
+    }
+    assert_eq!(viewer.state().position, Some(249));
+    assert_eq!(current(&viewer.state()), ids[249]);
+    reads.reached(2).await;
+    // Only the end of one lets another start, and that is for the item now shown.
+    reads.release();
+    reads.reached(3).await;
+    assert_eq!(made() - before, 3);
+    reads.open();
+    let state = ready(viewer).await;
+    assert_eq!(current(&state), ids[249]);
+    assert_eq!(made() - before, 3, "the items stepped over are not read");
 }

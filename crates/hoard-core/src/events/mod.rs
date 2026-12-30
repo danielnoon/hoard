@@ -58,6 +58,11 @@ impl EventSettings {
             longest_wait: self.longest_wait.clamp(first_wait, LONGEST_WAIT),
         }
     }
+
+    /// The wait that follows `wait` when another try fails: double it, up to the longest.
+    pub(crate) fn after(&self, wait: Duration) -> Duration {
+        wait.saturating_mul(2).min(self.longest_wait)
+    }
 }
 
 impl Default for EventSettings {
@@ -76,13 +81,14 @@ pub enum Connection {
     /// stream was `Retrying`, so it is reachable and the stream is not open yet.
     Connecting,
     Connected,
-    /// The stream was lost or could not be opened; another attempt comes after the wait.
+    /// The stream was lost, or could not be opened, or was refused with a 4xx other than
+    /// 401; another attempt comes after the wait.
     Retrying {
         error: ClientError,
         next_attempt_in: Duration,
     },
-    /// The server refused the stream with a 4xx other than 408 and 429, such as 401 for
-    /// a revoked device. No further attempt is made.
+    /// The server no longer knows this device (a 401), and there is no other address to try.
+    /// No further attempt is made.
     Ended {
         error: ClientError,
     },
@@ -131,11 +137,14 @@ impl Shared {
     }
 
     /// Another request was answered. By the address in use, the server is reachable,
-    /// whatever the stream last found; by another, only a new attempt can tell.
+    /// whatever the stream last found; by another, only a new attempt can tell. A stream
+    /// that was refused was refused by a server that answers, so it learns nothing.
     fn answered(&self, in_use: bool) {
         let mut latest = self.connection.lock().expect("connection lock");
         self.answers.fetch_add(1, Ordering::SeqCst);
-        if in_use && matches!(*latest, Connection::Retrying { .. }) {
+        if in_use
+            && matches!(&*latest, Connection::Retrying { error, .. } if !refused_otherwise(error))
+        {
             *latest = Connection::Connecting;
             if let Some(updates) = self.updates.upgrade() {
                 let _ = updates.send(Update::Connection(Connection::Connecting));
@@ -241,7 +250,8 @@ impl EventStream {
     /// cut to the first wait; after a stream that opened and dropped it runs on, so that a
     /// server that answers requests and drops the stream is still backed off from. An
     /// answer from an address of the library that is not the one `in_use` hurries the next
-    /// attempt alike, and leaves the state as it is.
+    /// attempt alike, and leaves the state as it is. A stream that waits because it was
+    /// [refused](refused_otherwise) waits on.
     pub(crate) fn answered(&self, in_use: bool) {
         self.shared.answered(in_use);
     }
@@ -389,7 +399,7 @@ impl Subscription {
     }
 }
 
-/// The stream's task: open, read, and open again until the server refuses for good.
+/// The stream's task: open, read, and open again until the server no longer knows the device.
 async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     let mut last_id: Option<String> = None;
     let mut wait = settings.first_wait;
@@ -400,15 +410,28 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
     // address has been chosen again since.
     let mut refused = false;
     let mut network = client.route().map(|route| route.watch_network());
+    let mut networks = network.as_ref().map(|network| *network.borrow());
     loop {
         let answers = shared.shared.answers.load(Ordering::SeqCst);
         // A change of network from here on, during the attempt too, is told to the wait
-        // after it.
-        if let Some(network) = &mut network {
-            network.borrow_and_update();
+        // after it. One before it, whatever it ended or came during, starts the backoff
+        // over: what failed on the last network says nothing of this one.
+        let changes = network.as_mut().map(|network| *network.borrow_and_update());
+        if changes != networks {
+            networks = changes;
+            wait = settings.first_wait;
+            may_hurry = true;
         }
         let mut did_open = false;
+        // Whether the stream opened and was then lost, but for want of an address.
+        let mut dropped = false;
         let (opened, passed) = client.open_events(last_id.as_deref()).await;
+        // One whose address was given up while it opened, with no other found, is not open.
+        let given_up = client
+            .route()
+            .zip(passed.as_ref())
+            .and_then(|(route, passed)| route.failed_since(passed.epoch));
+        let opened = opened.and_then(|body| given_up.map_or(Ok(body), Err));
         let error = match opened {
             Ok(mut body) => {
                 refused = false;
@@ -417,12 +440,15 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
                 let opened = tokio::time::Instant::now();
                 let stopped = {
                     let mut read = pin!(read(&mut body, &mut last_id, &shared));
-                    let mut moved = pin!(moved(&client, passed.as_ref()));
-                    std::future::poll_fn(|cx| {
-                        if moved.as_mut().poll(cx).is_ready() {
-                            return Poll::Ready(None);
-                        }
-                        read.as_mut().poll(cx).map(Some)
+                    let mut gone = pin!(gone(&client, passed.as_ref()));
+                    std::future::poll_fn(|cx| match gone.as_mut().poll(cx) {
+                        Poll::Ready(Gone::Elsewhere) => Poll::Ready(None),
+                        // The library is not to be reached where the stream is open.
+                        Poll::Ready(Gone::NoAddress(error)) => Poll::Ready(Some(error)),
+                        Poll::Pending => read.as_mut().poll(cx).map(|error| {
+                            dropped = true;
+                            Some(error)
+                        }),
                     })
                     .await
                 };
@@ -446,15 +472,20 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             Err(error) => error,
         };
         if let Some(network) = &mut network
-            && matches!(error, ClientError::Refused { status: 401, .. })
+            && is_revoked(&error)
         {
             shared.set_connection(Connection::Unpaired { error });
             // The route, and what it is told by, lives as long as the client.
             let _ = network.changed().await;
             continue;
         }
+        if is_revoked(&error) {
+            shared.set_connection(Connection::Ended { error });
+            return;
+        }
+        let was_refused = refused_otherwise(&error);
         if let (Some(route), Some(passed)) = (client.route(), &passed)
-            && is_final(&error)
+            && was_refused
             && !is_https(&passed.address)
             && !refused
         {
@@ -462,10 +493,6 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
             refused = true;
             route.doubt(passed.epoch);
             continue;
-        }
-        if is_final(&error) {
-            shared.set_connection(Connection::Ended { error });
-            return;
         }
         let next_attempt_in = jitter.apply(wait);
         // Registered before `Retrying` is published, so a press or an answer made on
@@ -479,7 +506,7 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
                 error,
                 next_attempt_in,
             },
-            (!did_open && may_hurry).then_some(answers),
+            (!did_open && may_hurry && !was_refused).then_some(answers),
         );
         if !published {
             // The server answered while this attempt was failing: the attempt says nothing
@@ -494,40 +521,75 @@ async fn run(client: ApiClient, settings: EventSettings, shared: Publisher) {
         }
         // An answer clears `Retrying`, which only a failed attempt brings back should the
         // server go again, so that attempt must not be far off; but every reconnection
-        // reads everything again, so a stream that opens and drops is not hurried twice.
-        let not_before = match (may_hurry, did_open) {
+        // reads everything again, so a stream that opens and drops is not hurried twice. One
+        // closed because no address passed was not dropped by a server.
+        // One that was refused is not hurried at all: the server was answering then.
+        let not_before = match (may_hurry, dropped) {
+            _ if was_refused => None,
             (true, _) => Some(Duration::ZERO),
             (false, false) => Some(settings.first_wait),
             (false, true) => None,
         };
         let answer = not_before.map(|not_before| (answer, not_before));
         may_hurry = !wait_or_retry(retry, network.as_mut(), answer, next_attempt_in).await;
-        wait = wait.saturating_mul(2).min(settings.longest_wait);
+        wait = settings.after(wait);
     }
 }
 
-/// Whether the server's answer ends the stream for good: a 4xx, except the two that ask
-/// for another try.
-fn is_final(error: &ClientError) -> bool {
+/// Whether the server no longer knows the device.
+fn is_revoked(error: &ClientError) -> bool {
+    matches!(error, ClientError::Refused { status: 401, .. })
+}
+
+/// Whether the stream was refused with a 4xx that neither says that the device is revoked
+/// (401) nor asks for another try (408 and 429): by the library, or by something in front of
+/// it, such as a proxy. It is tried again all the same.
+pub(crate) fn refused_otherwise(error: &ClientError) -> bool {
     matches!(error, ClientError::Refused { status, .. }
-        if (400..500).contains(status) && !matches!(status, 408 | 429))
+        if (400..500).contains(status) && !matches!(status, 401 | 408 | 429))
 }
 
-/// Completes once the address in use is another than the one the stream was opened at,
-/// `opened_at`; never for a client with one address.
-async fn moved(client: &ApiClient, opened_at: Option<&Passed>) {
-    if let (Some(mut chosen), Some(opened_at)) = (client.watch_address(), opened_at) {
-        // Not an earlier choice, which may be told of after the stream was opened.
-        let elsewhere = |chosen: &Option<Passed>| {
-            chosen.as_ref().is_some_and(|chosen| {
-                chosen.epoch > opened_at.epoch && chosen.address != opened_at.address
-            })
-        };
-        if chosen.wait_for(elsewhere).await.is_ok() {
-            return;
+/// What takes an open stream away from the address it was opened at.
+#[derive(Debug)]
+pub(crate) enum Gone {
+    /// Another address is in use.
+    Elsewhere,
+    /// No address passed at a later choice, for this reason.
+    NoAddress(ClientError),
+}
+
+/// Completes once a choice later than the one the stream was opened at, `opened_at`, gave
+/// another address or none; never for a client with one address. It compares the choices'
+/// numbers with the values held, since a choice may end before this is first polled, and an
+/// earlier one be told of after the stream was opened.
+pub(crate) async fn gone(client: &ApiClient, opened_at: Option<&Passed>) -> Gone {
+    let (Some(route), Some(opened_at)) = (client.route(), opened_at) else {
+        return std::future::pending().await;
+    };
+    let (mut chosen, mut failed) = (route.watch(), route.watch_failed());
+    // The route, and so what is waited on, lives as long as the client.
+    let mut elsewhere = pin!(chosen.wait_for(|chosen| {
+        chosen.as_ref().is_some_and(|chosen| {
+            chosen.epoch > opened_at.epoch && chosen.address != opened_at.address
+        })
+    }));
+    let mut no_address = pin!(failed.wait_for(|failed| {
+        failed
+            .as_ref()
+            .is_some_and(|failed| failed.epoch > opened_at.epoch)
+    }));
+    std::future::poll_fn(|cx| {
+        if elsewhere.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Gone::Elsewhere);
         }
-    }
-    std::future::pending().await
+        if let Poll::Ready(Ok(failed)) = no_address.as_mut().poll(cx)
+            && let Some(failed) = &*failed
+        {
+            return Poll::Ready(Gone::NoAddress(failed.error.clone()));
+        }
+        Poll::Pending
+    })
+    .await
 }
 
 /// Waits `wait`, or until `retry_now` is called or the network changed, or, when `answer`

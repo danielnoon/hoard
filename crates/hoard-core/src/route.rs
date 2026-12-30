@@ -27,6 +27,14 @@ pub(crate) struct Passed {
     pub epoch: u64,
 }
 
+/// A choice at which no address passed.
+#[derive(Debug, Clone)]
+pub(crate) struct Failed {
+    /// The number of the choice.
+    pub epoch: u64,
+    pub error: ClientError,
+}
+
 /// The library and the device a route is for.
 pub(crate) struct Paired {
     /// `None` for a library kept from before there were IDs.
@@ -42,8 +50,9 @@ pub(crate) struct Route {
     paired: Paired,
     /// Never held while anything but the route's own is called.
     state: Mutex<State>,
-    /// Sent whenever a choice ends, whether an address passed or none did.
-    ended: watch::Sender<()>,
+    /// How the last choice to end did: `None` when an address passed, or none has ended.
+    /// Sent whenever one ends.
+    ended: watch::Sender<Option<Failed>>,
     /// The address in use; `None` while there is none.
     chosen: watch::Sender<Option<Passed>>,
     /// Counts the changes of network.
@@ -107,7 +116,7 @@ impl Route {
                 failures: 0,
                 failure: None,
             }),
-            ended: watch::Sender::new(()),
+            ended: watch::Sender::new(None),
             chosen: watch::Sender::new(None),
             network: watch::Sender::new(0),
             on_chosen: Box::new(on_chosen),
@@ -207,6 +216,19 @@ impl Route {
         self.chosen.subscribe()
     }
 
+    /// Told of each choice at which no address passed, until one does at a later choice.
+    pub(crate) fn watch_failed(&self) -> watch::Receiver<Option<Failed>> {
+        self.ended.subscribe()
+    }
+
+    /// Why no address passed at the last choice to end, when that was a later one than
+    /// `epoch`.
+    pub(crate) fn failed_since(&self, epoch: u64) -> Option<ClientError> {
+        let ended = self.ended.borrow();
+        let failed = ended.as_ref().filter(|failed| failed.epoch > epoch)?;
+        Some(failed.error.clone())
+    }
+
     /// Told at each change of network.
     pub(crate) fn watch_network(&self) -> watch::Receiver<u64> {
         self.network.subscribe()
@@ -287,11 +309,12 @@ impl Route {
 
     /// Takes the end of the choice `epoch`, unless it was given up meanwhile.
     fn end(&self, epoch: u64, result: Result<String, ClientError>) {
-        let chosen = {
+        {
             let mut state = self.lock();
             if state.epoch != epoch {
                 return;
             }
+            // Both are sent under the lock, so that they are told in their order.
             match result {
                 Ok(address) => {
                     let passed = Passed { address, epoch };
@@ -301,20 +324,23 @@ impl Route {
                         at: Instant::now(),
                     };
                     self.chosen.send_replace(Some(passed));
-                    true
+                    // Who waits for the choice is woken below, after `on_chosen`.
+                    self.ended.send_if_modified(|ended| {
+                        *ended = None;
+                        false
+                    });
                 }
                 Err(error) => {
                     state.phase = Phase::None;
                     state.failures += 1;
-                    state.failure = Some(error);
-                    false
+                    state.failure = Some(error.clone());
+                    self.ended.send_replace(Some(Failed { epoch, error }));
+                    return;
                 }
             }
-        };
-        if chosen {
-            (self.on_chosen)(self);
         }
-        self.ended.send_replace(());
+        (self.on_chosen)(self);
+        self.ended.send_modify(|_| {});
     }
 }
 

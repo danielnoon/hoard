@@ -1,7 +1,7 @@
 //! The query editor's suggestions, against a real `hoard-server`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{ErrorCode, FieldType, NewField, NewTag, SearchQuery, TagChange, TagId};
@@ -21,12 +21,22 @@ use hoard_core::shell::Place;
 
 mod support;
 use support::scratch::Scratch;
-use support::{Counting, Harness};
+use support::{Counting, Harness, count};
 
 /// A core whose bundled library is `harness`, and an editor of it.
 async fn editor(harness: &Harness, dir: &Scratch, units: TextUnits) -> Arc<QueryEditor> {
+    counted_editor(harness, dir, units).await.0
+}
+
+/// As [`editor`], with the requests the core sends.
+async fn counted_editor(
+    harness: &Harness,
+    dir: &Scratch,
+    units: TextUnits,
+) -> (Arc<QueryEditor>, Arc<Mutex<Vec<String>>>) {
     let (store, tcp) = (dir.path().join("device"), harness.tcp());
     let bundled = Counting::new(&harness.socket);
+    let requests = bundled.requests.clone();
     let core = tokio::task::spawn_blocking(move || {
         HoardCore::new(
             tcp,
@@ -39,7 +49,7 @@ async fn editor(harness: &Harness, dir: &Scratch, units: TextUnits) -> Arc<Query
     })
     .await
     .unwrap();
-    core.query_editor(units)
+    (core.query_editor(units), requests)
 }
 
 /// The bundled library's client, counting the reads of the fields list and failing them
@@ -242,6 +252,20 @@ async fn an_alias_that_matched_is_shown_and_the_tag_is_replaced_by_its_name() {
         &found[0].kind,
         SuggestionKind::Tag { name, alias: true, .. } if name == "Feline"
     ));
+}
+
+#[tokio::test]
+async fn a_long_text_is_asked_for_and_answers_none_when_the_library_refuses_it() {
+    let harness = Harness::start().await;
+    let dir = Scratch::new();
+    let (editor, requests) = counted_editor(&harness, &dir, TextUnits::Utf8).await;
+    let asked = || count(&requests, "GET /API/TAGS/SUGGESTIONS");
+
+    let long = "x".repeat(129);
+    assert_eq!(editor.suggest_tags(long.clone(), 8).await.unwrap(), []);
+    assert_eq!(asked(), 1);
+    assert_eq!(editor.suggest(long, 129, 8).await.unwrap(), []);
+    assert_eq!(asked(), 2);
 }
 
 #[tokio::test]
@@ -751,23 +775,6 @@ async fn a_word_that_a_colon_follows_is_a_key_and_its_suggestion_takes_the_colon
     assert_eq!(applied("rating:4", &found[0]), "rating:4");
     let found = editor.suggest("rat:4".into(), 3, 8).await.unwrap();
     assert_eq!(applied("rat:4", &found[0]), "rating:4");
-}
-
-#[tokio::test]
-async fn a_word_over_128_characters_has_no_tags_and_is_no_failure() {
-    let harness = Harness::start().await;
-    let (dir, owner) = (Scratch::new(), harness.owner());
-    make(&owner, "panda", None).await;
-    let editor = editor(&harness, &dir, TextUnits::Utf8).await;
-    let long = "a".repeat(200);
-    assert!(
-        editor
-            .suggest(long.clone(), 200, 8)
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert!(editor.suggest_tags(long, 8).await.unwrap().is_empty());
 }
 
 #[tokio::test]

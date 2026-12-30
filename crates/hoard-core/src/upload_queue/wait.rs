@@ -252,7 +252,8 @@ async fn wait(
                 | Update::Connection(Connection::Connected | Connection::Retrying { .. }),
             )) => Pick::All,
             Input::Update(Some(Update::Connection(Connection::Ended { .. })) | None) => {
-                // The server refused the stream, as it does a revoked device.
+                // The server no longer knows this device. Through any other refusal the rows
+                // wait on: it is `Retrying`.
                 let mut ended: Vec<Waiting> = std::mem::take(&mut rows);
                 while let Some(waiting) = inner.leave(&key, &mut added) {
                     ended.push(waiting);

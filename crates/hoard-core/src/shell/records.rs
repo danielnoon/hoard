@@ -7,7 +7,7 @@ use hoard_api::{Capability, CollectionKind, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 use crate::api::ClientError;
-use crate::events::Connection;
+use crate::events::{Connection, refused_otherwise};
 use crate::http::HttpError;
 use crate::libraries::LibraryRole;
 use crate::runtime::TaskFailed;
@@ -166,8 +166,10 @@ pub enum ShellConnection {
         /// in the library's order.
         held_back: Vec<String>,
     },
-    /// The server refused the connection for good: no further attempt is made, but for a
-    /// paired library that no longer knows this device, when the network changes.
+    /// The server refused the connection. For a device it no longer knows no further attempt
+    /// is made, but for a paired library when the network changes. After any other refusal
+    /// the core goes on trying, and this becomes `Connected` once the server takes the
+    /// stream.
     Ended {
         reason: ConnectionEnd,
     },
@@ -177,7 +179,8 @@ pub enum ShellConnection {
 pub enum ConnectionEnd {
     /// The server no longer knows this device (a 401).
     DeviceRevoked,
-    /// Any other refusal with a 4xx.
+    /// Any other refusal with a 4xx, a 408 and a 429 apart, which are `Retrying`. Another
+    /// attempt is made after a wait.
     Refused { status: u16, detail: String },
 }
 
@@ -186,6 +189,11 @@ impl From<Connection> for ShellConnection {
         match connection {
             Connection::Connecting => ShellConnection::Connecting,
             Connection::Connected => ShellConnection::Connected,
+            Connection::Retrying { error, .. } if refused_otherwise(&error) => {
+                ShellConnection::Ended {
+                    reason: end_of(error),
+                }
+            }
             Connection::Retrying {
                 error,
                 next_attempt_in,
@@ -200,19 +208,24 @@ impl From<Connection> for ShellConnection {
                 reason: ConnectionEnd::DeviceRevoked,
             },
             Connection::Ended { error } => ShellConnection::Ended {
-                reason: match error {
-                    ClientError::Refused { status: 401, .. } => ConnectionEnd::DeviceRevoked,
-                    ClientError::Refused { status, .. } => ConnectionEnd::Refused {
-                        status,
-                        detail: error.to_string(),
-                    },
-                    other => ConnectionEnd::Refused {
-                        status: 0,
-                        detail: other.to_string(),
-                    },
-                },
+                reason: end_of(error),
             },
         }
+    }
+}
+
+/// The reason to show for a stream refused with `error`.
+fn end_of(error: ClientError) -> ConnectionEnd {
+    match error {
+        ClientError::Refused { status: 401, .. } => ConnectionEnd::DeviceRevoked,
+        ClientError::Refused { status, .. } => ConnectionEnd::Refused {
+            status,
+            detail: error.to_string(),
+        },
+        other => ConnectionEnd::Refused {
+            status: 0,
+            detail: other.to_string(),
+        },
     }
 }
 
@@ -296,7 +309,10 @@ impl From<ClientError> for MakeCollectionError {
                 code: ErrorCode::NameTaken,
                 ..
             } => MakeCollectionError::NameTaken,
-            // The name was checked before it was sent, so the parent is what is invalid.
+            // The name was checked before it was sent, but for its length, so this is
+            // taken for the parent. `make_collection` tells apart a name over 128
+            // characters as sent; one that only grows past 128 in NFC (U+0958, 100
+            // times) is refused for its length and lands here all the same.
             ClientError::Refused {
                 code: ErrorCode::InvalidRequest,
                 ..
@@ -354,14 +370,15 @@ impl From<TaskFailed> for ShellError {
     }
 }
 
-/// Checks a collection's name as the server does, and answers it as it is kept: trimmed.
+/// The longest a collection's name is, in characters in NFC, as the server keeps it.
+pub(super) const MAX_NAME_CHARS: usize = 128;
+
+/// Checks a collection's name as the server does, but for its length, and answers it as
+/// it is sent: trimmed.
 pub(super) fn checked_name(text: &str) -> Result<String, NameProblem> {
     let name = text.trim();
     if name.is_empty() {
         return Err(NameProblem::Empty);
-    }
-    if name.chars().count() > 128 {
-        return Err(NameProblem::TooLong);
     }
     if name.chars().any(char::is_control) {
         return Err(NameProblem::ControlCharacter);
@@ -380,8 +397,8 @@ mod tests {
     fn a_name_is_trimmed_and_checked_in_the_servers_order() {
         assert_eq!(checked_name("  Hands "), Ok("Hands".to_owned()));
         assert_eq!(checked_name("   "), Err(NameProblem::Empty));
-        assert_eq!(checked_name(&"é".repeat(128)), Ok("é".repeat(128)));
-        assert_eq!(checked_name(&"x".repeat(129)), Err(NameProblem::TooLong));
+        // A name's length is the server's to refuse.
+        assert_eq!(checked_name(&"x".repeat(129)), Ok("x".repeat(129)));
         assert_eq!(checked_name("a\tb"), Err(NameProblem::ControlCharacter));
         assert_eq!(checked_name("a/b"), Err(NameProblem::Slash));
     }

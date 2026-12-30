@@ -10,8 +10,8 @@ use tokio::sync::Notify;
 use super::*;
 use crate::addresses::is_https;
 use crate::api::{ApiClient, ThumbnailSize};
-use crate::events::{Connection, EventSettings, EventStream, Subscription, Update};
-use crate::http::testing::{HANG, proof_answer};
+use crate::events::{Connection, EventSettings, EventStream, Gone, Subscription, Update, gone};
+use crate::http::testing::{HANG, RequestGate, proof_answer};
 use crate::http::{
     HttpError, HttpResponse, HttpResponseHead, OpenResponse, ResponseBody, StreamTimeouts,
 };
@@ -75,6 +75,10 @@ struct Net {
     passed: Mutex<HashSet<String>>,
     leaks: Mutex<Vec<String>>,
     opened: AtomicUsize,
+    /// Holds the answers that open a stream, when there is one.
+    opening: Mutex<Option<Arc<RequestGate>>>,
+    /// The streams the core let go of.
+    closed: Arc<AtomicUsize>,
     /// Ends the bodies open by the idle limit.
     idle: Arc<Notify>,
 }
@@ -163,11 +167,11 @@ fn refused() -> HttpError {
     }
 }
 
-#[allow(
-    clippy::disallowed_methods,
-    reason = "a machine that takes its time, or a step between, on the paused clock"
-)]
 async fn after(wait: Duration) {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a machine that takes its time, or a step between, on the paused clock"
+    )]
     tokio::time::sleep(wait).await;
 }
 
@@ -251,13 +255,17 @@ impl HttpClient for Net {
                 body: Arc::new(Empty),
             }),
             Ours => {
+                let gate = self.opening.lock().unwrap().clone();
+                if let Some(gate) = gate {
+                    gate.pass().await;
+                }
                 self.opened.fetch_add(1, Ordering::SeqCst);
                 Ok(OpenResponse {
                     head: HttpResponseHead {
                         status: 200,
                         headers: vec![HttpHeader::new("content-type", "text/event-stream")],
                     },
-                    body: Arc::new(Quiet(self.idle.clone())),
+                    body: Arc::new(Quiet(self.idle.clone(), self.closed.clone())),
                 })
             }
             other => panic!("no stream is asked of {other:?} here"),
@@ -266,7 +274,7 @@ impl HttpClient for Net {
 }
 
 /// A stream with nothing to say, until its idle limit.
-struct Quiet(Arc<Notify>);
+struct Quiet(Arc<Notify>, Arc<AtomicUsize>);
 
 #[async_trait::async_trait]
 impl ResponseBody for Quiet {
@@ -277,7 +285,9 @@ impl ResponseBody for Quiet {
         })
     }
 
-    fn release(&self) {}
+    fn release(&self) {
+        self.1.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 /// The body of a refusal that says nothing.
@@ -456,7 +466,13 @@ async fn a_choice_under_way_when_the_network_changes_is_made_again() {
     let s = setup(&[(A, OursSlow), (B, Nobody)]);
     let (net, route) = (s.net.clone(), s.route.clone());
     let changed = s.core.run(async move {
-        after(Duration::from_millis(200)).await;
+        // Once the first address has been asked. A task that yields keeps the paused
+        // clock from moving on, so the address has not answered yet.
+        let deadline = std::time::Instant::now() + HANG;
+        while net.challenges.lock().unwrap().is_empty() {
+            assert!(std::time::Instant::now() < deadline, "no address was asked");
+            tokio::task::yield_now().await;
+        }
         // The address asked is another machine's on this network.
         net.put(A, Other);
         net.put(B, Ours);
@@ -849,33 +865,224 @@ async fn a_stream_refused_by_another_machine_is_tried_where_the_library_is() {
     let events = EventStream::start_with(&s.core, s.client.clone(), HOUR);
     let mut updates = events.subscribe();
     let seen = states(&mut updates, |c| {
-        matches!(c, Connection::Connected | Connection::Ended { .. })
+        matches!(c, Connection::Connected | Connection::Retrying { .. })
     })
     .await;
     assert_eq!(seen.last(), Some(&Connection::Connected), "{seen:?}");
     assert_eq!(s.net.sent(), [A, A, B]);
 }
 
-#[tokio::test]
-async fn a_stream_the_library_itself_refuses_ends() {
-    // Once more where the address is only as good as its last proof.
-    for (address, asked) in [(A, 2), (S, 1)] {
-        let (s, _events, mut updates) = streaming(&[(address, OursForbidding)]);
-        let seen = states(&mut updates, |c| {
-            matches!(c, Connection::Ended { .. } | Connection::Retrying { .. })
-        })
-        .await;
-        assert!(
-            matches!(
-                seen.last(),
-                Some(Connection::Ended {
-                    error: ClientError::Refused { status: 403, .. }
-                })
-            ),
-            "{seen:?}"
-        );
-        assert_eq!(s.net.sent().len(), asked);
+/// The addresses held back when the stream was closed or not opened because no address
+/// passed; `None` for any other state.
+fn none_passed_held(connection: &Connection) -> Option<&[String]> {
+    match connection {
+        Connection::Retrying {
+            error: ClientError::NoAnswer { held_back, .. },
+            ..
+        } => Some(held_back),
+        _ => None,
     }
+}
+
+#[tokio::test]
+async fn a_stream_is_closed_when_no_address_passes_and_opened_when_one_does() {
+    let s = with(Core::new().unwrap(), &[(A, Ours), (B, Ours)], Some(ID), B);
+    let events = EventStream::start_with(&s.core, s.client.clone(), HOUR);
+    let mut updates = events.subscribe();
+    states(&mut updates, is_connected).await;
+    assert_eq!(s.net.closed.load(Ordering::SeqCst), 0);
+
+    // As for a request that did not connect.
+    s.net.put(A, Nobody);
+    s.route.doubt(1);
+    let seen = states(&mut updates, |_| true).await;
+    assert_eq!(
+        none_passed_held(&seen[0]),
+        Some(&[B.to_owned()][..]),
+        "{seen:?}"
+    );
+    assert_eq!(s.net.closed.load(Ordering::SeqCst), 1);
+
+    s.net.put(A, Ours);
+    s.network_changed();
+    states(&mut updates, is_connected).await;
+}
+
+#[tokio::test]
+async fn a_stream_that_opens_after_no_address_passed_is_never_shown_as_connected() {
+    let s = with(Core::new().unwrap(), &[(A, Ours)], Some(ID), "");
+    let gate = RequestGate::new();
+    *s.net.opening.lock().unwrap() = Some(gate.clone());
+    let events = EventStream::start_with(&s.core, s.client.clone(), HOUR);
+    let mut updates = events.subscribe();
+    gate.reached(1).await;
+    // The library has taken the stream; before the core hears of it, a choice fails.
+    s.net.put(A, Nobody);
+    s.route.doubt(1);
+    s.call().await.unwrap_err();
+    gate.open();
+    let seen = states(&mut updates, |c| *c != Connection::Connecting).await;
+    assert!(none_passed_held(seen.last().unwrap()).is_some(), "{seen:?}");
+    assert_eq!(s.net.closed.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn an_answer_hurries_a_stream_no_address_passed_for_though_the_last_wait_was_cut_short() {
+    let s = with(Core::new().unwrap(), &[(A, Nobody)], Some(ID), "");
+    let settings = EventSettings {
+        first_wait: Duration::from_millis(10),
+        longest_wait: Duration::from_secs(3600),
+    };
+    let events = EventStream::start_with(&s.core, s.client.clone(), settings);
+    let mut updates = events.subscribe();
+    // The waits double until one that runs on would outlast the test.
+    loop {
+        let seen = states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+        if matches!(seen.last(), Some(Connection::Retrying { next_attempt_in, .. })
+            if *next_attempt_in > HANG * 2)
+        {
+            break;
+        }
+        events.retry_now();
+    }
+    // An answer cuts the wait short, and the stream opens.
+    s.net.put(A, Ours);
+    events.answered(true);
+    states(&mut updates, is_connected).await;
+
+    s.net.put(A, Nobody);
+    s.route.doubt(s.route.peek().unwrap().epoch);
+    states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    // The server dropped nothing: an answer hurries the next attempt again.
+    s.net.put(A, Ours);
+    events.answered(true);
+    states(&mut updates, is_connected).await;
+}
+
+#[tokio::test]
+async fn a_failed_choice_is_seen_however_late_and_an_earlier_one_never() {
+    let s = with(Core::new().unwrap(), &[(A, Nobody)], Some(ID), "");
+    s.call().await.unwrap_err();
+    let passed = |epoch| Passed {
+        address: A.to_owned(),
+        epoch,
+    };
+    // The failure is of the choice 1. A stream opened before it learns of it at once.
+    let first = gone(&s.client, Some(&passed(0))).await;
+    assert!(
+        matches!(&first, Gone::NoAddress(ClientError::NoAnswer { .. })),
+        "{first:?}"
+    );
+    // One opened after it learns of the next, not of it.
+    let late = passed(1);
+    let mut waiting = std::pin::pin!(gone(&s.client, Some(&late)));
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(waiting.as_mut().poll(&mut context).is_pending());
+    s.call().await.unwrap_err();
+    assert!(waiting.as_mut().poll(&mut context).is_ready());
+}
+
+#[tokio::test]
+async fn an_open_stream_is_unpaired_when_a_choice_finds_the_device_removed() {
+    let (s, _events, mut updates) = streaming(&[(A, Ours), (B, Nobody)]);
+    states(&mut updates, is_connected).await;
+    s.net.put(A, Forgot);
+    s.route.doubt(1);
+    let seen = states(&mut updates, |_| true).await;
+    assert!(matches!(seen[0], Connection::Unpaired { .. }), "{seen:?}");
+    assert_eq!(s.net.closed.load(Ordering::SeqCst), 1);
+
+    s.net.put(A, Ours);
+    s.network_changed();
+    states(&mut updates, is_connected).await;
+}
+
+#[tokio::test]
+async fn a_change_of_network_starts_the_backoff_over() {
+    let s = with(Core::new().unwrap(), &[(A, Nobody)], Some(ID), "");
+    let settings = EventSettings {
+        first_wait: Duration::from_secs(600),
+        longest_wait: Duration::from_secs(3600),
+    };
+    let events = EventStream::start_with(&s.core, s.client.clone(), settings);
+    let mut updates = events.subscribe();
+    let mut minutes = Vec::new();
+    for attempt in 0..5 {
+        match attempt {
+            0 => {}
+            3 => s.network_changed(),
+            _ => events.retry_now(),
+        }
+        let seen = states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+        let Some(Connection::Retrying {
+            next_attempt_in, ..
+        }) = seen.last()
+        else {
+            unreachable!()
+        };
+        // Each wait is within 20 % of 10, 20 or 40 minutes.
+        minutes.push(match next_attempt_in.as_secs() / 60 {
+            8..=12 => 10,
+            16..=24 => 20,
+            32..=48 => 40,
+            other => other,
+        });
+    }
+    assert_eq!(minutes, [10, 20, 40, 10, 20]);
+}
+
+/// Whether the stream was refused with a 403 and waits to be tried again.
+fn is_forbidden(connection: &Connection) -> bool {
+    matches!(
+        connection,
+        Connection::Retrying {
+            error: ClientError::Refused { status: 403, .. },
+            ..
+        }
+    )
+}
+
+#[tokio::test]
+async fn a_refused_stream_has_one_choice_made_until_it_has_opened() {
+    let (s, events, mut updates) = streaming(&[(A, OursForbidding)]);
+    // Tried at once where the library was chosen again, without being shown as refused.
+    let seen = states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(is_forbidden(&seen[1]), "{seen:?}");
+    assert_eq!(s.net.sent(), [A, A]);
+    assert_eq!(s.route.peek().unwrap().epoch, 2);
+
+    // Refused again: it waits, and no other choice is made.
+    events.retry_now();
+    let seen = states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    assert!(is_forbidden(&seen[0]), "{seen:?}");
+    assert_eq!(s.net.sent(), [A]);
+    assert_eq!(s.route.peek().unwrap().epoch, 2);
+
+    s.net.put(A, Ours);
+    events.retry_now();
+    states(&mut updates, is_connected).await;
+    assert_eq!(s.route.peek().unwrap().epoch, 2);
+
+    // It has opened, so the next refusal is doubted once more. The silence that ends the
+    // stream has a choice made too.
+    s.net.put(A, OursForbidding);
+    s.net.idle.notify_one();
+    states(&mut updates, |c| matches!(c, Connection::Retrying { .. })).await;
+    events.retry_now();
+    states(&mut updates, is_forbidden).await;
+    assert_eq!(s.route.peek().unwrap().epoch, 4);
+}
+
+#[tokio::test]
+async fn a_refusal_over_https_is_believed_and_a_change_of_network_ends_its_wait() {
+    let (s, _events, mut updates) = streaming(&[(S, OursForbidding)]);
+    states(&mut updates, is_forbidden).await;
+    assert_eq!(s.net.sent(), [S]);
+    assert_eq!(s.route.peek().unwrap().epoch, 1);
+    s.net.put(S, Ours);
+    s.network_changed();
+    states(&mut updates, is_connected).await;
 }
 
 /// Keeps every state of a shell.

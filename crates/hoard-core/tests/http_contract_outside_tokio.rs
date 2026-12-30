@@ -35,6 +35,7 @@ fn a_case_runs_when_awaited_outside_tokio() {
     let result = block_on(run_http_contract_case(
         "status_is_a_response".to_owned(),
         client,
+        None,
     ));
     assert_eq!(result, Ok(()));
 }

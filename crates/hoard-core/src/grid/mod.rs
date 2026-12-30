@@ -33,7 +33,7 @@ mod departed;
 mod records;
 mod search;
 
-use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_items};
+use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_tiles};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchAnswer, SearchView, SortField,
@@ -713,12 +713,12 @@ impl Data {
         self.derive();
     }
 
-    /// Asks for the pages to be read again with the same snapshot. A page whose refresh
-    /// read is already out may have been read before this change, so it is read once
-    /// more after that read answers.
+    /// Asks for the pages to be read again with the same snapshot. A page whose read is
+    /// already out may have been read before this change, so it is read once more after
+    /// that read answers.
     fn ask_refresh(&mut self, pages: impl IntoIterator<Item = u32>) {
         for page in pages {
-            if self.refresh.contains(&page) && self.items.in_flight.contains(&page) {
+            if self.items.in_flight.contains(&page) {
                 self.refresh_again.insert(page);
             } else {
                 self.refresh.insert(page);
@@ -731,12 +731,10 @@ impl Data {
     fn apply(&mut self, reaction: Reaction, holding: Option<std::collections::BTreeSet<u32>>) {
         match reaction {
             Reaction::Ignore => {}
-            // With a viewer open nothing moves: this device's change is met as another's,
-            // the loaded pages of the items it names read again in place.
-            Reaction::ReloadNow if !self.viewers.is_empty() => match holding {
-                Some(pages) => self.ask_refresh(pages),
-                None => self.state.may_have_changed = true,
-            },
+            // With a viewer open nothing moves: this device's change is met as another's.
+            Reaction::ReloadNow if !self.viewers.is_empty() => {
+                self.state.may_have_changed = true;
+            }
             // While the first reads are out, one more reload waits for them.
             Reaction::ReloadNow if self.learning() => self.reload_pending = true,
             Reaction::ReloadNow => self.begin_generation_keeping_failure(true),
@@ -855,12 +853,22 @@ impl Data {
             return None;
         }
         self.list_mut(kind).in_flight.remove(&page);
+        // A page of children of this generation is read again for its counts alone. With
+        // its answer, whatever that is, it has been, unless items changed meanwhile.
+        let again = kind == ListKind::Children && self.children_again.remove(&page);
+        let recounting = kind == ListKind::Children
+            && self.children.pages.get_mut(&page).is_some_and(|held| {
+                held.fresh = held.placed && !again;
+                held.placed
+            });
         // A page to read again that was evicted meanwhile is read as any other.
-        let refreshing = kind == ListKind::Items
-            && self.refresh.remove(&page)
-            && self.items.pages.contains_key(&page);
-        // A page evicted meanwhile is not loaded, and is not read again.
-        if self.refresh_again.remove(&page) && refreshing && self.items.pages.contains_key(&page) {
+        let watched = !self.viewers.is_empty();
+        let loaded = kind == ListKind::Items && self.items.pages.contains_key(&page);
+        let asked_again = kind == ListKind::Items && self.refresh.remove(&page);
+        let refreshing = asked_again && loaded;
+        // A page evicted meanwhile is not loaded, and is not read again; under a viewer it
+        // may be where an item that departed is back.
+        if kind == ListKind::Items && self.refresh_again.remove(&page) && (loaded || watched) {
             self.refresh.insert(page);
         }
         let answer = match answer {
@@ -876,7 +884,7 @@ impl Data {
                 // The read that learns the count fails the grid; a later one leaves its
                 // tiles waiting.
                 if self.list_mut(kind).learned {
-                    if refreshing {
+                    if refreshing || recounting {
                         // The change it was to read is not shown.
                         self.state.may_have_changed = true;
                     } else {
@@ -896,7 +904,7 @@ impl Data {
             // command.
             let misplaced = asked.1 != self.departures;
             if misplaced || self.in_doubt(answer.total) || self.regroup(&answer) {
-                if refreshing {
+                if refreshing || (asked_again && watched) {
                     self.refresh.insert(page);
                 }
                 if asked.1 == self.departures {
@@ -907,6 +915,10 @@ impl Data {
         }
         if kind == ListKind::Items && self.reading.is_none() {
             self.just_set = false;
+        }
+        if kind == ListKind::Items && !first_read && watched {
+            self.range_answered(page, answer);
+            return None;
         }
         // The count the library is to answer.
         let expected = match kind {
@@ -939,10 +951,10 @@ impl Data {
             ListKind::Children => answer.tiles,
             ListKind::Items => self.lay(page, answer.tiles),
         };
-        if refreshing && !first_read {
+        if (refreshing || recounting) && !first_read {
             // A refreshed page changes in place only if nothing moved.
-            let same = self.items.pages.get(&page).is_some_and(|old| {
-                same_items(&old.tiles, &tiles) && expected == Some(answer.total)
+            let same = self.list_mut(kind).pages.get(&page).is_some_and(|old| {
+                same_tiles(&old.tiles, &tiles) && expected == Some(answer.total)
             });
             if same {
                 changed |= self.store(kind, page, tiles);
@@ -958,10 +970,16 @@ impl Data {
             );
             self.nudge = true;
         } else {
+            if kind == ListKind::Items {
+                self.note_read(page, first_read || expected == Some(answer.total));
+            }
             changed |= self.store(kind, page, tiles);
         }
         if kind == ListKind::Items {
             changed |= self.evict();
+        }
+        if again && let Some(loaded) = self.children.pages.get_mut(&page) {
+            loaded.fresh = false;
         }
         if changed {
             self.state.tiles_version += 1;
@@ -1263,3 +1281,6 @@ impl GridModel {
             .map_err(saving)
     }
 }
+
+#[cfg(test)]
+mod tests;

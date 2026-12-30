@@ -33,11 +33,11 @@ mod records;
 
 pub use crate::states::StateError;
 use emptying::Emptying;
-use records::checked_name;
 pub use records::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
     ShellCollectionKind, ShellConnection, ShellError, ShellState, TrashEmptying,
 };
+use records::{MAX_NAME_CHARS, checked_name};
 
 /// The most collections one request asks for.
 const PAGE: u32 = 500;
@@ -76,9 +76,13 @@ struct Inner {
     wake: Notify,
     /// The stream the running session holds, for `retry_now`.
     retry: Mutex<Option<RetryHandle>>,
-    /// The backoff of a stream a session starts; a test sets a long one. A stream already
-    /// live keeps its own.
+    /// The backoff of a stream a session starts, clamped as the stream clamps it, since the
+    /// session's own waits are these too; a test sets a long one. A stream already live
+    /// keeps its own.
     events: EventSettings,
+    /// Counts the times the follower has done what it woke to do.
+    #[cfg(test)]
+    handled: watch::Sender<usize>,
 }
 
 /// Holds the session's retry handle in `Inner` for as long as the session lives, and
@@ -456,7 +460,7 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
                     )]
                     let timer = tokio::time::sleep(wait);
                     retry = Some(Box::pin(timer));
-                    wait = (wait * 2).min(inner.events.longest_wait);
+                    wait = inner.events.after(wait);
                 } else {
                     failed = Parts::default();
                     retry = None;
@@ -496,6 +500,8 @@ async fn follow(
             library = Some(key.clone());
         }
         let client = active.and_then(|a| a.client).filter(|_| watched);
+        #[cfg(test)]
+        inner.handled.send_modify(|handled| *handled += 1);
         let woke = {
             let mut changed = pin!(active_changes.changed());
             let mut toggled = pin!(watching.changed());
@@ -567,7 +573,9 @@ impl ShellModel {
             listeners: Listeners::default(),
             wake: Notify::new(),
             retry: Mutex::new(None),
-            events,
+            events: events.clamped(),
+            #[cfg(test)]
+            handled: watch::channel(0).0,
         });
         let (watching, watched) = watch::channel(false);
         let announcer = core.spawn(inner.clone().announce());
@@ -638,8 +646,9 @@ impl ShellModel {
     }
 
     /// Makes a regular collection, in `parent` or at the top level. The name is checked
-    /// as the server checks it, before anything is sent. A top-level collection made is
-    /// in the state, at the end, before this answers.
+    /// as the server checks it, before anything is sent, but for its length, which the
+    /// server alone judges. A top-level collection made is in the state, at the end,
+    /// before this answers.
     pub async fn make_collection(
         &self,
         name: String,
@@ -657,13 +666,22 @@ impl ShellModel {
                     .ok_or(MakeCollectionError::NoLibrary)?;
                 let key = (active.id, active.device_id);
                 let client = active.client.ok_or(MakeCollectionError::NoLibrary)?;
+                let long = name.chars().count() > MAX_NAME_CHARS;
                 let made = client
                     .make_collection(NewCollection {
                         name,
                         parent: parent.map(hoard_api::CollectionId),
                         smart: None,
                     })
-                    .await?;
+                    .await
+                    .map_err(|error| match error {
+                        ClientError::Refused { status: 400, .. } if long => {
+                            MakeCollectionError::InvalidName {
+                                problem: NameProblem::TooLong,
+                            }
+                        }
+                        other => other.into(),
+                    })?;
                 let made = ShellCollection {
                     id: made.id.0,
                     name: made.name,
@@ -758,9 +776,9 @@ mod tests {
 
     use super::*;
     use crate::events::EventStream;
-    use crate::http::testing::HANG;
+    use crate::http::testing::{At, GatedClient, HANG};
     use crate::http::{
-        HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead,
+        HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead,
         OpenResponse, ResponseBody, StreamTimeouts,
     };
     use crate::libraries::HoardCore;
@@ -770,10 +788,12 @@ mod tests {
     const INFO: &str = r#"{"api_version":1,"server_version":"9","library_name":"lounge","library_id":"abababababababababababababababab"}"#;
 
     /// A bundled library's server: answers who and what it is, refuses the rest, and
-    /// opens the event stream only once `up` is set.
+    /// opens the event stream only once `up` is set. Until then its connection fails, or,
+    /// with `forbids`, it is refused with a 403.
     #[derive(Default)]
     struct Server {
         up: AtomicBool,
+        forbids: AtomicBool,
         opens: Mutex<VecDeque<()>>,
     }
 
@@ -783,6 +803,18 @@ mod tests {
     impl ResponseBody for Silent {
         async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
             std::future::pending().await
+        }
+
+        fn release(&self) {}
+    }
+
+    /// The body of a refusal that says nothing.
+    struct Nothing;
+
+    #[async_trait::async_trait]
+    impl ResponseBody for Nothing {
+        async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            Ok(None)
         }
 
         fn release(&self) {}
@@ -807,9 +839,19 @@ mod tests {
 
         async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
             self.opens.lock().unwrap().push_back(());
-            if !self.up.load(Ordering::SeqCst) {
+            let up = self.up.load(Ordering::SeqCst);
+            if !up && !self.forbids.load(Ordering::SeqCst) {
                 return Err(HttpError::Connect {
                     detail: "refused".into(),
+                });
+            }
+            if !up {
+                return Ok(OpenResponse {
+                    head: HttpResponseHead {
+                        status: 403,
+                        headers: Vec::new(),
+                    },
+                    body: Arc::new(Nothing),
                 });
             }
             Ok(OpenResponse {
@@ -923,6 +965,128 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_stream_shows_ended_until_the_server_takes_it() {
+        let server = Arc::new(Server::default());
+        server.forbids.store(true, Ordering::SeqCst);
+        let core = core_over(server.clone(), "forbidden").await;
+        let hour = EventSettings {
+            first_wait: Duration::from_secs(3600),
+            longest_wait: Duration::from_secs(3600),
+        };
+        let shell = ShellModel::with_events(core.parts().0, core.parts().1, hour);
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        shell.watch(Arc::new(Watcher(tx)));
+        let refused = |s: &ShellState| {
+            matches!(
+                &s.connection,
+                ShellConnection::Ended {
+                    reason: ConnectionEnd::Refused { status: 403, .. }
+                }
+            )
+        };
+        let mut seen = Vec::new();
+        until(&mut states, |s| {
+            let refused = refused(s);
+            assert!(refused || s.connection == ShellConnection::Connecting);
+            refused
+        })
+        .await;
+        server.up.store(true, Ordering::SeqCst);
+        shell.retry_now();
+        tokio::time::timeout(HANG, async {
+            while seen.last() != Some(&ShellConnection::Connected) {
+                let state = states.recv().await.expect("the model lives");
+                assert!(refused(&state) || state.connection == ShellConnection::Connected);
+                seen.push(state.connection);
+            }
+        })
+        .await
+        .expect("the stream opened");
+        assert_eq!(server.opens.lock().unwrap().len(), 2);
+    }
+
+    /// Waits until the follower has done what it woke to do `n` times in all.
+    async fn handled(shell: &ShellModel, n: usize) {
+        let mut handled = shell.inner.handled.subscribe();
+        tokio::time::timeout(HANG, handled.wait_for(|handled| *handled >= n))
+            .await
+            .expect("the follower did not wake")
+            .unwrap();
+    }
+
+    /// Does `toggle`, which the follower wakes to, and waits until it has handled it.
+    async fn toggled<T>(shell: &ShellModel, toggle: impl FnOnce() -> T) -> T {
+        let before = *shell.inner.handled.borrow();
+        let done = toggle();
+        handled(shell, before + 1).await;
+        done
+    }
+
+    #[tokio::test]
+    async fn the_last_unwatch_leaves_an_end_as_it_is() {
+        let server = Arc::new(Server::default());
+        server.forbids.store(true, Ordering::SeqCst);
+        let core = core_over(server.clone(), "end-unwatched").await;
+        let shell = core.shell();
+        handled(&shell, 1).await;
+        let (tx, mut states) = tokio::sync::mpsc::unbounded_channel();
+        let id = toggled(&shell, || shell.watch(Arc::new(Watcher(tx)))).await;
+        until(&mut states, |s| {
+            matches!(s.connection, ShellConnection::Ended { .. })
+        })
+        .await;
+        let ended = shell.state().connection;
+        toggled(&shell, || shell.unwatch(id)).await;
+        assert_eq!(shell.state().connection, ended);
+    }
+
+    #[tokio::test]
+    async fn a_library_with_no_token_kept_shows_an_end_however_often_it_is_watched() {
+        let dir = dir("no-token");
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = "ab".repeat(16);
+        let file = serde_json::json!({"version": 2, "active": id, "libraries": [{
+            "library_id": id, "addresses": ["http://a.test"], "name": "lounge",
+            "user_name": "ann", "device_name": "Phone", "device_id": 2, "role": "admin"
+        }]});
+        std::fs::write(dir.join("libraries.json"), file.to_string()).unwrap();
+        let store = dir.to_string_lossy().into_owned();
+        let core = tokio::task::spawn_blocking(move || {
+            HoardCore::new(
+                Arc::new(Server::default()),
+                Arc::new(MemorySecretStore::new()),
+                store,
+                None,
+                None,
+            )
+            .unwrap()
+        })
+        .await
+        .unwrap();
+        let shell = core.shell();
+        let ended = ShellConnection::Ended {
+            reason: ConnectionEnd::DeviceRevoked,
+        };
+        handled(&shell, 1).await;
+        let watcher = || {
+            let (tx, states) = tokio::sync::mpsc::unbounded_channel();
+            (Arc::new(Watcher(tx)), states)
+        };
+        // Something known of the library: a start over would lose it, though it would
+        // show the same end.
+        shell.inner.update(|view| view.inbox_count = Some(3));
+        let kept = shell.state();
+        assert_eq!(kept.connection, ended);
+        for _ in 0..2 {
+            let (first, _states) = watcher();
+            let id = toggled(&shell, || shell.watch(first)).await;
+            assert_eq!(shell.state(), kept);
+            toggled(&shell, || shell.unwatch(id)).await;
+            assert_eq!(shell.state(), kept);
+        }
+    }
+
+    #[tokio::test]
     async fn any_answer_from_the_library_ends_retrying_though_the_backoff_is_an_hour() {
         let server = Arc::new(Server::default());
         let (core, _shell, mut states) = retrying(&server, "answer").await;
@@ -1031,6 +1195,8 @@ mod tests {
         /// open.
         reads: Mutex<Vec<(&'static str, tokio::time::Instant, bool)>>,
         read: tokio::sync::watch::Sender<usize>,
+        /// How many times the stream's body was asked for its next chunk.
+        asked: Arc<tokio::sync::watch::Sender<usize>>,
     }
 
     impl Scripted {
@@ -1044,6 +1210,7 @@ mod tests {
                 opens: Mutex::default(),
                 reads: Mutex::default(),
                 read: tokio::sync::watch::channel(0).0,
+                asked: Arc::new(tokio::sync::watch::channel(0).0),
             })
         }
 
@@ -1070,6 +1237,16 @@ mod tests {
                 .collect()
         }
 
+        /// Waits until the stream's body has been asked for a chunk `n` times: all but
+        /// the last answered, their notices have reached the subscribers.
+        async fn chunks_asked(&self, n: usize) {
+            let mut asked = self.asked.subscribe();
+            tokio::time::timeout(HANG, asked.wait_for(|asked| *asked >= n))
+                .await
+                .expect("the chunks were read")
+                .unwrap();
+        }
+
         /// Waits until `n` reads of `me` have been made.
         async fn me_reads(&self, n: usize) {
             let mut seen = self.read.subscribe();
@@ -1083,11 +1260,13 @@ mod tests {
     struct Fed {
         feed: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
         up: Arc<AtomicBool>,
+        asked: Arc<tokio::sync::watch::Sender<usize>>,
     }
 
     #[async_trait::async_trait]
     impl ResponseBody for Fed {
         async fn next_chunk(&self) -> Result<Option<Vec<u8>>, HttpError> {
+            self.asked.send_modify(|asked| *asked += 1);
             let chunk = self.feed.lock().await.recv().await;
             if chunk.is_none() {
                 self.up.store(false, Ordering::SeqCst);
@@ -1170,6 +1349,7 @@ mod tests {
                 body: Arc::new(Fed {
                     feed: tokio::sync::Mutex::new(receiver),
                     up: self.up.clone(),
+                    asked: self.asked.clone(),
                 }),
             })
         }
@@ -1186,6 +1366,11 @@ mod tests {
     }
 
     async fn run(scripted: &Arc<Scripted>, first: u64, longest: u64) -> Running {
+        run_over(scripted.clone(), first, longest).await
+    }
+
+    /// As [`run`], over any client.
+    async fn run_over(client: Arc<dyn HttpClient>, first: u64, longest: u64) -> Running {
         // Only to have a `Shared` for the model's inner state.
         let held = core_over(Arc::new(Server::default()), "retry").await;
         let core = Arc::new(Core::paused());
@@ -1207,6 +1392,7 @@ mod tests {
             wake: Notify::new(),
             retry: Mutex::new(None),
             events: settings,
+            handled: watch::channel(0).0,
         });
         let (tx, states) = tokio::sync::mpsc::unbounded_channel();
         inner.listeners.add(Arc::new(Watcher(tx)));
@@ -1214,7 +1400,7 @@ mod tests {
         inner.wake.notify_one();
         let session = core.spawn(session(
             inner.clone(),
-            ApiClient::local(scripted.clone()),
+            ApiClient::local(client),
             ("lib".into(), 1),
         ));
         Running {
@@ -1226,6 +1412,22 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    #[tokio::test]
+    async fn the_waits_between_reads_are_the_streams_clamped_ones() {
+        let core = core_over(Arc::new(Server::default()), "clamped").await;
+        for (first, longest) in [
+            (Duration::ZERO, Duration::ZERO),
+            (Duration::MAX, Duration::MAX),
+        ] {
+            let settings = EventSettings {
+                first_wait: first,
+                longest_wait: longest,
+            };
+            let shell = ShellModel::with_events(core.parts().0, core.parts().1, settings);
+            assert_eq!(shell.inner.events, settings.clamped());
+        }
     }
 
     #[tokio::test]
@@ -1295,6 +1497,39 @@ mod tests {
             assert_eq!(mes.len(), 2, "{event}: {mes:?}");
             assert_eq!(mes[1].0 - mes[0].0, Duration::ZERO, "{event}");
         }
+    }
+
+    #[tokio::test]
+    async fn notices_that_come_during_a_read_cost_one_read_more() {
+        const NOTICE: &str =
+            r#"{"type":"items_changed","items":[],"places":["inbox"],"device":null}"#;
+        let scripted = Scripted::new(0);
+        let gated = GatedClient::new(scripted.clone());
+        let inbox = gated.hold(HttpMethod::Get, "places/inbox/items", At::Send);
+        let collections = gated.hold(HttpMethod::Get, "collections", At::Send);
+        collections.open();
+        let mut running = run_over(gated.clone(), 20, 20).await;
+        // The read at the connection.
+        inbox.reached(1).await;
+        inbox.release();
+        until(&mut running.states, |s| s.collections.is_some()).await;
+
+        scripted.push(NOTICE);
+        inbox.reached(2).await;
+        for _ in 0..30 {
+            scripted.push(NOTICE);
+        }
+        // The first ask, and one after each of the 31 notices.
+        scripted.chunks_asked(32).await;
+        inbox.open();
+        // A sentinel: what the notices call for is read before what comes after them.
+        scripted.push(r#"{"type":"collections_changed","device":null}"#);
+        collections.reached(2).await;
+        let log = gated.log();
+        let reads = log
+            .iter()
+            .filter(|line| line.ends_with("places/inbox/items"));
+        assert_eq!(reads.count(), 3, "{log:?}");
     }
 
     #[tokio::test]

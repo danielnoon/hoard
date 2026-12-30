@@ -2,8 +2,10 @@ use hoard_api::{ItemId, Place as ApiPlace};
 
 use super::*;
 use crate::api::ClientError;
+use crate::grid::records::GridSearch;
 use crate::grid::records::{ChildKind, GridChild, GridItem, ItemKind};
-use crate::grid::search::SearchRead;
+use crate::grid::search::{SearchOutcome, SearchRead};
+use crate::query::TextUnits;
 
 fn item(n: u128) -> Tile {
     Tile::Item {
@@ -723,7 +725,7 @@ fn a_collection_grid_is_touched_by_tags_only_unless_it_is_known_to_be_regular() 
 }
 
 #[test]
-fn a_grid_showing_a_search_is_touched_by_tags() {
+fn a_grid_showing_a_search_is_touched_by_tags_and_collections() {
     let mut data = Data::new(Place::All, None);
     data.reading = Some(SearchRead {
         q: "cat".into(),
@@ -731,14 +733,36 @@ fn a_grid_showing_a_search_is_touched_by_tags() {
         scoped: false,
         sort: Sort::Collection,
     });
-    assert_eq!(
-        data.react_to_notice(Notice::Tags, Some(2), 1),
-        Reaction::MayHaveChanged
-    );
-    assert_eq!(
-        data.react_to_notice(Notice::Collections, Some(2), 1),
-        Reaction::Ignore
-    );
+    for notice in [Notice::Tags, Notice::Collections] {
+        assert_eq!(
+            data.react_to_notice(notice, Some(2), 1),
+            Reaction::MayHaveChanged,
+            "{notice:?}"
+        );
+    }
+}
+
+#[test]
+fn a_collections_notice_while_a_searchs_first_read_is_out_is_met_once_it_is_installed() {
+    let mut data = learned(3);
+    let search = GridSearch {
+        text: "in:Art".into(),
+        everywhere: false,
+    };
+    data.set_search(Some(search), TextUnits::Utf8).unwrap();
+    let job = data.begin_search_read().expect("a good text is read");
+    data.note_notice_during_search(Notice::Collections, Some(2), 1);
+    data.apply(data.react_to_notice(Notice::Collections, Some(2), 1), None);
+    assert!(!data.state.may_have_changed, "the place is All");
+    let read = SearchRead {
+        q: job.text,
+        scope: hoard_api::SearchScope::All,
+        scoped: false,
+        sort: job.sort,
+    };
+    let found = SearchOutcome::Found(read, answer(1, page(0, 1)).unwrap());
+    data.search_answered(job.seq, found);
+    assert!(data.state.may_have_changed);
 }
 
 #[test]
@@ -755,10 +779,6 @@ fn a_search_whose_first_read_is_out_takes_a_notice_itself_and_the_place_reacts_a
     data.after_install = Default::default();
     data.note_notice_during_search(Notice::Tags, Some(1), 1);
     assert!(data.after_install.reload);
-    data.after_install = Default::default();
-    // The collections' notice does not touch a search.
-    data.note_notice_during_search(Notice::Collections, Some(2), 1);
-    assert!(!data.after_install.changed && !data.after_install.reload);
     // A place that a notice touches reacts as itself.
     let mut tags = Data::new(Place::Tags, None);
     tags.search_out = true;
@@ -771,14 +791,16 @@ fn a_search_whose_first_read_is_out_takes_a_notice_itself_and_the_place_reacts_a
 #[test]
 fn this_devices_change_under_an_open_viewer_is_another_devices() {
     let mut open = learned(3);
+    open.store(ListKind::Items, 0, page(0, 3));
     open.viewers.insert(1);
+    let id = |n: u128| ItemId::from_bytes(n.to_be_bytes());
     // Every item named is loaded: their pages are read again in place.
-    open.apply(Reaction::ReloadNow, Some([0].into()));
+    open.items_changed(&[id(1)], &[ApiPlace::All], Some(1), 1);
     assert!(open.refresh.contains(&0));
     assert!(!open.state.may_have_changed);
     assert!(open.items.learned, "nothing moved under the viewer");
     // One is not loaded: it may have changed.
-    open.apply(Reaction::ReloadNow, None);
+    open.items_changed(&[id(9)], &[ApiPlace::All], Some(1), 1);
     assert!(open.state.may_have_changed);
     // A tag made by typing is left alone while a viewer is open, not while none is.
     let mut tags = Data::new(Place::Tags, None);
@@ -957,4 +979,166 @@ fn one_that_failed_for_another_reason_is_not_read_again() {
     heard_connected(&mut data);
     assert_eq!(data.generation, 1);
     assert!(matches!(data.state.status, GridStatus::Failed { .. }));
+}
+
+fn counted(id: i64, item_count: u64) -> Tile {
+    let Tile::Child { mut child } = child(id) else {
+        unreachable!()
+    };
+    child.item_count = Some(item_count);
+    Tile::Child { child }
+}
+
+/// The places that have children.
+const WITH_CHILDREN: [Place; 4] = [
+    Place::Collections,
+    Place::Tags,
+    Place::Collection { id: 1 },
+    Place::Tag { id: 1 },
+];
+
+/// A grid of `place` with `count` children, the pages they are in loaded, and in a place
+/// with items the item 0.
+fn with_children(place: Place, count: i64) -> Data {
+    let mut data = Data::new(place, None);
+    data.info = Step::Done;
+    data.fields = Step::Done;
+    data.children.learned = true;
+    data.children.total = Some(count as u64);
+    let ids: Vec<i64> = (0..count).collect();
+    for (at, ids) in ids.chunks(PAGE as usize).enumerate() {
+        let tiles = ids.iter().map(|id| counted(*id, 5)).collect();
+        data.store(ListKind::Children, at as u32, tiles);
+    }
+    if data.has_items {
+        data.items.learned = true;
+        data.items.total = Some(1);
+        data.store(ListKind::Items, 0, page(0, 1));
+    }
+    data.shown = Some((0, 20));
+    data.derive();
+    assert!(data.plan().is_empty());
+    data
+}
+
+/// Another device's change of the item 0.
+fn item_changed(data: &mut Data) {
+    let item = ItemId::from_bytes(0u128.to_be_bytes());
+    data.items_changed(&[item], &[ApiPlace::All], Some(2), 1);
+    data.follow_up();
+}
+
+/// Has the reads `jobs` of items answered as the library has them.
+fn items_as_they_are(data: &mut Data, jobs: &[(ListKind, u32)]) {
+    for (kind, at) in jobs {
+        if *kind == ListKind::Items {
+            data.answered((1, 0), ListKind::Items, *at, answer(1, page(0, 1)));
+        }
+    }
+}
+
+#[test]
+fn a_change_of_items_has_the_childrens_counts_read_again_in_place() {
+    for place in WITH_CHILDREN {
+        let mut data = with_children(place, 3);
+        let version = data.state.tiles_version;
+        item_changed(&mut data);
+        assert_eq!(data.tile_at(0), counted(0, 5), "what is shown stays");
+        let jobs = pages(&data.plan());
+        assert!(jobs.contains(&(ListKind::Children, 0)), "{place:?}");
+        items_as_they_are(&mut data, &jobs);
+        let tiles = [(0, 6), (1, 5), (2, 4)].map(|(id, count)| counted(id, count));
+        data.answered(
+            (1, 0),
+            ListKind::Children,
+            0,
+            answer(3, tiles.clone().into()),
+        );
+        data.follow_up();
+        assert_eq!(data.tiles(0, 3), tiles, "{place:?}");
+        assert!(data.state.tiles_version > version);
+        assert!(!data.state.may_have_changed, "{place:?}");
+        assert!(data.plan().is_empty(), "read once");
+    }
+}
+
+#[test]
+fn a_burst_of_changes_costs_one_read_of_the_children_out_and_one_after_it() {
+    for place in WITH_CHILDREN {
+        let mut data = with_children(place, 3);
+        let mut reads = 0;
+        let mut read = |data: &mut Data| {
+            let jobs = pages(&data.plan());
+            reads += jobs.iter().filter(|j| j.0 == ListKind::Children).count();
+            items_as_they_are(data, &jobs);
+        };
+        for _ in 0..30 {
+            item_changed(&mut data);
+            read(&mut data);
+        }
+        let tiles: Vec<Tile> = (0..3).map(|id| counted(id, 5)).collect();
+        for _ in 0..2 {
+            data.answered((1, 0), ListKind::Children, 0, answer(3, tiles.clone()));
+            read(&mut data);
+        }
+        assert_eq!(reads, 2, "{place:?}");
+        assert!(data.children.in_flight.is_empty());
+    }
+}
+
+#[test]
+fn a_child_added_gone_or_moved_or_a_failed_read_leaves_the_tiles_and_may_have_changed() {
+    let counted = |ids: &[i64]| ids.iter().map(|id| counted(*id, 6)).collect::<Vec<_>>();
+    for answered in [
+        answer(4, counted(&[0, 1, 2, 3])),
+        answer(2, counted(&[0, 2])),
+        answer(3, counted(&[1, 0, 2])),
+        no_answer(),
+    ] {
+        let mut data = with_children(Place::Tags, 3);
+        let before = data.tiles(0, 3);
+        item_changed(&mut data);
+        assert_eq!(pages(&data.plan()), [(ListKind::Children, 0)]);
+        data.answered((1, 0), ListKind::Children, 0, answered);
+        assert!(data.state.may_have_changed);
+        assert_eq!(data.tiles(0, 3), before);
+        assert!(data.plan().is_empty(), "not asked for in a loop");
+    }
+}
+
+#[test]
+fn the_children_shown_and_beside_are_read_again_and_the_others_when_they_are_shown() {
+    let mut data = with_children(Place::Collections, 500);
+    item_changed(&mut data);
+    let both = [(ListKind::Children, 0), (ListKind::Children, 1)];
+    assert_eq!(pages(&data.plan()), both);
+    for at in [0, 1] {
+        let tiles = data.children.pages[&at].tiles.clone();
+        data.answered((1, 0), ListKind::Children, at, answer(500, tiles));
+    }
+    assert!(data.plan().is_empty());
+    data.shown = Some((400, 20));
+    assert_eq!(
+        pages(&data.plan()),
+        [(ListKind::Children, 4), (ListKind::Children, 3)]
+    );
+}
+
+#[test]
+fn a_reload_takes_the_children_as_they_are() {
+    let mut data = with_children(Place::Collections, 150);
+    data.shown = Some((0, 120));
+    item_changed(&mut data);
+    data.begin_generation(true);
+    data.fields = Step::Done;
+    // Two are new, at the front.
+    let read = |from: i64, to: i64| answer(152, (from..to).map(|id| counted(id - 2, 5)).collect());
+    assert_eq!(pages(&data.plan()), [(ListKind::Children, 0)]);
+    data.answered((2, 0), ListKind::Children, 0, read(0, 100));
+    assert_eq!(pages(&data.plan()), [(ListKind::Children, 1)]);
+    data.answered((2, 0), ListKind::Children, 1, read(100, 152));
+    data.follow_up();
+    assert!(!data.state.may_have_changed);
+    assert_eq!(data.tile_at(101), counted(99, 5));
+    assert!(data.plan().is_empty());
 }

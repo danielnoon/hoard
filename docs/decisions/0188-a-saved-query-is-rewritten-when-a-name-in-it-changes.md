@@ -1,4 +1,4 @@
-# 0187: A saved query is rewritten when a name in it changes
+# 0188: A saved query is rewritten when a name in it changes
 
 - Date: 2026-12-28
 - Status: Accepted

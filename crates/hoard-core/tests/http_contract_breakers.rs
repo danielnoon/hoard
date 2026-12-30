@@ -12,7 +12,7 @@ use hoard_core::http::{
 
 /// Runs `case` against `client` and expects it to fail with a detail containing `why`.
 async fn expect_failure(case: &str, why: &str, client: impl HttpClient + 'static) {
-    match run_http_contract_case(case.to_owned(), Arc::new(client)).await {
+    match run_http_contract_case(case.to_owned(), Arc::new(client), None).await {
         Err(HttpContractFailure::Failed { detail }) if detail.contains(why) => {}
         other => panic!("{case} should have failed with {why:?}, got {other:?}"),
     }

@@ -65,7 +65,19 @@ pub struct Core {
 
 impl Core {
     pub fn new() -> std::io::Result<Core> {
+        Core::built_by(tokio::runtime::Builder::new_multi_thread())
+    }
+
+    /// A core of one worker thread, for tests of what must not hold one up: whatever does
+    /// leaves the core with none.
+    #[cfg(test)]
+    pub(crate) fn of_one_worker() -> Core {
         let mut builder = tokio::runtime::Builder::new_multi_thread();
+        builder.worker_threads(1);
+        Core::built_by(builder).expect("a runtime of one worker builds")
+    }
+
+    fn built_by(mut builder: tokio::runtime::Builder) -> std::io::Result<Core> {
         builder.enable_time().thread_name("hoard-core");
         // The desktop's reqwest client needs the I/O driver; the Android library has no
         // client of its own in Rust and links no sockets.
@@ -190,6 +202,19 @@ struct Paused {
     handle: tokio::runtime::Handle,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     driver: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Runs `work`, which may wait for a disk, for the platform or for a lock held through
+/// either, without holding up the core: on a worker of a multi-thread runtime the worker's
+/// other tasks go on on another thread meanwhile. On any other thread, an app's say, it
+/// just runs. It may be nested. Its callers are synchronous, and what they do together is
+/// not cut short by their task's end, as it could be between two `spawn_blocking`s.
+pub(crate) fn blocking<R>(work: impl FnOnce() -> R) -> R {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current().map(|runtime| runtime.runtime_flavor()) {
+        Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
+        _ => work(),
+    }
 }
 
 /// A task spawned by [`Core::spawn`]. Dropping it aborts the task, which drops whatever

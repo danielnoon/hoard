@@ -8,7 +8,7 @@ use std::time::Duration;
 use hoard_api::{API_VERSION, Proof, ServerInfo};
 use hoard_core::addresses::AddressGate;
 use hoard_core::api::{ApiClient, ClientError};
-use hoard_core::http::testing::{HANG, MemoryHttpClient, Route, ScriptedServer};
+use hoard_core::http::testing::{At, GatedClient, HANG, MemoryHttpClient, Route, ScriptedServer};
 use hoard_core::http::{
     HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
     StreamTimeouts,
@@ -667,55 +667,15 @@ async fn listeners_are_called_in_order_one_at_a_time_on_a_core_thread() {
     second.stop().await;
 }
 
-/// The platform's client, but a `DELETE` (a revoke) waits for the test to let it go.
-struct Gated {
-    inner: Arc<dyn HttpClient>,
-    reached: Arc<tokio::sync::Notify>,
-    gate: Arc<tokio::sync::Notify>,
-}
-
-#[async_trait::async_trait]
-impl HttpClient for Gated {
-    async fn send(
-        &self,
-        request: HttpRequest,
-        timeout: Duration,
-    ) -> Result<HttpResponse, HttpError> {
-        let revoke = request.method == HttpMethod::Delete;
-        if revoke {
-            self.reached.notify_one();
-            self.gate.notified().await;
-        }
-        self.inner.send(request, timeout).await
-    }
-
-    async fn open(
-        &self,
-        request: HttpRequest,
-        timeouts: StreamTimeouts,
-    ) -> Result<OpenResponse, HttpError> {
-        self.inner.open(request, timeouts).await
-    }
-}
-
 #[tokio::test]
 async fn forgetting_a_library_paired_again_meanwhile_leaves_the_new_pairing() {
     let harness = Harness::start().await;
     let dir = Scratch::new();
     let secrets = Arc::new(MemorySecretStore::new());
-    let (reached, gate) = (
-        Arc::new(tokio::sync::Notify::new()),
-        Arc::new(tokio::sync::Notify::new()),
-    );
-    let core = core_in(
-        &dir,
-        Arc::new(Gated {
-            inner: harness.tcp(),
-            reached: reached.clone(),
-            gate: gate.clone(),
-        }),
-        &secrets,
-    );
+    let gated = GatedClient::new(harness.tcp());
+    // A revoke, which is the only `DELETE`, waits for the test to let it go.
+    let revoke = gated.hold(HttpMethod::Delete, "", At::Send);
+    let core = core_in(&dir, gated, &secrets);
     let one = core
         .pair(device_link(&harness).await, "One".into())
         .await
@@ -725,12 +685,12 @@ async fn forgetting_a_library_paired_again_meanwhile_leaves_the_new_pairing() {
         let (core, id) = (core.clone(), one.id.clone());
         tokio::spawn(async move { core.forget(id).await })
     };
-    reached.notified().await;
+    revoke.reached(1).await;
     // While the revoke waits, the same library is paired again, as another device.
     core.pair(device_link(&harness).await, "Two".into())
         .await
         .unwrap();
-    gate.notify_one();
+    revoke.release();
     assert_eq!(forgetting.await.unwrap(), Ok(true));
 
     let state = core.state();

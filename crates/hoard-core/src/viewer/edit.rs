@@ -14,9 +14,6 @@ use crate::api::ClientError;
 use crate::http::HttpError;
 use crate::upload_queue::TagToAdd;
 
-/// The longest tag name, in characters, as the server keeps it.
-const MAX_TAG_NAME_CHARS: usize = 128;
-
 /// The longest web address, in characters, as the server keeps it.
 const MAX_URL_CHARS: usize = 2048;
 
@@ -44,7 +41,8 @@ pub enum EditError {
 pub enum ValueProblem {
     /// A tag's name that is blank.
     Empty,
-    /// A tag's name over 128 characters, a web address over 2048.
+    /// A web address over 2048 characters. A tag's name too long is the library's to
+    /// refuse: [`EditError::Refused`].
     TooLong,
     /// In a tag's name.
     ControlCharacter,
@@ -100,14 +98,12 @@ impl From<ClientError> for EditError {
     }
 }
 
-/// Checks a tag's name as the server does, and answers it as it is sent: trimmed.
+/// Checks a tag's name as the server does, but for its length, and answers it as it is
+/// sent: trimmed. The server counts the length in NFC, so it alone judges it.
 pub fn check_tag_name(text: &str) -> Result<String, ValueProblem> {
     let name = text.trim();
     if name.is_empty() {
         return Err(ValueProblem::Empty);
-    }
-    if name.chars().count() > MAX_TAG_NAME_CHARS {
-        return Err(ValueProblem::TooLong);
     }
     if name.chars().any(char::is_control) {
         return Err(ValueProblem::ControlCharacter);

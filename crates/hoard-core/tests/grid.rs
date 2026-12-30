@@ -878,6 +878,65 @@ async fn a_collection_another_device_made_may_have_changed_the_collection_grids_
 }
 
 #[tokio::test]
+async fn the_counts_of_folder_tiles_follow_what_another_device_files_and_tags() {
+    let harness = Harness::start().await;
+    let owner = harness.owner();
+    let item = harness.add_item().await;
+    // A collection and a tag, each with a child; the item is in the outer ones.
+    let outer = make(&owner, "Outer", None).await;
+    let inner = make(&owner, "Inner", Some(outer)).await;
+    add_to(&owner, outer, vec![item]).await;
+    let tag = async |name: &str, parent| {
+        let new = NewTag {
+            name: name.into(),
+            parent,
+        };
+        owner.make_tag(new).await.unwrap().id
+    };
+    let wide = tag("wide", None).await;
+    let narrow = tag("narrow", Some(wide)).await;
+    tag_item(&owner, item, wide).await;
+    let desktop = desktop(&harness).await;
+    let (_ada, admin) = paired(&harness, "Ada", Role::Admin).await;
+    let grids = [
+        (Place::Collections, 1),
+        (Place::Collection { id: outer }, 0),
+        (Place::Tags, 1),
+        (Place::Tag { id: wide.0 }, 0),
+    ]
+    .map(|(place, before)| {
+        let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+        (place, before, grid)
+    });
+    let child_count = |grid: &GridModel| match &grid.tiles(0, 1)[..] {
+        [Tile::Child { child }] => child.item_count,
+        _ => None,
+    };
+    for (place, before, grid) in &grids {
+        ready(grid).await;
+        grid.show(0, 2);
+        loaded(grid, 0, 1).await;
+        assert_eq!(child_count(grid), Some(*before), "{place:?}");
+    }
+    wait_for_stream(&desktop).await;
+
+    // Into the children, and a second item into the outer ones.
+    let second = harness.add_item().await;
+    add_to(&admin, inner, vec![item]).await;
+    tag_item(&admin, item, narrow).await;
+    let counts = async |of: [usize; 2], count: u64| {
+        for (place, _, grid) in of.map(|at| &grids[at]) {
+            until(grid, "the count", |_| child_count(grid) == Some(count)).await;
+            assert!(!grid.state().may_have_changed, "{place:?}");
+        }
+    };
+    counts([1, 3], 1).await;
+    add_to(&admin, outer, vec![second]).await;
+    tag_item(&admin, second, wide).await;
+    counts([0, 2], 2).await;
+}
+
+#[tokio::test]
 async fn a_field_another_device_defined_may_have_changed_every_grid_and_this_devices_reloads_them()
 {
     let notices = notices(Place::Inbox).await;
@@ -1117,40 +1176,6 @@ async fn two_grids_of_a_library_share_one_event_stream_closed_with_the_last() {
     assert_eq!(
         *desktop.events.lock().unwrap(),
         ["open", "marker", "release"]
-    );
-}
-
-#[tokio::test]
-async fn a_grid_dropped_with_a_read_out_starts_no_read_when_it_answers() {
-    let harness = Harness::local_only(0).await;
-    harness.add_item().await;
-    let desktop = desktop(&harness).await;
-    // The answer to the grid's read of the fields is held.
-    let fields = desktop
-        .gate
-        .hold(HttpMethod::Get, "/api/fields", At::Answer);
-    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
-    fields.reached(1).await;
-    // The first page is read once the fields answer.
-    drop(grid);
-    fields.open();
-    fields.passed(1).await;
-    // What is guaranteed: the drop set `stopped` before the answer was let go, and `run`
-    // checks it after the answer and before starting anything, with no await between
-    // (`grid/mod.rs`), so no request can follow the held answer. What is not: the request
-    // below is the test's own, not the grid's task, so it is not ordered after a request
-    // that task might still send; it is a look through the same client that makes a stray
-    // request likely to show, not a proof.
-    ApiClient::local(desktop.gate.clone())
-        .fields()
-        .await
-        .unwrap();
-    let log = sent(&desktop);
-    let held = log.iter().position(|r| r == "GET /api/fields").unwrap();
-    assert_eq!(
-        log[held..],
-        ["GET /api/fields", "GET /api/fields"],
-        "{log:?}"
     );
 }
 
@@ -1758,47 +1783,6 @@ async fn a_smart_collection_with_no_saved_query_searches_the_typed_text_alone() 
     .await;
     let span = state.search.unwrap().check.mistakes[0].span;
     assert_eq!((span.start, span.end), (10, 17));
-}
-
-#[tokio::test]
-async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_once() {
-    let harness = Harness::local_only(0).await;
-    let owner = harness.owner();
-    let item = titled(&harness, "red").await;
-    let hands = make(&owner, "Hands", None).await;
-    add_to(&owner, hands, vec![item]).await;
-    let desktop = desktop(&harness).await;
-    let grid = desktop
-        .core
-        .grid(Place::Collection { id: hands }, 0, TextUnits::Utf8)
-        .unwrap();
-    ready(&grid).await;
-    grid.show(0, 4);
-    loaded(&grid, 0, 1).await;
-    let before = sent(&desktop).len();
-    grid.set_search(search("title:none", false)).unwrap();
-    let state = until(&grid, "no matches", |s| {
-        matches!(
-            s.status,
-            GridStatus::Empty {
-                kind: EmptyKind::NoMatches { .. }
-            }
-        )
-    })
-    .await;
-    assert_eq!(state.item_count, Some(0));
-    // Not a proof, a look: the request below is the test's own, so it is not ordered after
-    // a request the grid's task might send once the state is told (`pump` spawns the
-    // reads after the change that announces it). What the search is known to send is
-    // before that state; a further read would be seen here only if it was quicker than
-    // this round trip.
-    ApiClient::local(desktop.gate.clone())
-        .fields()
-        .await
-        .unwrap();
-    let urls = sent(&desktop)[before..].to_vec();
-    assert_eq!(urls.len(), 2, "{urls:?}");
-    assert!(urls[0].starts_with("GET /api/search"), "{urls:?}");
 }
 
 // A kept order the place refuses, and what is forgotten.

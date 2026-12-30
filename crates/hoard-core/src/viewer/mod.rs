@@ -10,6 +10,7 @@
 //! grid's model: once the app drops that, the grid reads no more.
 
 use std::collections::{HashMap, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -50,6 +51,9 @@ pub trait ViewerListener: Send + Sync {
     fn on_change(&self, state: ViewerState) -> Result<(), ListenerError>;
 }
 
+/// The most reads of the item in flight at once.
+const READS_OUT: usize = 2;
+
 /// Which item the viewer is on.
 #[derive(Debug, Clone, Copy)]
 enum Target {
@@ -84,8 +88,13 @@ struct Data {
     version: u64,
     /// Counts the items moved to; an answer made for an earlier one is dropped.
     step: u64,
-    /// Counts the reads of the current item; only the last one's answer is taken.
+    /// Counts the reads of the current item wanted; only the last one's answer is taken,
+    /// whether that one has started yet or waits.
     reads: u64,
+    /// The last read wanted has not started: [`READS_OUT`] others were out.
+    waiting: bool,
+    /// The reads started, of any step, that have not ended.
+    reads_out: usize,
     target: Target,
     read: ReadStep,
     /// The item changed: read it again, leaving what is shown until it answers.
@@ -168,6 +177,15 @@ impl Data {
             self.show_details(id, details);
         }
     }
+
+    /// The edits of `id` not yet answered are fewer: where the state shows it, shows its
+    /// last read with those left, and asks for a new one.
+    fn show_again(&mut self, id: ItemId) {
+        if self.shown() == Some(id) {
+            self.show_base(id);
+            self.reread = true;
+        }
+    }
 }
 
 /// A read of the current item to start.
@@ -224,9 +242,11 @@ impl Inner {
             job
         };
         if let Some(job) = job {
-            let inner = self.clone();
-            self.core
-                .spawn_detached(async move { inner.run(job).await });
+            let out = ReadOut(self.clone());
+            self.core.spawn_detached(async move {
+                let out = out;
+                out.0.run(job).await;
+            });
         }
     }
 
@@ -291,13 +311,21 @@ impl Inner {
                 grid_failure = counts.failure.or(tile_failure);
             }
         }
-        let job = match data.shown() {
-            Some(id) if data.reread || (data.absent.is_none() && data.read == ReadStep::Needed) => {
-                if data.read == ReadStep::Needed {
-                    data.read = ReadStep::Out;
-                }
-                data.reread = false;
-                data.reads += 1;
+        let shown = data.shown();
+        if shown.is_some()
+            && (data.reread || (data.absent.is_none() && data.read == ReadStep::Needed))
+        {
+            if data.read == ReadStep::Needed {
+                data.read = ReadStep::Out;
+            }
+            data.reread = false;
+            data.reads += 1;
+            data.waiting = true;
+        }
+        let job = match shown {
+            Some(id) if data.waiting && data.reads_out < READS_OUT => {
+                data.waiting = false;
+                data.reads_out += 1;
                 Some(Job {
                     step: data.step,
                     read: data.reads,
@@ -325,7 +353,7 @@ impl Inner {
         job
     }
 
-    async fn run(self: Arc<Self>, job: Job) {
+    async fn run(self: &Arc<Self>, job: Job) {
         let answer = self.read_item(job.id, job.fields).await;
         let trash_ok = self
             .grid
@@ -441,6 +469,7 @@ impl Inner {
             data.state.details = None;
             data.read = ReadStep::Needed;
             data.reread = false;
+            data.waiting = false;
             data.read_failure = None;
             data.absent = None;
         });
@@ -511,8 +540,12 @@ impl Inner {
             }
         });
         if start {
-            self.core
-                .spawn_detached(send_edits(self.clone(), client, id));
+            self.core.spawn_detached(send_edits(Sending {
+                inner: self.clone(),
+                client,
+                id,
+                ended: false,
+            }));
         }
         Ok(wait)
     }
@@ -536,12 +569,9 @@ impl Inner {
                 Err(EditError::Refused { .. }) => data.fields_stale = true,
                 Err(_) => {}
             }
-            if data.shown() == Some(id) {
-                // What failed is put back. The read again starts in this change and
-                // counts, so a read begun before the answer is dropped.
-                data.show_base(id);
-                data.reread = true;
-            }
+            // What failed is put back. The read again starts in this change and counts, so
+            // a read begun before the answer is dropped.
+            data.show_again(id);
         });
         if let Some(answer) = answer {
             let _ = answer.send(result);
@@ -565,9 +595,55 @@ impl states::Observer for Inner {
     }
 }
 
-/// Sends the edits of the item `id` one at a time, in the order they were taken, until
-/// none is left.
-async fn send_edits(inner: Arc<Inner>, client: ApiClient, id: ItemId) {
+/// A read of the item that is out. Its end, by a panic too, gives its place to the read
+/// that waits for one.
+struct ReadOut(Arc<Inner>);
+
+impl Drop for ReadOut {
+    fn drop(&mut self) {
+        // A poisoned lock is left: a panic that leaves this drop would end the app.
+        if self.0.data.is_poisoned() {
+            return;
+        }
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            self.0.update(|data| data.reads_out -= 1);
+        }));
+    }
+}
+
+/// The edits of one item while their sender runs. When the sender ends by a panic, or with
+/// the core, they go with it: what they showed is put back, their futures are answered
+/// `Failed`, and a later edit starts a new sender.
+struct Sending {
+    inner: Arc<Inner>,
+    client: ApiClient,
+    id: ItemId,
+    /// The sender took its queue out itself; one there now is another sender's.
+    ended: bool,
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        // A poisoned lock is left: a panic that leaves this drop would end the app.
+        if self.ended || self.inner.data.is_poisoned() {
+            return;
+        }
+        let mut left = None;
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            self.inner.update(|data| {
+                left = data.pending.remove(&self.id);
+                data.show_again(self.id);
+            });
+        }));
+        // With the lock released: this wakes the futures that wait.
+        drop(left);
+    }
+}
+
+/// Sends the edits of one item one at a time, in the order they were taken, until none is
+/// left.
+async fn send_edits(mut sending: Sending) {
+    let (inner, client, id) = (sending.inner.clone(), sending.client.clone(), sending.id);
     loop {
         let change = {
             let mut data = inner.data.lock().expect("viewer lock");
@@ -575,6 +651,7 @@ async fn send_edits(inner: Arc<Inner>, client: ApiClient, id: ItemId) {
                 Some(next) => next.change.clone(),
                 None => {
                     data.pending.remove(&id);
+                    sending.ended = true;
                     return;
                 }
             }
@@ -735,6 +812,8 @@ impl ItemViewer {
                 version: 1,
                 step: 1,
                 reads: 0,
+                waiting: false,
+                reads_out: 0,
                 target,
                 read: ReadStep::Needed,
                 reread: false,
@@ -885,11 +964,12 @@ impl ItemViewer {
     }
 }
 
-/// The answer to an edit; the wait ends unanswered only when the core stopped.
+/// The answer to an edit; the wait ends unanswered only when the task that sends it
+/// panicked or the core stopped.
 async fn answer_of(wait: oneshot::Receiver<Result<(), EditError>>) -> Result<(), EditError> {
     wait.await.unwrap_or_else(|_| {
         Err(EditError::Failed {
-            detail: "the core stopped".into(),
+            detail: "the task that sent it panicked, or the core stopped".into(),
         })
     })
 }

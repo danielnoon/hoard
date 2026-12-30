@@ -367,47 +367,70 @@ async fn the_stream_resumes_after_the_body_ends_and_after_it_is_lost() {
     }
 }
 
-#[tokio::test]
-async fn a_4xx_ends_the_stream_and_no_further_request_is_made() {
-    for (status, code, expected) in [
-        (401, "unauthenticated", ErrorCode::Unauthenticated),
-        (403, "forbidden", ErrorCode::Forbidden),
-        (404, "not_found", ErrorCode::NotFound),
-    ] {
-        let platform = Platform::new(vec![Open::Answer {
-            status,
-            content_type: Some("application/json"),
-            body: refused_body(code),
-        }]);
-        let core = Core::paused();
-        let (events, mut updates) = started(&platform, &core);
-        let mut last = next(&mut updates).await;
-        while !matches!(last, Update::Connection(Connection::Ended { .. })) {
-            last = next(&mut updates).await;
+/// Waits until an attempt has reached `platform`, whose gate holds it.
+async fn attempt_reached(platform: &Platform) {
+    tokio::time::timeout(HANG, async {
+        while platform.gate.receiver_count() == 0 {
+            tokio::task::yield_now().await;
         }
-        let Update::Connection(Connection::Ended { error }) = last else {
-            unreachable!()
-        };
-        assert!(
-            matches!(&error, ClientError::Refused { status: s, code: c, .. } if *s == status && *c == expected),
-            "{error:?}"
-        );
-        assert_eq!(events.connection(), Connection::Ended { error });
-        assert_eq!(updates.next().await, None);
-        // The sentinel for "no further request": on the paused core this sleep ends
-        // only after every timer due before it has fired, so a retry the task had
-        // scheduled would have opened by then.
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "a sentinel on the paused core: the sleep ends only after every timer before it has run"
-        )]
-        core.run(tokio::time::sleep(SETTINGS.longest_wait * 2))
-            .await
-            .unwrap();
-        assert_eq!(platform.requests().len(), 1);
-        // The answer's body was released.
-        assert_eq!(platform.released.load(Ordering::SeqCst), 1);
+    })
+    .await
+    .expect("the attempt began");
+}
+
+/// An answer that refuses the stream with `status`.
+fn refusing(status: u16) -> Open {
+    let code = match status {
+        401 => "unauthenticated",
+        403 => "forbidden",
+        404 => "not_found",
+        _ => "unavailable",
+    };
+    Open::Answer {
+        status,
+        content_type: Some("application/json"),
+        body: refused_body(code),
     }
+}
+
+#[tokio::test]
+async fn a_401_ends_the_stream_and_no_further_request_is_made() {
+    let platform = Platform::new(vec![refusing(401)]);
+    let core = Core::paused();
+    let (events, mut updates) = started(&platform, &core);
+    let mut last = next(&mut updates).await;
+    while !matches!(last, Update::Connection(Connection::Ended { .. })) {
+        last = next(&mut updates).await;
+    }
+    let Update::Connection(Connection::Ended { error }) = last else {
+        unreachable!()
+    };
+    assert!(
+        matches!(
+            &error,
+            ClientError::Refused {
+                status: 401,
+                code: ErrorCode::Unauthenticated,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    assert_eq!(events.connection(), Connection::Ended { error });
+    assert_eq!(updates.next().await, None);
+    // The sentinel for "no further request": on the paused core this sleep ends
+    // only after every timer due before it has fired, so a retry the task had
+    // scheduled would have opened by then.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a sentinel on the paused core: the sleep ends only after every timer before it has run"
+    )]
+    core.run(tokio::time::sleep(SETTINGS.longest_wait * 2))
+        .await
+        .unwrap();
+    assert_eq!(platform.requests().len(), 1);
+    // The answer's body was released.
+    assert_eq!(platform.released.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -535,52 +558,90 @@ async fn the_wait_starts_over_once_a_stream_stayed_open_for_the_longest_wait() {
 }
 
 #[tokio::test]
-async fn a_408_and_a_429_are_retried_with_backoff_and_a_401_ends_the_stream() {
-    for status in [408, 429] {
-        let answer = || Open::Answer {
-            status,
-            content_type: Some("application/json"),
-            body: refused_body("unavailable"),
-        };
-        let platform = Platform::new(vec![answer(), answer(), stream(vec![Read::Silent])]);
+async fn any_other_4xx_is_tried_again_with_backoff_until_the_server_takes_the_stream() {
+    for status in [403, 404, 408, 410, 429] {
+        let platform = Platform::new(vec![
+            refusing(status),
+            refusing(status),
+            refusing(status),
+            stream(vec![Read::Silent]),
+        ]);
         let core = Core::paused();
-        let (events, mut updates) = started(&platform, &core);
-        let mut errors = Vec::new();
+        let (_events, mut updates) = started(&platform, &core);
         let mut seen = Vec::new();
-        while platform.requests().len() < 3 || errors.len() < 2 {
-            match next(&mut updates).await {
-                Update::Connection(Connection::Retrying {
+        for connection in states_until(&mut updates, |c| *c == Connection::Connected).await {
+            match connection {
+                Connection::Retrying {
                     error,
                     next_attempt_in,
-                }) => {
-                    errors.push(error);
+                } => {
+                    assert!(
+                        matches!(&error, ClientError::Refused { status: s, .. } if *s == status),
+                        "{error:?}"
+                    );
                     seen.push(next_attempt_in);
                 }
-                Update::Connection(Connection::Ended { error }) => panic!("ended: {error:?}"),
-                _ => {}
+                Connection::Connecting | Connection::Connected => {}
+                other => panic!("{status}: {other:?}"),
             }
         }
-        assert!(
-            errors
-                .iter()
-                .all(|e| matches!(e, ClientError::Refused { status: s, .. } if *s == status)),
-            "{errors:?}"
-        );
-        assert_waits(&seen, &[20, 40]);
-        assert!(!matches!(events.connection(), Connection::Ended { .. }));
+        assert_waits(&seen, &[20, 40, 80]);
+        assert_eq!(platform.requests().len(), 4);
     }
-    // Any other 4xx still ends it; see `a_4xx_ends_the_stream_and_no_further_request_is_made`.
-    let platform = Platform::new(vec![Open::Answer {
-        status: 401,
-        content_type: Some("application/json"),
-        body: refused_body("unauthenticated"),
-    }]);
+}
+
+#[tokio::test]
+async fn an_answer_to_another_request_changes_nothing_after_a_refusal() {
+    let platform = Platform::new(vec![
+        refusing(403),
+        refusing(404),
+        stream(vec![Read::Silent]),
+    ]);
     let core = Core::paused();
-    let (_events, mut updates) = started(&platform, &core);
-    while !matches!(
-        next(&mut updates).await,
-        Update::Connection(Connection::Ended { .. })
-    ) {}
+    // The library was answering when it refused the stream: more answers say nothing new.
+    let events = EventStream::start_hooked(&core, client(&platform), HOUR, |shared| {
+        shared.answered(true);
+        shared.answered(false);
+    });
+    let mut updates = events.subscribe();
+    // Nor does one that comes while the attempt is made.
+    attempt_reached(&platform).await;
+    events.answered(true);
+    platform.open_gate();
+    let seen = states_until(&mut updates, |c| *c == Connection::Connected).await;
+    assert!(
+        matches!(
+            &seen[..],
+            [
+                Connection::Connecting,
+                Connection::Retrying { .. },
+                Connection::Retrying { .. },
+                Connection::Connected
+            ]
+        ),
+        "{seen:?}"
+    );
+    let at = platform.opened_at.lock().unwrap().clone();
+    for two in at.windows(2) {
+        assert!(two[1] - two[0] >= HOUR.first_wait * 4 / 5, "{at:?}");
+    }
+}
+
+#[tokio::test]
+async fn retry_now_ends_the_wait_after_a_refusal() {
+    let platform = Platform::new(vec![refusing(403), stream(vec![Read::Silent])]);
+    let core = Core::new().unwrap();
+    let events = EventStream::start_with(&core, client(&platform), HOUR);
+    let mut updates = events.subscribe();
+    platform.open_gate();
+    states_until(&mut updates, retrying).await;
+    events.answered(true);
+    assert!(retrying(&events.connection()));
+    events.retry_now();
+    assert_eq!(
+        states_until(&mut updates, |c| *c == Connection::Connected).await,
+        [Connection::Connected]
+    );
 }
 
 #[tokio::test]
@@ -1075,6 +1136,19 @@ fn settings_are_clamped_into_range() {
     assert_eq!(clamp(Duration::MAX, Duration::MAX), (hour, hour));
 }
 
+#[test]
+fn a_wait_doubles_up_to_the_longest_and_cannot_overflow() {
+    assert_eq!(
+        SETTINGS.after(SETTINGS.first_wait),
+        Duration::from_millis(40)
+    );
+    assert_eq!(
+        SETTINGS.after(Duration::from_millis(41)),
+        SETTINGS.longest_wait
+    );
+    assert_eq!(SETTINGS.after(Duration::MAX), SETTINGS.longest_wait);
+}
+
 #[tokio::test]
 async fn a_zero_first_wait_does_not_retry_in_a_tight_loop() {
     let platform = Platform::new((0..3).map(|_| refused()).collect());
@@ -1220,13 +1294,7 @@ async fn an_attempt_that_fails_after_an_answer_came_during_it_is_made_again_at_o
     let core = Core::new().unwrap();
     let events = EventStream::start_with(&core, client(&platform), HOUR);
     let mut updates = events.subscribe();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while platform.gate.receiver_count() == 0 {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the attempt began");
+    attempt_reached(&platform).await;
     events.answered(true);
     platform.open_gate();
     assert_eq!(

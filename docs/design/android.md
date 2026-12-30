@@ -988,7 +988,10 @@ brings and the plain HTTP the app's own [network security config](#network) perm
 
 One JUnit 4 test class, `HttpContractTest` in `src/contractTest/kotlin`, runs each case
 as its own test against one shared `OkHttpHttpClient`, and fails if the core reports no
-cases. Both test source sets of the build type read it:
+cases. The client is made with `onRead`, which it calls on the reading thread as it
+begins to block in a read of a body; the test passes it to the case's `ReadProbe`
+([core.md](core.md#the-contract-suite)), and the app passes nothing. Both test source
+sets of the build type read it:
 
 - **On the host's JVM**, as `./gradlew testHttpTestingUnitTest`, which
   `cargo xtask android` runs and so `cargo xtask check` and CI's `android` job do too

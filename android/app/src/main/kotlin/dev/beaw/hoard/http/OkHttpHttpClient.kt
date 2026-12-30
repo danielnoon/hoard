@@ -58,6 +58,11 @@ class OkHttpHttpClient(
      * that waits cannot starve the rest of the app, nor the rest the reads (issue #38).
      */
     private val blocking: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(BLOCKING_THREADS),
+    /**
+     * Called on the reading thread as it begins to block in a read of a response's body;
+     * the contract suite waits for it.
+     */
+    private val onRead: () -> Unit = {},
 ) : HttpClient {
 
     private val client: OkHttpClient = base.newBuilder()
@@ -80,6 +85,7 @@ class OkHttpHttpClient(
             exchanging(request) { exchange ->
                 exchange.blocking {
                     exchange.call.execute().use { response ->
+                        onRead()
                         HttpResponse(response.head(), response.body.bytes())
                     }
                 }
@@ -103,7 +109,8 @@ class OkHttpHttpClient(
             arrived.getAndSet(null)?.close()
             throw e
         }
-        val opened = OpenResponse(response.head(), OkHttpResponseBody(exchange, response, timeouts.idle))
+        val body = OkHttpResponseBody(exchange, response, timeouts.idle, onRead)
+        val opened = OpenResponse(response.head(), body)
         if (!currentCoroutineContext().isActive) {
             // Nobody will release a body the core is no longer waiting for.
             opened.body.release()
@@ -155,6 +162,7 @@ private class OkHttpResponseBody(
     private val exchange: Exchange,
     private val response: Response,
     private val idle: java.time.Duration,
+    private val onRead: () -> Unit,
 ) : ResponseBody {
 
     private val source = response.body.source()
@@ -173,6 +181,7 @@ private class OkHttpResponseBody(
                     if (exchange.released) throw HttpException.Cancelled()
                     reading = true
                 }
+                onRead()
                 val count = source.read(buffer, 0, buffer.size)
                 if (count == -1) {
                     close()

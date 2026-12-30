@@ -16,8 +16,8 @@ The log goes to standard error, one line per event, which the app that supervise
 server keeps. The server logs starting (with the library, its ID, the socket, the
 network listener's addresses, `on` when it has none to report or `off`, and the version),
 opening and closing the network
-listener, stopping and failures; per-request logging comes with the first slice that
-needs it.
+listener, the beginning and the end of a [database upgrade](#migrations), stopping and
+failures; per-request logging comes with the first slice that needs it.
 
 ## Library directory
 
@@ -111,6 +111,11 @@ named `NNNN-slug.sql`, listed in order in `db::migrations::MIGRATIONS`. The data
   reference. Enforcement is back on before the server serves.
 - The database is put in WAL mode after migrating, so a database the server refuses is
   left as it was.
+- A database that holds a library and has migrations pending is upgraded: the server logs
+  "upgrading the library's database" before the copy and, once every migration has
+  succeeded, "the library's database is upgraded"; a new or an up-to-date database logs
+  neither. The app that supervises the server sets no time limit between the two
+  (`hoard_api::serve::Upgrade`, which knows a line by how it ends).
 - Before it applies pending migrations to a database that already holds a library (a
   version of 1 or more), the server writes a complete copy of the database to
   `backups/hoard-<NNNN>.db` in the library, `NNNN` being the version the database is at,

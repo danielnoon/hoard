@@ -201,8 +201,9 @@ the place and scroll position last open. Nothing is asked and nothing is set up.
 
 - A server that has not answered five minutes after it was started is stopped, and the
   library could not start, with the reason "Hoard's server could not start" (owner,
-  2026-12-22, issue #132). The time is long because a database upgrade after an update
-  runs in it, and one that is stopped begins again.
+  2026-12-22, issue #132). While the server is upgrading the library's database after an
+  update, no time limit runs, and the five minutes run anew once it has finished (owner,
+  2026-12-29): an upgrade that is stopped begins again, and the person can quit.
 - The starting page, once shown, stays while the server is started again.
 - Copy Details copies the versions of the app and the server and the server's last
   lines of output, and a toast says "Details copied to clipboard".
@@ -3479,13 +3480,20 @@ picture is named.
 - **The list** (2): a `GtkPopover` from either, 390 sp wide, or the window's width less
   24 sp where that is smaller
   ([add-progress-narrow](mockups/gnome/add-progress-narrow.png) (2)). Its head is
-  "Adding 12 Files" ("12 Files Added" once done) and "Cancel All" while anything is
-  unfinished. While anything is unfinished the count is the running batch's files, the
+  "Adding 12 Files" and "Cancel All" while anything is unfinished. Once done it is "12
+  Files Added", "10 Files Added, 2 Failed" when some failed, and "2 Files Couldn't Be
+  Added" when every file did; a file already in the library counts as added (owner,
+  2026-12-29). While anything is unfinished the count is the running batch's files, the
   figure the sidebar's foot counts out of, though rows left from an earlier batch stay
   listed under it until cleared; once done it is the rows listed (owner's choice,
   2026-12-18, with `vm-formats`). Under it a scrolling list, a row per file: its kind's icon, name,
-  a second line, and what can be done. (A thumbnail in place of the icon needs the file's
-  picture, which the core's row does not carry before the item is added.)
+  a second line, and what can be done. Once a file's item is ready, its row, Added or
+  Already in the library, shows the item's thumbnail in the icon's place (owner,
+  2026-12-29): 32 sp square, cropped to fill, corners of 5 px. Items are read only while
+  the list is open, one at a time, in the list's order. The icon stays when the item has
+  no thumbnail or it cannot be fetched, which is tried again the next time the list opens.
+  (Before the item is ready there is no thumbnail: it would need the file's path, which
+  the core's row does not carry.)
 
 | State | Second line | At the row's end |
 |---|---|---|
@@ -3549,6 +3557,9 @@ picture is named.
 The question is an `AdwAlertDialog`: "Stop Adding Files?", "5 of 12 files have not been
 added yet. Closing Hoard now stops them, and they will have to be added again.", with
 "Keep Open", the default and what Escape does, and the destructive "Stop and Close".
+Until the person has moved the focus in it, Enter and Space keep Hoard open, as in the
+[question before a delete](#delete-permanently): in a narrow window the focus is on the
+destructive button by itself.
 The count is of the files waiting or uploading. A file being processed is not asked
 about: it is committed, and the server finishes it (the bundled server at its next
 start), when it appears in the library.

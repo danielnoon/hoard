@@ -195,8 +195,11 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   - A server whose core is not made five minutes after it was run (`ANSWER_DEADLINE`) is
     stopped in the same way, on a first start and on a restart, and the library could not
     start with "Hoard's server could not start"; Copy Details says the server was not
-    ready. A restarted server stopped so is not an exit in a row. The time is long
-    because a database upgrade runs in it.
+    ready. A restarted server stopped so is not an exit in a row.
+  - No time limit runs while the server upgrades the library's database, which it says
+    by two lines of its log ([server.md](server.md#migrations)): the wait in progress
+    loses its deadline at the first, and five minutes run anew from the second (owner,
+    2026-12-29). An upgrade has no limit of its own; the person can quit.
   - A starting page on screen stays when the server exits and is started again.
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
     running after 15 seconds (it drains for up to 10, and 3 more for a job's step) is killed and the app quits. One

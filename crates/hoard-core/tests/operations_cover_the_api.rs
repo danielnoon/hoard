@@ -12,7 +12,7 @@ use hoard_api::{
     CommitRequest, DeviceChange, FieldChange, FieldId, FieldType, GridQuery, InviteRequest,
     ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion, NewCollection,
     NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, Selection, SelectionChange,
-    TagChange, TagId, TagSuggestionsQuery, TagsQuery, UseCode, UserChange,
+    SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsQuery, UseCode, UserChange,
 };
 use hoard_core::api::{ApiClient, GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 use hoard_core::http::{
@@ -172,10 +172,16 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
         "change_items" => drop(
             client
                 .change_items(SelectionChange {
-                    of: Selection::Items(vec![item]),
+                    of: Some(Selection::Items(vec![item])),
                     inbox: Some(false),
-                    sensitive: None,
-                    trashed: None,
+                    ..SelectionChange::default()
+                })
+                .await,
+        ),
+        "summarise_items" => drop(
+            client
+                .summarise_items(SummaryRequest {
+                    of: Selection::Items(vec![item]),
                 })
                 .await,
         ),

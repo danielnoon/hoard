@@ -1054,7 +1054,8 @@
         "tags": [
           "items"
         ],
-        "summary": "Changes one thing for every item of a selection, in one write, all or none: puts them\nin the Inbox or takes them out, marks them sensitive or not, moves them to the Trash\nor restores them. The body has `of` and exactly one change. The selection is resolved\nin the same write. Passed over, with no error and nothing in the answer that says so:\nan item already as asked, an ID that is no item, and an item the caller does not see.\nAnswers what it changed, so that the opposite change over those items undoes it. The\nchange is told to every event stream that may see the items.",
+        "summary": "Changes one thing for every item of a selection, in one write, all or none. The body has\nexactly one change and, with every change but `restore`, `of`.",
+        "description": "- `inbox`, `sensitive`, `trashed` (`triage`): puts the items in the Inbox or takes them\n  out, marks them sensitive or not, moves them to the Trash or restores them.\n- `add_tag`, `remove_tag` (`edit_items`): gives the items a tag, or takes off one they\n  carry themselves. An ID that is no tag is `not_found`; a name no tag has makes a tag\n  at the root, which also needs `create_tags_and_collections`.\n- `field` (`edit_items`): sets one field, built-in or custom, or clears it with null, and\n  answers the values it replaced. `title` and `description` are not taken.\n- `restore` (`edit_items`): puts back the values a `field` change answered, whatever the\n  items hold now.\n\nThe selection is resolved in the same write. Passed over, with no error and nothing in\nthe answer that says so: an item already as asked, an ID that is no item, and an item\nthe caller does not see, a trashed one for a caller without `triage` among them.\nEverything in the Trash needs `triage`. Answers what it changed, so that the opposite\nchange over those items undoes it. The change is told to every event stream that may see\nthe items.",
         "operationId": "change_items",
         "requestBody": {
           "content": {
@@ -1103,6 +1104,11 @@
             "device": [
               "triage"
             ]
+          },
+          {
+            "device": [
+              "edit_items"
+            ]
           }
         ]
       }
@@ -1140,6 +1146,64 @@
           {
             "device": [
               "empty_trash"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/items/summary": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "What the items of a selection have in common: how many the caller sees, the tags every\none of them carries itself, and for each field an edit over a selection takes whether\nthey hold no value, the same one, or different ones. It names no item, and no tag that\nonly some carry. The selection is read as `PATCH /api/items` reads it, and refused as\nthere.",
+        "operationId": "summarise_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the items have in common",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelectionSummary"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`result_changed`: the smart collection's query is another by now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "view"
             ]
           }
         ]
@@ -4129,10 +4193,58 @@
         },
         "additionalProperties": false
       },
+      "FieldEdit": {
+        "type": "object",
+        "description": "A field to set, or clear, on every item of a selection.",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "A built-in key from [`EDITABLE_KEYS`] but `title` and `description`, or a custom\nfield's."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldValue",
+                "description": "The value; null clears the field."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "FieldId": {
         "type": "integer",
         "format": "int64",
         "description": "A custom field's ID. Never given again once the field is gone."
+      },
+      "FieldRestore": {
+        "type": "object",
+        "description": "What a [`FieldEdit`] answered it replaced, to put back.",
+        "required": [
+          "key",
+          "was"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key the field was edited by."
+          },
+          "was": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldWas"
+            },
+            "description": "The values and the items to put each on: together at most 100,000 items\n([`SELECTION_IDS`]), none of them named twice."
+          }
+        },
+        "additionalProperties": false
       },
       "FieldType": {
         "type": "string",
@@ -4164,6 +4276,34 @@
           }
         ],
         "description": "A field's value in JSON: a string (text, a URL, a choice's name), a number, an integer (a date's milliseconds, the rating) or a boolean (yes/no)."
+      },
+      "FieldWas": {
+        "type": "object",
+        "description": "A value of a field and the items that held it.",
+        "required": [
+          "value",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldValue",
+                "description": "The value; null for none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "GridAnswer": {
         "oneOf": [
@@ -4337,6 +4477,15 @@
             "description": "The snapshot: when the grid was first read, the newest added date in the place,\nor in a collection's own order the greatest position, or in the Trash, in every\nsort, the newest trashed date; or the one the request sent. Send it back with\nevery later range of the same grid; a reload leaves it out. Null when the place\nwas empty."
           }
         }
+      },
+      "Held": {
+        "type": "string",
+        "description": "Whether the items of a selection hold one value in a field.",
+        "enum": [
+          "none",
+          "same",
+          "mixed"
+        ]
       },
       "InviteRequest": {
         "type": "object",
@@ -4704,6 +4853,27 @@
             "format": "int64",
             "description": "How many items it changed: those that were not already as asked.",
             "minimum": 0
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagRef",
+                "description": "The tag `add_tag` gave; left out of the answer to any other change."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "was": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FieldWas"
+            },
+            "description": "The values `field` replaced, one entry for each value that was held, naming between\nthem exactly the items of `changed`, to be sent back as `restore`; null when they\nare too many or too long for that ([`SELECTION_WAS`]). Left out of the answer to any\nother change."
           }
         }
       },
@@ -5275,10 +5445,29 @@
       "SelectionChange": {
         "type": "object",
         "description": "What `PATCH /api/items` changes: `of`, the items, and exactly one change.",
-        "required": [
-          "of"
-        ],
         "properties": {
+          "add_tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagChoice",
+                "description": "Give the items a tag. A name no tag has makes a tag at the root, which also needs\n`create_tags_and_collections`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "field": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldEdit",
+                "description": "Set or clear a field of the items."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "inbox": {
             "type": [
               "boolean",
@@ -5287,7 +5476,37 @@
             "description": "Put the items in the Inbox, or take them out."
           },
           "of": {
-            "$ref": "#/components/schemas/Selection"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Selection",
+                "description": "The items; required with every change but `restore`, which names its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remove_tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagId",
+                "description": "Take a tag off the items that carry it themselves."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restore": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldRestore",
+                "description": "Put back the values a `field` change replaced."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sensitive": {
             "type": [
@@ -5305,6 +5524,37 @@
           }
         },
         "additionalProperties": false
+      },
+      "SelectionSummary": {
+        "type": "object",
+        "description": "What the items of a selection have in common.",
+        "required": [
+          "count",
+          "tags",
+          "fields"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items of the selection the caller sees.",
+            "minimum": 0
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SummaryField"
+            },
+            "description": "Every field an edit over a selection takes: `rating`, `artist`, `album`, `source`\nand `date`, then the custom fields in the order `GET /api/fields` gives."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "The tags every one of them carries itself, by lowercase name."
+          }
+        }
       },
       "ServerEvent": {
         "oneOf": [
@@ -5685,6 +5935,46 @@
               "null"
             ],
             "description": "The sort, the default when left out; kept in the library's spelling."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SummaryField": {
+        "type": "object",
+        "description": "What the items of a selection hold in one field.",
+        "required": [
+          "key",
+          "held"
+        ],
+        "properties": {
+          "held": {
+            "$ref": "#/components/schemas/Held"
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FieldValue",
+                "description": "The value every item holds; left out unless `held` is `same`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SummaryRequest": {
+        "type": "object",
+        "description": "What `POST /api/items/summary` asks about.",
+        "required": [
+          "of"
+        ],
+        "properties": {
+          "of": {
+            "$ref": "#/components/schemas/Selection"
           }
         },
         "additionalProperties": false
@@ -6170,7 +6460,7 @@
       "device": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A paired device's token. Each operation's requirement names the one capability it needs; an empty requirement means anyone may ask. A request over the local socket carries no token: it is the library's owner on the local device."
+        "description": "A paired device's token. Each operation's requirement names the one capability it needs, or alternatives, of which what is asked needs one; an empty requirement means anyone may ask. A request over the local socket carries no token: it is the library's owner on the local device."
       }
     }
   }

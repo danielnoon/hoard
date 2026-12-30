@@ -6,9 +6,9 @@ use hoard_api::{
     Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
     GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
     ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
-    ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, ServerInfo, Sharing,
-    SharingChange, Tag, TagChange, TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery,
-    TagsQuery, TrashEmptying, UseCode, User, UserChange,
+    ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, SelectionSummary,
+    ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId, TagRange, TagRef,
+    TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -48,6 +48,7 @@ pub const OPERATIONS: &[&str] = &[
     "get",
     "change_item",
     "change_items",
+    "summarise_items",
     "all",
     "inbox",
     "trash",
@@ -548,6 +549,16 @@ impl ApiClient {
     /// refused `result_changed`.
     pub async fn change_items(&self, change: SelectionChange) -> Result<ItemsChanged, ClientError> {
         self.call(Patch, "/api/items", json_body(&change)?).await
+    }
+
+    /// `summarise_items`: what the items of a selection have in common, those the caller
+    /// sees; refused as `change_items` refuses a selection.
+    pub async fn summarise_items(
+        &self,
+        request: SummaryRequest,
+    ) -> Result<SelectionSummary, ClientError> {
+        self.call(Post, "/api/items/summary", json_body(&request)?)
+            .await
     }
 
     /// `delete_item`: deletes for good an item that is in the Trash; one that is not is

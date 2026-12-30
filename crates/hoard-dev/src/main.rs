@@ -19,8 +19,8 @@ use hoard_api::{
     CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
     InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion,
     NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, SelectionChange,
-    ServerEvent, SmartQuery, Sort, TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery,
-    UserChange,
+    ServerEvent, SmartQuery, Sort, SummaryRequest, TagChange, TagChoice, TagId,
+    TagSuggestionsQuery, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -394,6 +394,11 @@ enum Command {
     /// '{"of":{"all":{"in":{"place":"trash"},"until":<until>}},"trashed":false}'. Prints
     /// what it changed.
     ItemsChange {
+        body: String,
+    },
+    /// Prints what the items of a selection have in common; BODY is a `SummaryRequest` as
+    /// JSON, for example '{"of":{"items":["<item id>"]}}'.
+    ItemsSummary {
         body: String,
     },
     /// Changes a collection's items; BODY is a `CollectionItemsChange` as JSON, for
@@ -994,6 +999,10 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         Command::ItemsChange { body } => {
             let change: SelectionChange = json_arg(&body)?;
             value(&client.change_items(change).await?)
+        }
+        Command::ItemsSummary { body } => {
+            let request: SummaryRequest = json_arg(&body)?;
+            value(&client.summarise_items(request).await?)
         }
         Command::CollectionItemsChange { id, body } => {
             let change: CollectionItemsChange = json_arg(&body)?;
@@ -1968,6 +1977,14 @@ mod tests {
         let cli = Cli::try_parse_from(["hoard-dev", "trash-delete", body]).unwrap();
         assert!(matches!(cli.command, Command::TrashDelete { body: b } if b == body));
         assert!(Cli::try_parse_from(["hoard-dev", "trash-delete"]).is_err());
+    }
+
+    #[test]
+    fn items_summary_takes_a_body() {
+        let body = r#"{"of":{"items":[]}}"#;
+        let cli = Cli::try_parse_from(["hoard-dev", "items-summary", body]).unwrap();
+        assert!(matches!(cli.command, Command::ItemsSummary { body: b } if b == body));
+        assert!(Cli::try_parse_from(["hoard-dev", "items-summary"]).is_err());
     }
 
     #[test]

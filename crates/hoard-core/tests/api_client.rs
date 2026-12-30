@@ -4,9 +4,10 @@
 //! returns.
 
 use hoard_api::{
-    API_VERSION, CodeKind, CodeStatus, DeviceChange, ErrorCode, Everything, GridQuery,
-    InviteRequest, ItemId, ItemStateChange, Place, ProveRequest, Role, Selection, SelectionChange,
-    UserChange, Within,
+    API_VERSION, CodeKind, CodeStatus, DeviceChange, ErrorCode, Everything, FieldEdit,
+    FieldRestore, FieldValue, GridQuery, Held, InviteRequest, ItemId, ItemStateChange, Place,
+    ProveRequest, Role, Selection, SelectionChange, SummaryField, SummaryRequest, UserChange,
+    Within,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::http::HttpError;
@@ -237,10 +238,9 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
     // A change over a selection, and its undo.
     let id = harness.add_item().await;
     let change = |of, trashed| SelectionChange {
-        of,
-        inbox: None,
-        sensitive: None,
+        of: Some(of),
         trashed: Some(trashed),
+        ..SelectionChange::default()
     };
     let until = client.grid(GridPlace::All, query).await.unwrap().until;
     let everything = Selection::All(Everything {
@@ -258,6 +258,42 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
         client.change_items(undo).await.unwrap().count,
         changed.len() as u64
     );
+
+    // An edit over a selection, what the items have in common then, and its undo.
+    let edit = SelectionChange {
+        of: Some(Selection::Items(vec![id])),
+        field: Some(FieldEdit {
+            key: "rating".into(),
+            value: Some(FieldValue::Integer(4)),
+        }),
+        ..SelectionChange::default()
+    };
+    let was = client.change_items(edit).await.unwrap().was;
+    let was = was.flatten().expect("few enough to send back");
+    let rating = || async {
+        let of = Selection::Items(vec![id]);
+        let summary = client.summarise_items(SummaryRequest { of }).await.unwrap();
+        assert_eq!(summary.count, 1);
+        summary.fields[0].clone()
+    };
+    let held = |held, value| SummaryField {
+        key: "rating".into(),
+        held,
+        value,
+    };
+    assert_eq!(
+        rating().await,
+        held(Held::Same, Some(FieldValue::Integer(4)))
+    );
+    let undo = SelectionChange {
+        restore: Some(FieldRestore {
+            key: "rating".into(),
+            was,
+        }),
+        ..SelectionChange::default()
+    };
+    assert_eq!(client.change_items(undo).await.unwrap().count, 1);
+    assert_eq!(rating().await, held(Held::None, None));
 
     // Deleting an item for good: only from the Trash.
     let id = harness.add_item().await;

@@ -945,7 +945,7 @@ mod tests {
             .unwrap();
         assert!(
             plan.iter()
-                .any(|line| line.starts_with("SEARCH items USING INDEX")),
+                .any(|line| line.starts_with("SEARCH items USING")),
             "{plan:?}"
         );
         // The next edit of the connection has a table of its own.

@@ -151,8 +151,9 @@ Owner, 2026-12-29:
 
 Approved by the owner, 2026-12-29.
 
-Nothing is built yet.
+- Step 8 done: the registry fix and the gate wait; `hoard-gnome`'s `originals::` tests
+  ran 5000 times with four threads and never failed.
 
 ## Next step
 
-Step 8, then the others in order.
+Steps 1 to 7 and 9, in order.

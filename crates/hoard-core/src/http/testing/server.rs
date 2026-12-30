@@ -113,7 +113,7 @@ impl ScriptedServer {
 
 impl Drop for ScriptedServer {
     fn drop(&mut self) {
-        script::unregister(self.port);
+        script::unregister(self.port, &self.state);
         self.accept.abort();
         #[cfg(all(windows, feature = "local-pipe"))]
         self.accept_pipe.abort();

@@ -254,8 +254,16 @@ pub(crate) fn register(port: u16, state: &Arc<ServerState>) {
     servers.insert(port, Arc::downgrade(state));
 }
 
-pub(crate) fn unregister(port: u16) {
-    registry().lock().expect("registry lock").remove(&port);
+/// Removes the entry at `port`, if it is `state`'s: a server dropped late has lost its
+/// port, which another server may have taken and registered since.
+pub(crate) fn unregister(port: u16, state: &Arc<ServerState>) {
+    let mut servers = registry().lock().expect("registry lock");
+    if servers
+        .get(&port)
+        .is_some_and(|server| Weak::ptr_eq(server, &Arc::downgrade(state)))
+    {
+        servers.remove(&port);
+    }
 }
 
 pub(crate) fn lookup(port: u16) -> Option<Arc<ServerState>> {
@@ -264,4 +272,23 @@ pub(crate) fn lookup(port: u16) -> Option<Arc<ServerState>> {
         .expect("registry lock")
         .get(&port)
         .and_then(Weak::upgrade)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_dropped_late_leaves_the_next_ones_registration() {
+        // A port no test server is given: it takes privilege to bind.
+        let port = 1;
+        let first = Arc::new(ServerState::new(Vec::new()));
+        let second = Arc::new(ServerState::new(Vec::new()));
+        register(port, &first);
+        register(port, &second);
+        unregister(port, &first);
+        assert!(lookup(port).is_some_and(|found| Arc::ptr_eq(&found, &second)));
+        unregister(port, &second);
+        assert!(lookup(port).is_none());
+    }
 }

@@ -149,11 +149,22 @@ Owner, 2026-12-29:
 
 ## State
 
-Approved by the owner, 2026-12-29.
+Approved by the owner, 2026-12-29. Built (3af12530 to 6e862451).
 
-- Step 8 done: the registry fix and the gate wait; `hoard-gnome`'s `originals::` tests
-  ran 5000 times with four threads and never failed.
+Finishing (`finish-slice`):
+
+- Step 1, read in the code by the orchestrator: each check's tests exist and pass by the
+  implementer's local runs; CI is to confirm on 6e862451 or later.
+- Step 3: every changed file is the plan's. `embedded/mod.rs` is step 5's "where a file's
+  date is chosen".
+- Step 4: gnome-screens.md, gnome.md, data-model.md and server.md compared; they match.
+- Step 5: the review of 6e862451 is running.
+- For "Not verified": nothing was driven in the running app: the reason pages, Keyboard
+  Shortcuts, Ctrl+0 and Ctrl+1 on AZERTY, a double-click over hidden controls, Reduced
+  Motion, and the cover and the glyph in the real viewer (the widgets were seen in a
+  throwaway test under headless Weston). #384's cause was found by reading and not
+  reproduced; `originals::` ran 5,000 times without a failure after the fix.
 
 ## Next step
 
-The implementer's report; every step is built.
+The review's findings, then CI, then the close-out.

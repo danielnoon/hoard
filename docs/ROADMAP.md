@@ -580,7 +580,7 @@ plan. Its plan settles the design questions those issues raise with the owner fi
 - [x] `core-small-points` (medium; after `core-tests`): the developer client's fill offset,
   one length everywhere, and names checked as the server checks them. Takes issues #207,
   #248 and #282.
-- [ ] `gnome-viewer-points` (medium): why a file could not be loaded, a sound's cover, keys,
+- [x] `gnome-viewer-points` (medium): why a file could not be loaded, a sound's cover, keys,
   dates and Reduced Motion. Takes issues #240, #243, #253, #254, #295, #336, #350 and
   #384.
 - [ ] `gnome-grid-points` (medium; after `gnome-viewer-points`): the grid's drift and

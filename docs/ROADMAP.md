@@ -156,7 +156,7 @@ Approving it cuts the slices that build it.
   ([decision 0186](decisions/0186-a-slideshow-is-a-thing-of-its-own.md)); the owner
   asked for Play Slideshow in the content header, in the action bar while selecting and
   in the viewer, and for the soundtrack in M3 (2026-12-29).
-- [ ] `design-gnome-saved-slideshows` (after `design-gnome-slideshow-playing`): saving a
+- [x] `design-gnome-saved-slideshows` (after `design-gnome-slideshow-playing`): saving a
   slideshow on purpose, the flat list of slideshows in the sidebar, what a saved one
   holds, changing, renaming and deleting it, whether it is the library's or each
   person's own and who may do what, and what it asks of the server and the core.

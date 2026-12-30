@@ -58,9 +58,10 @@ platform, and leaves rendering and navigation to each toolkit.
   request's optional `time_zone` is the client's IANA zone, in which the server reads a
   photo's zoneless date. `hoard-dev add <file>... [--tag <id>]... [--tag-name <name>]... [--collection <id>]...
   [--time-zone <name>]` uploads each file and commits it as an item of its own, and
-  `hoard-dev fill <n>` does the same with `n` generated pictures, each different (a
-  512 × 384 BMP written by hand, its colours and the number drawn on it from its index),
-  printing `i/n` to stderr every 100, to fill a library for measuring a grid;
+  `hoard-dev fill <n> [--start <s>]` does the same with `n` generated pictures, each
+  different (a 512 × 384 BMP written by hand, its colours and the number drawn on it
+  from its index, which runs from `s`, 0 by default), printing `i/n` to stderr every
+  100, to fill a library for measuring a grid and grow it in steps;
   `upload <file> [--resume <id>]`, `upload-options`, `upload-state <id>` and
   `upload-cancel <id>` are the tus calls and the uploader. `hoard-dev seed [--reset]`
   fills a development copy's library with generated media, tags and collections through
@@ -210,7 +211,8 @@ pub enum EditError {
 pub enum ValueProblem {
     /// A tag's name that is blank.
     Empty,
-    /// A tag's name over 128 characters, a web address over 2048.
+    /// A web address over 2048 characters. A tag's name too long is the library's to
+    /// refuse: `Refused`.
     TooLong,
     /// In a tag's name.
     ControlCharacter,
@@ -302,10 +304,13 @@ pub enum ValueProblem {
    a task of the core's own: dropping the future (a coroutine scope cancelled, a
    window closed) stops waiting for the answer and does not stop the edit. In this the
    commands differ from `make_collection`, whose work ends with its future.
+   Should the task that sends an item's edits panic, those not yet answered answer
+   `Failed`, as failures (rule 8), and a later one is sent as usual.
 3. **Checked first.** A value the server would refuse for its form is refused here as
    `NotValid`, by the server's own rules ([data-model.md](data-model.md#fields)), and
    nothing is sent. The type and the choices are those of the custom fields the viewer
-   has read.
+   has read. The length of a tag's name is left to the server, which counts it in NFC:
+   a name too long is sent and answers `Refused`.
 4. **Shown at once.** A field set or cleared and a tag removed change `Details` when
    the edit is taken, where the state shows its item, before anything is sent. A tag
    added does not: it shows with the first read that has it, which may land once the
@@ -335,9 +340,9 @@ pub enum ValueProblem {
 once, which would move the tiles under an open viewer, and setting `may_have_changed`
 instead would show the pill after every tag. So with a viewer open, a notice from this
 device is met as another device's is. The pages of
-the items it names are read again in place when they are all loaded, and
-`may_have_changed` is set only when an item moved or left, or one of them is not
-loaded. A `tags_changed` of this device's own, which a tag made by typing sends and
+the loaded items it names are read again in place, an item found gone keeps its place
+([A grid under an open viewer](#an-items-state)), and `may_have_changed` is set only when
+an item moved or one named is not loaded. A `tags_changed` of this device's own, which a tag made by typing sends and
 which names no item, is left alone while a viewer is open: a new tag at the root
 changes no item but the one whose own notice says so.
 
@@ -497,6 +502,29 @@ start one item late for each item that left before it. So:
   change, keeps it as **departed**. An item leaves: every grid but the Trash's when it
   is moved to the Trash; the Trash's grid when it is restored or deleted; the Inbox's
   grid, and a search of the Inbox in the scope of the Inbox, when it is marked triaged.
+- **Any other change is found out from the page.** A notice under an open viewer, of
+  another device's change or of one of this device's whose effect on the place the core
+  cannot tell (a tag removed, an item marked triaged in a search for `is:inbox`), has the
+  pages of the loaded items it names read again, one at a time and the lowest first, so
+  that each is asked for at an offset that counts what was found before it. The items
+  the page lacks have left, and are departed too, when a notice named each of them, the
+  others are there in their order, followed only by items the page did not hold, and the
+  total is lower than the expected by as many or more. No page is judged by an answer
+  that a page still to be read again may explain: one that comes while a lower page waits
+  is asked for again in its turn, and one that tells of no such item, but has an
+  unexpected total or other items, is asked for again once no other page waits, unless
+  `may_have_changed` is set already. When something is lacking, moved or added in any other way, or the read fails,
+  the page stays as it was and `may_have_changed` is set, as it is at once for an item
+  named that is not loaded.
+- **An item found gone** differs from one a command took out in one thing: which change
+  brings it back is not known. A notice that names it, or a command on it answered well,
+  has its page read again, and it is departed no more when the page holds it. While a
+  command on it is out it may be back.
+- **Pages read before the notice** of a change came may be laid off their places. A page
+  not held that answers with an unexpected total while others are to be read again is not
+  kept, and is asked for once those are; one that failed holds back none. One kept with an unexpected total, which sets
+  `may_have_changed`, or whose total a command out or a return not found yet may have hidden
+  a change in, is read again at the next departure or return.
 - **A departed item keeps its position and its tile**, and the grid's count stays. The
   viewer steps onto it as onto any position and reads it: an item in the Trash is
   `Trashed`, one deleted `Gone`, one triaged or restored `Ready`.
@@ -505,14 +533,16 @@ start one item late for each item that left before it. So:
   total the library answers is held against the count less the departed. A page that
   holds departed items and is read again (a change from elsewhere, or after the cache
   dropped it) keeps them where they are. A page with an item whose command is not
-  answered is not dropped from the cache.
+  answered, or that a notice named and that is not read again yet, is not dropped from
+  the cache.
 - **A range that may hold a change not answered yet is dropped**, and asked for again
   after the next answer to any command: the library may have made the change, and the
   items would be laid one place off. It is one whose total is not the expected one
   while a command is out that would take out an item loaded or bring back one departed
-  (owner, 2026-12-23), and any while a command of each of the two kinds is out, since
-  the two changes hide each other in the total. On a poor connection such a page stays
-  `Waiting`, or as it was, until the command is answered, 30 seconds at most.
+  (owner, 2026-12-23), and any while a command of each of the two kinds is out, or one
+  that takes out while a notice may have told of a return, since the two changes hide
+  each other in the total. On a poor connection such a page stays `Waiting`, or as it
+  was, until the command is answered, 30 seconds at most.
 - **An undo takes the item out of the departed**: `restore` or `return_to_inbox`
   answered well for a departed item of a grid that it would come back into. A departed
   item's state follows every command answered well, and it comes back only when it
@@ -555,8 +585,11 @@ start one item late for each item that left before it. So:
   once the first reads have landed, which under a viewer opened meanwhile closes the run
   up by that item. Loaded before the
   answer, it departs as any other. An item the grid never held reloads nothing. The late
-  notice of a command answered well, for an item the grid had accounted for and has not
-  read in this generation, is left alone too.
+  notice of a command answered well, for an item the grid had accounted for and does not
+  hold, is left alone too: one notice for each such command, unless one came before its
+  answer. Any further notice of the item is met, and so is any of an item held, read again
+  yet or not. A command that changed nothing sends no notice, so the next one of an item
+  not held, whatever it is of, is taken for its.
 - **A departed item whose command got no answer** (`NoAnswer`) is uncertain, since the
   library may have brought it back: its next notice is met as another device's, unless a
   command answered well came first.
@@ -576,19 +609,22 @@ start one item late for each item that left before it. So:
   one item, and until the counts are known. An app that leaves the viewer scrolls to
   it and puts its
   focus there.
-- **What the core cannot tell has left** is not departed: an item marked triaged while
-  viewed in a search or a smart collection whose query asks for the Inbox, an edit
-  that takes an item out of the tag or the search it is viewed in, and any change from
-  another device. Nor does it follow an item that moves or arrives: in a grid ordered
+- **What is not followed.** A change to an item the grid has not loaded, whose place it
+  does not know. An item that moves or arrives: in a grid ordered
   by Changed every change of state, an undo included, takes the item to an end of the
   order ([data-model.md](data-model.md#state)); an undo may put an item back into
   a grid that does not hold it as departed, its viewer having been opened since; an item
   trashed again comes first in the Trash's grid once that is reloaded, which moves those
   before its old place down by one; and a command still out when the last viewer closes,
   or the grid reloads without one, closes up the run of a viewer opened before the grid
-  has caught up. The
-  grid `may_have_changed`, as today, and ranges read afterwards under the viewer are
-  shifted (issue #315).
+  has caught up. An item that departed, and is back after a reload closed up others
+  before it: it had kept its position, not its neighbours. Two changes that hide each
+  other in the total, such as an item brought back and another taken out before the notice
+  of either is met. The
+  grid `may_have_changed`, where it can tell, and ranges read afterwards under the viewer
+  may be shifted. Until the notice of a change comes and its page has answered, a step
+  onto a page read meanwhile may show the item after, and a page's first items, named by
+  another notice, may be taken for gone where a lower item left.
 
 **Emptying.** `ShellState::emptying` is made from the `job` events of kind `purge` on
 the shell's stream, whichever device asked for the emptying:
@@ -618,7 +654,8 @@ the shell's stream, whichever device asked for the emptying:
 - The Trash's grid needs nothing for it: each batch's notice carries the device that
   asked, whose grid reloads in place, and others' grids read `may_have_changed`.
   Under an open viewer the asking device's grid meets it as another's too, as it
-  meets any notice it has not accounted for: nothing is departed by an emptying.
+  meets any notice it has not accounted for: the loaded items it names are found gone
+  and keep their places, and for the others it reads `may_have_changed`.
 - A library stopped while it empties takes the job up again when it next starts
   ([server.md](server.md#jobs)), and says so with `started`.
 
@@ -846,12 +883,12 @@ pub enum StateError {
   and one item's command never overtakes a change that names it.
 - **The grids, with no viewer open,** reload at the notice, which carries this device,
   and at a well answer, as for one item's command.
-- **A grid under an open viewer** keeps nothing departed for a change over a
-  selection: it meets it as another device's, sets `may_have_changed`, and catches up
-  when its viewer closes. The mode cannot be acted in while a viewer covers the grid,
-  so this is met only by an Undo or a Try Again pressed from the viewer, and by
-  another grid's selection. Ranges read under that viewer afterwards are shifted, as
-  for any change the core cannot place (issue #315).
+- **A grid under an open viewer** meets a change over a selection as another device's:
+  the loaded items its notice names that left keep their places, and for the others, or
+  a notice of many, it sets `may_have_changed` and catches up when its viewer closes. The
+  mode cannot be acted in while a viewer covers the grid, so this is met only by an Undo
+  or a Try Again pressed from the viewer, and by another grid's selection. Ranges read
+  under that viewer afterwards may be shifted by the items not loaded.
 - **`set_sensitive`** follows one item's rules whole. An item marked sensitive by a
   device that does not see sensitive items leaves every grid, and departs under an
   open viewer as one moved to the Trash does; its viewer then reads `Gone`. For a
@@ -1155,7 +1192,8 @@ pub struct Moved { /* … */ }
 
 pub enum CollectionError {
     NoLibrary, NoAnswer, NotAllowed,
-    /// As `make_collection` finds it, before anything is sent.
+    /// As `make_collection` finds it: a name too long is the library's refusal, the
+    /// rest is found before anything is sent.
     InvalidName { problem: NameProblem },
     /// A sibling has the name, where the collection is or would be: `named` is the
     /// collection it was refused for.
@@ -1333,7 +1371,8 @@ pub struct MovedTags { /* … */ }
 
 pub enum TagError {
     NoLibrary, NoAnswer, NotAllowed,
-    /// Found before anything is sent, as a collection's name is.
+    /// As a collection's name: a name too long is the library's refusal, the rest is
+    /// found before anything is sent.
     InvalidName { problem: NameProblem },
     /// `refused` is the name or alias the library would not take.
     NameTaken { refused: String, by: TakenBy },
@@ -2082,7 +2121,16 @@ ratio chosen, the scale, the question on leaving, the toast and its `SavedEdit`.
   each change, to a temporary file renamed over the old one; a file that does not parse
   or is of another version is moved aside to `kept.json.damaged` and nothing is kept.
   Forgetting a library removes its entry; a failure to do so is not an error. Both
-  files use one private helper for the load and the write.
+  files use one private helper for the load and the write. A change is made to a copy,
+  saved, and only then kept; changes wait for one another, and reading what is kept
+  waits for no save.
+- **Neither store holds up the core.** Work on the core's threads that waits for a save,
+  for the secret store, or for another change that waits for either, runs through
+  `runtime::blocking` (tokio's `block_in_place`): the thread's other tasks go on on
+  another one. The two steps of a pairing, the token and the entry, stay one piece of
+  synchronous work, so a cancelled call cannot stop between them, which is why it is not
+  `spawn_blocking`. A call the app makes itself (`switch`, `keep_order`) runs on the
+  app's own thread and holds that.
 - <a id="addresses"></a>**A library's addresses.** A paired library has one or more
   addresses, and the core chooses which to use: when the library is first needed, when
   a request cannot connect or runs out of time, when one is answered 401 over plain HTTP
@@ -2100,7 +2148,8 @@ ratio chosen, the scale, the question on leaving, the toast and its `SavedEdit`.
   chosen address. One choice is made at a time, and all who need an address wait for it; one under way
   when the network changes is thrown away and made again. When the choice changes while connected, requests in flight end as
   they will, the event stream is opened again at the new address, as after any
-  reconnect (the same address chosen again leaves it alone), and what the apps were given to load files from
+  reconnect (the same address chosen again leaves it alone; none passing closes it,
+  [Listeners](#listeners)), and what the apps were given to load files from
   ([interaction.md](interaction.md#what-each-screen-needs-from-the-core)) is given
   again with the new address, through the listeners that gave it. A request for a file
   made while no address is chosen names the last one and carries no token, and one
@@ -2278,7 +2327,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `make_tags` (`create_tags_and_collections`), `triage` (`triage`) and
   `delete_for_good` (`empty_trash`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
   { next_attempt_in_ms, held_back }` (the addresses the platform's [gate](#addresses) held back at the last choice) or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
-  `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error.
+  `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error. Through
+  `Refused` the core goes on trying, and `Connected` follows, with no `Retrying` between,
+  once the server takes the stream ([Listeners](#listeners)).
   `watch(listener)` and `unwatch(id)` take a `ShellListener`; while at least one
   listener watches, one task holds a share of the active library's event stream, the
   one its grids share ([Listeners](#listeners)), reads the
@@ -2302,15 +2353,20 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   entry's names, the rest unknown, `Connecting`, or `NoLibrary` with none; a library with
   no token kept is `Ended { DeviceRevoked }` and subscribes to no stream) and the new
   library's stream is subscribed to; what an older library's request answers later is
-  dropped. An `Ended` stays so until the library changes, and the last `unwatch` leaves
+  dropped. An `Ended { DeviceRevoked }` stays so until the library changes or, for a paired
+  one, the network does, and the last `unwatch` leaves
   the connection as it was. The last listener to go drops the share.
   `retry_now()` ends the wait before the active library's stream's next attempt, for its
-  grids too, so that the attempt is made at once (the Can't reach page's Try again); while connected, connecting,
-  ended or not watched it does nothing and leaves nothing behind to cut a later wait
+  grids too, so that the attempt is made at once (the Can't reach page's Try again), after
+  a refusal as after a failure; while connected, connecting,
+  revoked or not watched it does nothing and leaves nothing behind to cut a later wait
   short.
   `make_collection(name, parent)` checks the name as the server does (trimmed; not
-  empty; at most 128 characters; no control character; no `/`: `InvalidName` with a
-  `NameProblem`, sent to no server) and makes a regular collection. It answers the
+  empty; no control character; no `/`: `InvalidName` with a `NameProblem`, sent to no
+  server) and makes a regular collection. Its length, at most 128 characters in NFC, is
+  left to the server: a 400 for a name of more than 128 characters as sent is
+  `InvalidName` with `TooLong` (one that only grows past 128 in NFC reads as
+  `ParentGone`). It answers the
   `ShellCollection`, which a top-level one is already in the state, at the end; the
   state then reads the top-level collections again, after the answer, and drops that
   read, or a reload's, if another collection was made meanwhile or the active library
@@ -2488,11 +2544,13 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     still out count toward the two in
     flight until they answer. A
     later page whose answer has another count than the list's, less the departed, sets
-    `may_have_changed` (or is dropped while a command of this device may explain it),
+    `may_have_changed` (or is dropped while a command of this device may explain it, or
+    under a viewer while pages are to be read again),
     and an empty later page is asked for again only at the next `show`. The cache holds
     40 pages of items, and past that drops the page farthest from the first shown tile,
     never one that the last `show` would read again (the shown pages and the one either
-    side) nor one with an item whose command is not answered, so a `show` wider than
+    side) nor one with an item whose command, or the read a notice asked for, is not
+    answered, so a `show` wider than
     the bound holds what it shows.
   - **What may have changed.** The grid holds a `Subscription` to the library's shared
     stream for its life. An `items_changed` that names `all` or a place this build does
@@ -2512,19 +2570,28 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     generation, makes the pages holding them be read again with the same snapshot; the
     page is applied in place (`tiles_version` rises) only if its count and its items,
     in order, are the stored page's, so a title or a badge changes in place and an item
-    that left or moved sets `may_have_changed` instead, as does such a read that fails. A
+    that left or moved sets `may_have_changed` instead, as does such a read that fails.
+    With a viewer open the loaded items are read again whether or not all are, and one
+    that left keeps its place ([A grid under an open viewer](#an-items-state)). A
     page dropped from the cache while its read was out is kept as any page read. A
     change to a page whose refresh
     read is already out reads that page once more after the read answers, since the read
-    may have begun before the change. Any other that touches the place,
-    and `reset` (`react_to_reset`), set `may_have_changed`, which
+    may have begun before the change. The children count items, those beneath them too, so
+    an `items_changed` that touches a place with children and starts no reload has their
+    pages read again in place, by whoever it was made and whether or not its items are
+    loaded: those shown and beside them now, the others when next shown, and one whose
+    read is out once more after it. A new count changes its tile; a child added, gone or
+    moved, or a read that fails, leaves the tiles and sets `may_have_changed`. The two top
+    levels, which hold no items, do nothing else for it. Any other that touches the place's
+    items, and `reset` (`react_to_reset`), set `may_have_changed`, which
     `reload()` clears; counts and tiles stay as they were until then. The notices that
     name no items are met as an `items_changed` that touches the grid, by
     `Data::react_to_notice`: from this device a reload now (`may_have_changed` while a
     viewer is open, and nothing for a `tags_changed`), from another `may_have_changed`. A
     `tags_changed` touches the tag grids (`Tags`, `Tag`), any grid showing a search and
     any smart collection (or one not read yet), whose queries may name tags; a
-    `collections_changed` the collection grids (`Collections`, `Collection`); a
+    `collections_changed` the collection grids (`Collections`, `Collection`) and any grid
+    showing a search, whose query may name collections; a
     `fields_changed` and a `me_changed` every grid (its sortable keys and queries, and
     the sensitive switches that decide what it holds). Any other grid ignores the notice.
   - `watch(listener)` and `unwatch(id)` take a `GridListener` (`on_change(state:
@@ -2568,7 +2635,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `in_inbox` and `trashed` as read, and has no file, attachments or original, and
   `details` are `None`). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
-  item: tags and collections with their id, name and path (`PathStep`s), and `fields`
+  item: tags and collections with their id, name and path (`PathStep`s), the collections
+  being the regular ones the item is filed in (a smart collection is a query, and is never
+  among them), and `fields`
   every field, listed by `details_fields(item, fields)` (`hoard_core::viewer`, which the
   developer client shares): `rating`, `artist`, `album`, `source`, `date`, then the custom fields
   as `GET /api/fields` orders them, then `added` and `changed`. Each `DetailsField` has
@@ -2602,12 +2671,13 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     The item shown is fixed by the tile found, not by the position: while a viewer is
     open **nothing moves**, so a notice made by this device does not reload the grid but
     is met as another device's is, but for the items this device's commands took out,
-    which keep their places (the loaded pages of the items it names read again in
-    place, `may_have_changed` when one moved or left or is not loaded; this device's
+    which keep their places (the pages of the loaded items it names read again in
+    place, those found gone keeping their places too, `may_have_changed` when one moved
+    or is not loaded; this device's
     `tags_changed` is left alone), and only `count` and `has_next` follow the grid. A new order, a
     search, or a reload of a place another device changed may still move the grid under
-    the viewer, which keeps its position and the item it shows until it steps; what this
-    device took out keeps its place over a reload. `count` is `None` until
+    the viewer, which keeps its position and the item it shows until it steps; what
+    departed keeps its place over a reload. `count` is `None` until
     the grid's count is known (and for one item); `tile`, `tile_after`, `has_previous` and
     `has_next` follow the position. When the last viewer is dropped, a grid with items
     departed takes them out and reloads. A position past the last item, as a tile
@@ -2617,6 +2687,11 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     for one item) begin a step: the item is the new tile's at once and its read starts.
     Each step counts, an answer to an earlier step is dropped, and so is one to an
     earlier read of the same step.
+    A viewer has at most two reads of its item out (`READS_OUT`), so that fast stepping
+    does not open more connections than the library takes: a read wanted while two are out
+    waits for the end of one, and is then of the item shown at that moment, so items
+    stepped over are not read. A read counts from when it is wanted: the answer to one
+    begun before an edit's answer is dropped while the read after it still waits.
   - **What may have changed.** The viewer holds its own `Subscription` to the library's
     shared stream. An `items_changed` naming the current item, `reset`, and a
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
@@ -2730,10 +2805,11 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   any event (a `job` included) or connection change, since the server tells a refusal
   once and no `items_changed` follows a refused item. An `existing` after a lost commit (shown as
   `Added`) waits the same way. A stream that ends (`Connection::Ended`, the server
-  refusing it with a 4xx) fails each row waiting on it
+  refusing it with a 401) fails each row waiting on it
   as `Failed { DeviceRevoked, can_retry: false }` (owner's choice, 2026-12-11, with
   `upload-waits-ready`); through a paired library's `Connection::Unpaired`, which is
-  [not for good](#addresses), the rows wait on, and settle when the stream is back. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
+  [not for good](#addresses), and through any other refusal, which is `Retrying`, the rows
+  wait on, and settle when the stream is back. `UploadFailure` is `Unreadable`, `NoAnswer` (the send gave up,
   or a commit's answer was lost), `Interrupted` (the library no longer has the upload),
   `TooLarge` (413), `NotAllowed` (403), `DeviceRevoked` (401), `NotMedia` and
   `NotConvertible` (the library refused the file after its commit because it is not
@@ -2823,6 +2899,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   - `suggest_tags(text, limit)` is the tag lookup alone, for a field that takes one
     tag's name (Add With Options): the replacement is the plain name and `replaces` the
     whole text.
+  - Both ask the library for a text however long, and find no tag when it refuses the
+    text (a 400). A text too long for a request's address (about 64 KB) gets no such
+    refusal: the call answers `Failed`.
   - When the fields cannot be read, `suggest` answers the tag suggestions and the
     built-in keys without the custom ones; the editor keeps the active library's fields
     list while that library's shared event stream is connected, and drops it on
@@ -2996,7 +3075,8 @@ and cancellation on 2026-12-08
 - **`ReqwestHttpClient`**, behind the cargo feature `reqwest`, is the desktop's. It is
   built with redirects and retries off, the 10-second connect limit and no proxy (a
   proxy from the environment would not reach a server on the local network or the
-  tailnet), applies the call's limits itself with tokio's timers, and must be polled on
+  tailnet), keeps an idle connection 20 seconds, under the server's 30, so that a request
+  rarely meets one the server is closing, applies the call's limits itself with tokio's timers, and must be polled on
   a tokio runtime, the core's own. It speaks plain HTTP/1.1 only: TLS, and HTTP/2 with
   it, come with the first slice that needs HTTPS (issue #31). `unix_socket(path)`
   builds the same client bound to the bundled server's local socket
@@ -3012,6 +3092,15 @@ and cancellation on 2026-12-08
   limit is `Timeout`. Only the pipe itself needs Windows: the client is built on every
   system, over TCP for the contract suite. A server that was started again is another
   process, so its app makes a new client.
+- **An upload's bytes have connections of their own**, in both desktop clients: each holds a
+  second client, built the same way, with its own pool, and sends through it each request
+  whose `content-type` is `application/offset+octet-stream`. The server refuses a chunk
+  before it reads it, and closes. A pipe (found 2026-12-28) and Windows's TCP (found
+  2026-12-29, CI) take a large write whole, so hyper holds a chunk that nobody read as sent
+  and gives the connection its next request, which is lost. Kept apart, only another chunk
+  can follow on that connection; one sent at once after a refused one may be lost, and the
+  uploader waits first, and tries again. Uploads still use their connection again, so no
+  system is slowed.
 - **`MemoryHttpClient`**, behind the cargo feature `http-testing`, plays a scripted
   server's routes without a socket. A URL on `127.0.0.1`, `::1` or `localhost` reaches
   the scripted server on its port, nothing listening there is a refused connection,
@@ -3070,11 +3159,6 @@ shipped app never enables.
     `unrequested_encoding_is_passed_through` runs for all.
   - Every case that cancels or releases keeps the body alive until the server has seen
     the connection close: dropping a Kotlin object tells it nothing.
-  - A read or call blocked at the moment of a release, cancel or drop is reliably
-    reached only with the Rust clients: their first poll takes the read to its wait.
-    OkHttp's first poll launches a coroutine, and the release, cancel or drop may come
-    before it blocks, so for OkHttp those cases may check the earlier state instead
-    (issue #203, for a hook that would show the read is blocked).
 - A case shows that **no further request came**, such as a retry, with a sentinel:
   every case's server answers `/sentinel`, and once the requests it expects have
   arrived the case sends a sentinel request through the same client and fails unless
@@ -3088,15 +3172,22 @@ shipped app never enables.
   client's state cannot be seen from the server, such as whether a cancelled `send` had
   read the head yet, the case's check holds whichever state it is in. A read it means
   to interrupt is started and polled once before the release or drop, which leaves a
-  Rust client's read waiting and only launches OkHttp's (see the limits above).
+  Rust client's read waiting; for OkHttp's it then waits for the `ReadProbe` (below).
 - The suite is two functions, exported through the bindings (with `proof_answer`, what a
   paired library answers `POST /api/prove`, for a test's stand-in library):
 
   ```rust
   pub fn http_contract_cases() -> Vec<String>;
-  pub async fn run_http_contract_case(name: String, client: Arc<dyn HttpClient>)
+  pub async fn run_http_contract_case(name: String, client: Arc<dyn HttpClient>,
+      probe: Option<Arc<ReadProbe>>)
       -> Result<(), HttpContractFailure>; // Failed { detail } or UnknownCase { name }
   ```
+
+  Three cases release, cancel or drop while the client is blocked in a read. A Rust
+  client's first poll takes the read to its wait. A client that reads on a thread the
+  case cannot see into, as OkHttp does, is given a `ReadProbe`, one for each case, and its
+  test build calls `reading()` as it begins to block in a read; those cases wait for
+  that before they go on.
 
   A case starts its own scripted server, drives the client it was given, and reports
   what broke the contract. It runs on a tokio runtime of the testing module's own; the
@@ -3109,18 +3200,18 @@ shipped app never enables.
   Windows, over the scripted server's pipe (`local_over_pipe`). Over the pipe
   `unresolvable_name_is_connect` is left out: the client resolves no name.
   `tests/local_pipe.rs` has what only a pipe can show: whose it is, one that is busy or not
-  there, and a request given up on while it is written. The crate enables all three
+  there, a request given up on while it is written, and a request made at once after an
+  early answer to a large `PATCH`. The crate enables all three
   features for its own tests through a dev-dependency on itself.
   `tests/http_contract_breakers.rs` shows that the suite fails clients that each break one
   rule, for that reason.
 - **From Kotlin**, the app's `httpTesting` build type builds `hoard-core` with
   `--features http-testing` and generates its bindings from that build, and a JUnit
-  test calls `runHttpContractCase(name, client)` with the OkHttp client for each name in
+  test calls `runHttpContractCase(name, client, probe)` with the OkHttp client for each name in
   `httpContractCases()`, failing on an `HttpContractFailure`
   ([android.md](android.md#the-contract-suite-from-kotlin)). Each call crosses the real
   binding layer, so cancelling goes the way it goes in the app: the Rust case drops
-  the call and UniFFI cancels the Kotlin coroutine, though not always while the
-  coroutine is blocked in a read (see the limits above). It runs on the host's JVM in
+  the call and UniFFI cancels the Kotlin coroutine. It runs on the host's JVM in
   `cargo xtask check` and whenever CI's `android` job runs, and ran once on the owner's
   phone; every case passed in both,
   with the timing margins (two seconds for a connection to close, half a second for
@@ -3201,19 +3292,27 @@ least the first, neither more than an hour, so that no setting makes a tight loo
 overflows). The
 wait goes back to 1 second only once a stream has stayed open for the longest wait, so a
 server that accepts and drops at once is still backed off from (owner's choice,
-2026-12-15, with `stream-hardening`). It stops only on a 4xx answer other than 408 and
-429, and a paired library's over plain HTTP only when the address then chosen again
-refuses it too, with no stream open between: another machine may have answered; a 408 or 429 is retried with the usual backoff
-(owner's choice, 2026-12-15). A stream that ends or is lost, a 5xx, a refused
+2026-12-15, with `stream-hardening`). It stops only on a 401. Any other
+4xx is retried with the usual backoff, a 408 or 429 (owner's choice, 2026-12-15) and the
+rest alike: a proxy in front of the library may have answered (owner's choice,
+2026-12-28, with `core-streams`). The shell shows the rest, though not a 408 or 429, as
+`Ended { Refused }` until the stream opens. Over plain HTTP a paired library refused
+so first has its address chosen again and is tried there at once, one time until a
+stream opens, since another machine may have answered. A stream that ends or is lost, a 5xx, a refused
 connection, an answer that is not `text/event-stream` and a body silent past the idle
 limit are all retried.
 
 The stream of a paired library follows [its address](#addresses). It is opened again at
 once when another address is chosen, with no `Retrying` between, and a body silent past
-the idle limit has an address chosen again. A 401, or that the library no longer knows
-the device, is `Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
+the idle limit has an address chosen again. When no address passes at a choice, the
+open stream is closed at once, and one still opening is never `Connected`: it is
+`Retrying`, for the reason none passed (owner's choice, 2026-12-28, with
+`core-streams`). A 401, or that the library no longer knows the device, is
+`Connection::Unpaired`, which the shell shows as `Ended { DeviceRevoked }`:
 the stream's task and its subscribers stay, and `HoardCore::network_changed()` has it
-tried again. While the stream waits to retry, `network_changed()` ends the wait.
+tried again. While the stream waits to retry, `network_changed()` ends the wait. A change
+of network starts the backoff over, whatever the stream was at: the next failure is
+followed by the first wait.
 
 **An answer to any other request says that the server is reachable** (owner's choice,
 2026-12-22). A client of a listed library tells its stream (`events::shared::Answers`)
@@ -3225,10 +3324,10 @@ published for it: it says nothing of the server as it is now. That is done once,
 after a wait no answer cut short (`retry_now` ending it counts) or a stream that stayed
 open for the longest wait. In between, an answer still clears `Retrying` until the next
 attempt fails, and that attempt comes after the first wait (1 second) when the last did
-not open, so a server that has gone again is noticed soon. When the last stream opened and
-dropped, the wait runs on, up to its 30 seconds: every reconnection reads everything
-again, so a server that answers requests and drops the stream is still backed off from.
-The app sends
+not open, or was closed because no address passed, so a server that has gone again is
+noticed soon. When the last stream opened and was dropped, the wait runs on, up to its 30
+seconds: every reconnection reads everything again, so a server that answers requests and
+drops the stream is still backed off from. The app sends
 some requests of the core's making itself (thumbnails, a player's), and says so with
 `HoardCore::answered(url, status)`, which finds the library by any of its addresses (a
 scheme's own port written or not) and ignores any other. An answer from an address that
@@ -3237,6 +3336,11 @@ rule, and `Retrying` stays. A 401 never counts as an answer. From the one in use
 address chosen again, but only when that one passed more than 10 seconds ago: the app may
 have sent the request without the token, while an address was being chosen, and the
 library itself answers that with a 401.
+
+While the stream waits after a refusal (a 4xx other than 401, 408 and 429), an answer
+means nothing: the server was answering when it refused. It neither changes the state nor
+shortens the wait, whether it came during the refused attempt or after it. `retry_now` and a change of network
+still end that wait.
 
 An event whose `data` is not a `ServerEvent` is skipped; its `id` still counts for
 resuming. An `id` whose value holds a byte outside printable ASCII (0x20 to 0x7E) is
@@ -3253,7 +3357,7 @@ again, until the server's buffer has moved past it and it sends `reset`.
 `ServerEvent`, or a `Connection` state, which is the shell's one connection fact
 ([interaction.md](interaction.md#the-shell)): `Connecting` (the first attempt, or reachable
 with the stream not open yet), `Connected`, `Retrying`
-(with the error and the wait), `Unpaired` (with the error, [above](#listeners)), `Ended`
+(with the error, a refusal's included, and the wait), `Unpaired` (with the error, [above](#listeners)), `Ended`
 (with the error). The first update is the
 state when subscribing, and `next()` gives `None` once `Ended` was read, or once the
 `EventStream` was dropped or its task stopped and every update was read. Updates travel

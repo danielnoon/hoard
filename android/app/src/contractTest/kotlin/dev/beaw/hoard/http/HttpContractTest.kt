@@ -1,6 +1,7 @@
 package dev.beaw.hoard.http
 
 import dev.beaw.hoard.core.HttpContractFailure
+import dev.beaw.hoard.core.ReadProbe
 import dev.beaw.hoard.core.httpContractCases
 import dev.beaw.hoard.core.runHttpContractCase
 import kotlinx.coroutines.runBlocking
@@ -20,8 +21,10 @@ class HttpContractTest(private val case: String) {
 
     @Test
     fun passes() = runBlocking {
+        val probe = ReadProbe()
+        reads = probe
         try {
-            runHttpContractCase(case, client)
+            runHttpContractCase(case, client, probe)
         } catch (failure: HttpContractFailure) {
             fail(failure.describe())
         }
@@ -33,8 +36,12 @@ class HttpContractTest(private val case: String) {
     }
 
     companion object {
+        /** The probe of the case that runs: the cases run one at a time. */
+        @Volatile
+        private var reads: ReadProbe? = null
+
         /** One client for every case, as the app will share one. */
-        private val client = OkHttpHttpClient()
+        private val client = OkHttpHttpClient(onRead = { reads?.reading() })
 
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")

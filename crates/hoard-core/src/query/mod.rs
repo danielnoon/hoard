@@ -16,11 +16,11 @@ use hoard_query::{
     Expectation, Expected, Span, TokenKind, expected_at, lex, needs_quotes_as_tag, parse,
 };
 
-use crate::api::ApiClient;
+use crate::api::{ApiClient, ClientError};
 use crate::events::shared::Key;
 use crate::events::{Connection, EventStream, Subscription, Update};
 use crate::libraries::Shared;
-use crate::runtime::{Core, Task};
+use crate::runtime::{Core, Task, blocking};
 
 mod records;
 
@@ -28,9 +28,6 @@ pub use records::{
     Mistake, MistakeKind, QueryCheck, QueryEditingError, QueryState, Suggestion, SuggestionKind,
     TextSpan, TextUnits,
 };
-
-/// The longest a tag's name is, in characters: a longer text matches no tag.
-const MAX_NAME_CHARS: usize = 128;
 
 /// The most tags the server answers at once.
 const MOST_TAGS: u32 = 50;
@@ -101,6 +98,8 @@ impl Kept {
     }
 }
 
+/// The lock is held while the active library is asked for, which may wait for the secret
+/// store or a save: on the core's threads it is taken inside [`blocking`].
 type FieldsKept = Mutex<Kept>;
 
 /// The fields list kept for the library `key`, after catching up with its stream;
@@ -113,43 +112,47 @@ fn kept_fields(
     key: &Key,
     client: &ApiClient,
 ) -> (Option<Vec<Field>>, Option<u64>) {
-    let mut held = kept.lock().expect("fields lock");
-    if held.cache.as_ref().is_none_or(|cache| &cache.key != key) {
-        // A library that is no longer the active one gets no cache: nothing would
-        // release it.
-        if shared.active().is_none_or(|a| (a.id, a.device_id) != *key) {
-            held.cache = None;
-            return (None, None);
+    blocking(|| {
+        let mut held = kept.lock().expect("fields lock");
+        if held.cache.as_ref().is_none_or(|cache| &cache.key != key) {
+            // A library that is no longer the active one gets no cache: nothing would
+            // release it.
+            if shared.active().is_none_or(|a| (a.id, a.device_id) != *key) {
+                held.cache = None;
+                return (None, None);
+            }
+            let (stream, updates) = shared.streams.subscribe(core, key.clone(), client.clone());
+            let generation = held.generation();
+            held.cache = Some(FieldsCache {
+                key: key.clone(),
+                _stream: stream,
+                updates,
+                connected: false,
+                fields: None,
+                generation,
+            });
         }
-        let (stream, updates) = shared.streams.subscribe(core, key.clone(), client.clone());
-        let generation = held.generation();
-        held.cache = Some(FieldsCache {
-            key: key.clone(),
-            _stream: stream,
-            updates,
-            connected: false,
-            fields: None,
-            generation,
-        });
-    }
-    held.catch_up();
-    let cache = held.cache.as_ref().expect("the cache was just made");
-    (
-        cache.fields.clone(),
-        cache.connected.then_some(cache.generation),
-    )
+        held.catch_up();
+        let cache = held.cache.as_ref().expect("the cache was just made");
+        (
+            cache.fields.clone(),
+            cache.connected.then_some(cache.generation),
+        )
+    })
 }
 
 /// Keeps a list read for `key` under `generation`, if the cache is still at it.
 fn keep_fields(kept: &FieldsKept, key: &Key, generation: u64, fields: &[Field]) {
-    let mut held = kept.lock().expect("fields lock");
-    if let Some(cache) = held
-        .cache
-        .as_mut()
-        .filter(|cache| &cache.key == key && cache.generation == generation)
-    {
-        cache.fields = Some(fields.to_vec());
-    }
+    blocking(|| {
+        let mut held = kept.lock().expect("fields lock");
+        if let Some(cache) = held
+            .cache
+            .as_mut()
+            .filter(|cache| &cache.key == key && cache.generation == generation)
+        {
+            cache.fields = Some(fields.to_vec());
+        }
+    });
 }
 
 impl QueryEditor {
@@ -161,7 +164,7 @@ impl QueryEditor {
         let release = fields.clone();
         let follower = core.spawn(async move {
             while changes.changed().await.is_ok() {
-                release.lock().expect("fields lock").cache = None;
+                blocking(|| release.lock().expect("fields lock").cache = None);
             }
         });
         Arc::new(QueryEditor {
@@ -248,15 +251,8 @@ impl QueryEditor {
                     tokio::spawn(async move { client.fields().await })
                 });
                 let mut found = Vec::new();
-                // No tag has a name that long, and the server refuses the text.
-                let too_long = expected.typed.trim().chars().count() > MAX_NAME_CHARS;
-                if wants_tags && !too_long {
-                    let tags = client
-                        .tag_suggestions(TagSuggestionsQuery {
-                            text: expected.typed.clone(),
-                            limit: limit.clamp(1, MOST_TAGS),
-                        })
-                        .await?;
+                if wants_tags {
+                    let tags = tags_for(&client, expected.typed.clone(), limit).await?;
                     let quoted = text[expected.editing.start..].starts_with('"');
                     let replaces = replaced(&text, &expected, cursor);
                     for tag in tags {
@@ -312,18 +308,10 @@ impl QueryEditor {
                     .active()
                     .and_then(|active| active.client)
                     .ok_or(QueryEditingError::NoLibrary)?;
-                if text.trim().is_empty()
-                    || limit == 0
-                    || text.trim().chars().count() > MAX_NAME_CHARS
-                {
+                if text.trim().is_empty() || limit == 0 {
                     return Ok(Vec::new());
                 }
-                let tags = client
-                    .tag_suggestions(TagSuggestionsQuery {
-                        text: text.clone(),
-                        limit: limit.clamp(1, MOST_TAGS),
-                    })
-                    .await?;
+                let tags = tags_for(&client, text.clone(), limit).await?;
                 let whole = units.span(&text, Span::new(0, text.len()));
                 let mut found: Vec<Suggestion> = tags
                     .into_iter()
@@ -336,6 +324,23 @@ impl QueryEditor {
                 Ok(found)
             })
             .await?
+    }
+}
+
+/// The tags `text` completes; none when the library refuses the text, as it does one
+/// too long.
+async fn tags_for(
+    client: &ApiClient,
+    text: String,
+    limit: u32,
+) -> Result<Vec<TagSuggestion>, ClientError> {
+    let query = TagSuggestionsQuery {
+        text,
+        limit: limit.clamp(1, MOST_TAGS),
+    };
+    match client.tag_suggestions(query).await {
+        Err(ClientError::Refused { status: 400, .. }) => Ok(Vec::new()),
+        answer => answer,
     }
 }
 

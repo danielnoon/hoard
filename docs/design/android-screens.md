@@ -558,10 +558,11 @@ and the navigation stay.
   because the phone was removed from the library's devices (owner, 2026-12-09). Pair
   again opens the scanner; pairing with the same library replaces the old pairing.
   Forget this library asks as [Settings](#settings) does.
-- **Couldn’t open** is shown when the library ends the connection with a refusal
-  other than refusing this device's token. It stays until another library is shown,
-  so it has no button; the avatar leads to the other libraries, and the refusal is
-  written to the log (owner, 2026-12-10).
+- **Couldn’t open** is shown when the library refuses the connection for another reason
+  than this device's token. It has no button; the avatar leads to the other libraries, and
+  the refusal is written to the log (owner, 2026-12-10). The core goes on trying behind it,
+  which the page does not say, and the page leaves by itself once the library takes the
+  connection (owner, 2026-12-28).
 
 ## Search
 
@@ -727,6 +728,10 @@ Material components over the player's own listener.
 | Turn | `IconButton` at the end of that row | `screen_rotation`, "Turn" |
 
 - A video starts playing, with its sound, when its item is shown.
+- The length is the library's measured length of the file, as on its tile, and the
+  player's where the library has none; the time played never reads more than it
+  (`seekTimes`). The slider ends at the player's own length, which also bounds playing
+  and seeking.
 - **A tap** on the picture shows or hides the title bar and the controls together, and
   Android's bars with them. While it plays they hide by themselves after three
   seconds; while it is paused, while a menu is open and while the seek bar is held
@@ -1086,8 +1091,7 @@ Each was settled with the real component, unless it says that it is still to be 
   Each `PlaceOver` has its own grid (`GridsViewModel.overHolder`), kept while its page is on the
   stack and made again at the position it was scrolled to after process death, so it shares no
   scroll or order with the library's page of the same place; a viewer opened from it is over
-  that grid (`GridRef.OfOver`). The core's `DetailsCollection` does not say which collections are smart,
-  so a smart collection's chip shows `folder` until it does.
+  that grid (`GridRef.OfOver`).
 - **The tile growing into the viewer** (`android-viewer`, emulator, 2026-12-13). Built
   without shared elements: the viewer is drawn as an overlay over the library, which stays
   composed under it, and the media is moved by hand from the tile's bounds in the window and

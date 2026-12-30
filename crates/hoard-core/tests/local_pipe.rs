@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use hoard_core::http::testing::HANG;
 use hoard_core::http::{
-    CONNECT_TIMEOUT, HttpClient, HttpError, HttpMethod, HttpRequest, HttpResponse, LocalHttpClient,
-    PipeServer,
+    CONNECT_TIMEOUT, HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse,
+    LocalHttpClient, PipeServer,
 };
 use hoard_pipe::{Listener, PREFIX, Server};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -160,4 +160,49 @@ async fn a_request_given_up_on_while_it_is_written_ends_its_connection_though_no
     tokio::time::timeout(HANG, ended)
         .await
         .expect("the connection ended");
+}
+
+/// The server answers a `PATCH` at a wrong offset before it reads the body, and closes. The
+/// client takes a pipe's write whole, so it may hold the request as sent and keep the
+/// connection, which only an upload's next bytes are then written to (#386).
+#[tokio::test]
+async fn a_request_made_at_once_after_an_early_answer_to_a_large_patch_is_answered() {
+    let name = a_name();
+    let mut listener = Listener::first(&name).unwrap();
+    let serve = tokio::spawn(async move {
+        let (mut first, head) = next_head(&mut listener).await;
+        assert!(head.starts_with("PATCH "), "{head}");
+        let refusal = b"HTTP/1.1 409 Conflict\r\ncontent-length: 0\r\n\r\n";
+        first.write_all(refusal).await.unwrap();
+        // As the server's end of a connection does: the answer is left to be read, and the
+        // request's body is never read.
+        first.shutdown().await.unwrap();
+        drop(first);
+        let (mut second, head) = next_head(&mut listener).await;
+        assert!(head.starts_with("HEAD "), "{head}");
+        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n";
+        second.write_all(answer).await.unwrap();
+        second
+    });
+    let client = LocalHttpClient::named_pipe(&name, PipeServer::SameUser);
+    let url = "http://localhost/api/uploads/1";
+    let patch = HttpRequest {
+        headers: vec![HttpHeader::new(
+            "content-type",
+            "application/offset+octet-stream",
+        )],
+        // Far more than the pipe holds.
+        body: vec![7; 8 << 20],
+        ..HttpRequest::new(HttpMethod::Patch, url)
+    };
+    let refused = client.send(patch, HANG).await.unwrap();
+    assert_eq!(refused.head.status, 409);
+    let next = client
+        .send(HttpRequest::new(HttpMethod::Head, url), HANG)
+        .await;
+    assert_eq!(next.expect("the next request is not lost").head.status, 200);
+    let _second = tokio::time::timeout(HANG, serve)
+        .await
+        .expect("the server was asked twice")
+        .unwrap();
 }

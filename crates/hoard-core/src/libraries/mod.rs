@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use tokio::sync::{Notify, watch};
 
@@ -21,8 +21,8 @@ use crate::listener::{ListenerError, Listeners};
 use crate::pairing::{self, Paired};
 use crate::query::{QueryEditor, TextUnits};
 use crate::route::{self, Route};
-use crate::runtime::{Core, Task};
-use crate::secrets::SecretStore;
+use crate::runtime::{Core, Task, blocking};
+use crate::secrets::{OffWorkers, SecretStore};
 use crate::sharing::{SharingError, SharingModel};
 use crate::shell::{Place, ShellModel};
 use crate::states::ItemStates;
@@ -31,6 +31,8 @@ use crate::viewer::{ItemViewer, ViewerError};
 
 mod records;
 mod store;
+#[cfg(test)]
+pub(crate) mod tests;
 
 pub use records::{
     CodeKind, CodeLook, LibrariesState, LibraryEntry, LibraryError, LibraryRole, PairingError,
@@ -157,7 +159,14 @@ pub(crate) struct Shared {
     pub(crate) streams: Streams,
     /// The commands on items' states not yet answered, which its view-models share.
     pub(crate) states: Arc<ItemStates>,
+    /// Not held during a save, so a reader never waits for one.
     state: Mutex<State>,
+    /// Held through a change of the state and its save, so that each is made to what the
+    /// last left. Taken after `commit_lock` and before `state`.
+    writing: Mutex<()>,
+    /// Counts the changes that had to wait for another.
+    #[cfg(test)]
+    writers_waiting: watch::Sender<usize>,
     /// The key of the active library, sent at each change of it.
     active_key: watch::Sender<ActiveKey>,
     /// Held, never across an await or a listener call, by each step that changes the
@@ -169,13 +178,22 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Waits for the change under way, if one is, and keeps the next from beginning.
+    fn write(&self) -> MutexGuard<'_, ()> {
+        #[cfg(test)]
+        if let Err(std::sync::TryLockError::WouldBlock) = self.writing.try_lock() {
+            self.writers_waiting.send_modify(|count| *count += 1);
+        }
+        self.writing.lock().expect("libraries writer's lock")
+    }
+
     /// Applies `change` to a copy of the state. It returns whether it changed anything
     /// and a result. A change is saved to the store first, then kept and announced to the
     /// listeners; a failed save changes nothing.
     fn commit<R>(&self, change: impl FnOnce(&mut State) -> (bool, R)) -> Result<R, String> {
-        let result = {
-            let mut state = self.state.lock().expect("libraries lock");
-            let mut next = state.clone();
+        blocking(|| {
+            let _writing = self.write();
+            let mut next = self.state.lock().expect("libraries lock").clone();
             let (changed, result) = change(&mut next);
             if !changed {
                 return Ok(result);
@@ -185,16 +203,18 @@ impl Shared {
                 .save(&next.stored())
                 .map_err(|error| format!("the libraries could not be saved: {error}"))?;
             let key = next.active_key();
-            *state = next;
-            self.active_key.send_if_modified(|current| {
-                let changed = *current != key;
-                *current = key;
-                changed
-            });
-            result
-        };
-        self.wake.notify_one();
-        Ok(result)
+            {
+                let mut state = self.state.lock().expect("libraries lock");
+                *state = next;
+                self.active_key.send_if_modified(|current| {
+                    let changed = *current != key;
+                    *current = key;
+                    changed
+                });
+            }
+            self.wake.notify_one();
+            Ok(result)
+        })
     }
 
     /// Lets go of the routes of libraries no longer listed, or listed as another device.
@@ -209,7 +229,8 @@ impl Shared {
 
     /// Lists the library just paired from a link naming `addresses`, in place of the
     /// entries it replaces, makes it active and keeps its token. The devices the replaced
-    /// entries stood for are then revoked in the background, best effort.
+    /// entries stood for are then revoked in the background, best effort. Waits for the disk
+    /// and the secret store: called inside [`blocking`].
     fn keep(&self, paired: Paired, addresses: &[String]) -> Result<LibraryEntry, PairingError> {
         let id = paired.library_id;
         let entry = Entry {
@@ -428,9 +449,11 @@ impl Shared {
     }
 
     /// Shows the address `route` leads to now as that of the entry `key` names, and
-    /// announces a change. It is not saved: the next start chooses again.
+    /// announces a change. It is not saved: the next start chooses again. It waits for a
+    /// save under way all the same, which would put the old address back.
     fn note_chosen(&self, key: &Key, route: &Route) {
-        {
+        blocking(|| {
+            let _writing = self.write();
             let mut state = self.state.lock().expect("libraries lock");
             let address = route.last();
             let entry = state.entries.iter_mut().find(|e| e.key() == *key);
@@ -439,8 +462,9 @@ impl Shared {
             };
             entry.record.address = address;
             state.version += 1;
-        }
-        self.wake.notify_one();
+            drop(state);
+            self.wake.notify_one();
+        });
     }
 
     fn network_changed(&self) {
@@ -704,6 +728,7 @@ impl HoardCore {
             });
         }
         let core = Arc::new(core);
+        let secrets: Arc<dyn SecretStore> = Arc::new(OffWorkers(secrets));
         let kept = Kept::load(PathBuf::from(&store_dir)).map_err(|error| LibraryError::Failed {
             detail: format!("what the device keeps could not be read: {error}"),
         })?;
@@ -797,6 +822,9 @@ impl HoardCore {
             states: Arc::default(),
             active_key: watch::channel(state.active_key()).0,
             state: Mutex::new(state),
+            writing: Mutex::new(()),
+            #[cfg(test)]
+            writers_waiting: watch::Sender::new(0),
             commit_lock: Mutex::new(()),
             listeners: Listeners::default(),
             wake: Notify::new(),
@@ -905,7 +933,7 @@ impl HoardCore {
                 let http = shared.http.clone();
                 let paired =
                     pairing::pair(http, shared.gate.as_deref(), &link, device_name).await?;
-                shared.keep(paired, link.addresses())
+                blocking(|| shared.keep(paired, link.addresses()))
             })
             .await?
     }
@@ -1061,36 +1089,39 @@ impl HoardCore {
                     },
                 };
 
-                let _together = shared.commit_lock.lock().expect("commit lock");
-                // The entry first, then its token. A library paired again while the
-                // revoke waited belongs to another device now: leave it as it is.
-                let removed = shared
-                    .commit(|state| {
-                        let same = state
-                            .entry(&id)
-                            .is_some_and(|e| e.device_id == entry.device_id);
-                        if same {
-                            state.entries.retain(|e| e.record.id != id);
-                            if state.active.as_deref() == Some(&id) {
-                                state.active = state.entries.first().map(|e| e.record.id.clone());
+                blocking(|| {
+                    let _together = shared.commit_lock.lock().expect("commit lock");
+                    // The entry first, then its token. A library paired again while the
+                    // revoke waited belongs to another device now: leave it as it is.
+                    let removed = shared
+                        .commit(|state| {
+                            let same = state
+                                .entry(&id)
+                                .is_some_and(|e| e.device_id == entry.device_id);
+                            if same {
+                                state.entries.retain(|e| e.record.id != id);
+                                if state.active.as_deref() == Some(&id) {
+                                    state.active =
+                                        state.entries.first().map(|e| e.record.id.clone());
+                                }
                             }
-                        }
-                        (same, same)
-                    })
-                    .map_err(saving)?;
-                if removed {
-                    shared.drop_routes();
-                    // A failure is no error here: the entry is harmless, and is
-                    // overwritten if the library is paired again.
-                    let _ = shared.kept.forget(&id);
-                    shared
-                        .secrets
-                        .remove(pairing::token_key(&id))
-                        .map_err(|error| LibraryError::Failed {
-                            detail: error.to_string(),
-                        })?;
-                }
-                Ok(revoked)
+                            (same, same)
+                        })
+                        .map_err(saving)?;
+                    if removed {
+                        shared.drop_routes();
+                        // A failure is no error here: the entry is harmless, and is
+                        // overwritten if the library is paired again.
+                        let _ = shared.kept.forget(&id);
+                        shared
+                            .secrets
+                            .remove(pairing::token_key(&id))
+                            .map_err(|error| LibraryError::Failed {
+                                detail: error.to_string(),
+                            })?;
+                    }
+                    Ok(revoked)
+                })
             })
             .await?
     }

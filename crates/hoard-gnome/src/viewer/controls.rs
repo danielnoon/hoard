@@ -88,6 +88,11 @@ pub struct Controls {
     position: gtk::Label,
     seek: gtk::Scale,
     length: gtk::Label,
+    /// Where the player is, and the length it has found, which the seek bar runs to.
+    played: Cell<Duration>,
+    player_length: Cell<Option<Duration>>,
+    /// The length the library measured, which the total reads.
+    library_length: Cell<Option<Duration>>,
     volume: gtk::MenuButton,
     volume_box: VolumeBox,
     menu_volume_box: VolumeBox,
@@ -243,6 +248,9 @@ impl Controls {
             position,
             seek,
             length,
+            played: Cell::new(Duration::ZERO),
+            player_length: Cell::new(None),
+            library_length: Cell::new(None),
             volume,
             volume_box,
             menu_volume_box,
@@ -353,16 +361,34 @@ impl Controls {
     }
 
     pub fn set_position(&self, position: Duration) {
-        self.position.set_label(&playback::time_text(position));
+        self.played.set(position);
+        self.show_times();
         self.quietly(|| self.seek.set_value(position.as_secs_f64()));
     }
 
+    /// The length the player has found: how far the seek bar runs.
     pub fn set_length(&self, length: Option<Duration>) {
+        self.player_length.set(length);
+        self.show_times();
         let seconds = length.map_or(0.0, |length| length.as_secs_f64());
-        self.length
-            .set_label(&playback::time_text(length.unwrap_or_default()));
         self.quietly(|| self.seek.set_range(0.0, seconds.max(0.001)));
         self.seek.set_sensitive(length.is_some());
+    }
+
+    /// The length the library measured of the item's file.
+    pub fn set_library_length(&self, length: Option<Duration>) {
+        self.library_length.set(length);
+        self.show_times();
+    }
+
+    fn show_times(&self) {
+        let (played, total) = playback::shown_times(
+            self.played.get(),
+            self.library_length.get(),
+            self.player_length.get(),
+        );
+        self.position.set_label(&playback::time_text(played));
+        self.length.set_label(&playback::time_text(total));
     }
 
     pub fn set_volume(&self, volume: f64, muted: bool) {

@@ -173,8 +173,8 @@ by the canonical rules below, and always quoted where the word being replaced wa
 A word that a colon follows in the text is a key, wherever the cursor is in it: only keys
 are suggested for it, and a key's replacement takes in the colon (`rat|ing:4` becomes
 `rating:4`). In an unclosed quote a suggestion replaces from the opening quote to the
-cursor, not the rest of the query. A typed word over 128 characters matches no tag and
-asks the server nothing.
+cursor, not the rest of the query. A typed word over 128 characters is asked about too:
+the server refuses it, and no tag is suggested.
 The core also suggests keys: the built-in keys, the keywords and every custom field's
 key that starts with what is typed, after the tags; a key's replacement ends in its
 colon. It suggests no value, operator, `or`, `-` or parenthesis yet, and nothing where

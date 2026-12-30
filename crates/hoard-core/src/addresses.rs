@@ -258,11 +258,11 @@ mod tests {
             .collect()
     }
 
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "a fake's answer, on the paused clock"
-    )]
     async fn after(millis: u64) {
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a fake's answer, on the paused clock"
+        )]
         sleep(Duration::from_millis(millis)).await;
     }
 

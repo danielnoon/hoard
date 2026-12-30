@@ -17,18 +17,16 @@ use hyper_util::rt::{TokioExecutor, TokioTimer};
 
 use super::body::{Chunks, StreamedBody, chain, timed_out};
 use super::{
-    HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
-    StreamTimeouts,
+    HttpClient, HttpError, HttpHeader, HttpRequest, HttpResponse, HttpResponseHead, KEPT_IDLE,
+    OpenResponse, StreamTimeouts, sends_upload_bytes,
 };
-
-/// How long a connection is kept with nothing to do: under the server's 30 seconds, so that
-/// a request rarely meets a connection the server is closing.
-const KEPT_IDLE: Duration = Duration::from_secs(20);
 
 /// An HTTP client whose connections `C` makes: plain HTTP/1.1, no redirects followed, no
 /// retries. Must be polled on a tokio runtime, the core's own.
 pub struct LocalHttpClient<C> {
     client: legacy::Client<C, Full<Bytes>>,
+    /// For the requests that send an upload's bytes, with connections of its own.
+    uploads: legacy::Client<C, Full<Bytes>>,
 }
 
 impl<C: Connect + Clone> LocalHttpClient<C> {
@@ -36,11 +34,23 @@ impl<C: Connect + Clone> LocalHttpClient<C> {
     pub(super) fn over(connector: C) -> Self {
         // Sends again only a request it knows was never written, as reqwest's client does
         // over the same crate; every other retry is the core's.
-        let client = legacy::Client::builder(TokioExecutor::new())
+        let mut builder = legacy::Client::builder(TokioExecutor::new());
+        builder
             .pool_idle_timeout(KEPT_IDLE)
-            .pool_timer(TokioTimer::new())
-            .build(connector);
-        LocalHttpClient { client }
+            .pool_timer(TokioTimer::new());
+        LocalHttpClient {
+            client: builder.build(connector.clone()),
+            uploads: builder.build(connector),
+        }
+    }
+
+    /// Which client's connections `request` goes over.
+    fn of(&self, request: &HttpRequest) -> &legacy::Client<C, Full<Bytes>> {
+        if sends_upload_bytes(request) {
+            &self.uploads
+        } else {
+            &self.client
+        }
     }
 }
 
@@ -51,9 +61,10 @@ impl<C: Connect + Clone + Send + Sync + 'static> HttpClient for LocalHttpClient<
         request: HttpRequest,
         timeout: Duration,
     ) -> Result<HttpResponse, HttpError> {
+        let client = self.of(&request);
         let request = form(request)?;
         let exchange = async {
-            let response = self.client.request(request).await;
+            let response = client.request(request).await;
             let response = response.map_err(|e| classify(&e))?;
             let head = head(&response);
             let body = response.into_body().collect().await;
@@ -73,8 +84,9 @@ impl<C: Connect + Clone + Send + Sync + 'static> HttpClient for LocalHttpClient<
         request: HttpRequest,
         timeouts: StreamTimeouts,
     ) -> Result<OpenResponse, HttpError> {
+        let client = self.of(&request);
         let request = form(request)?;
-        let response = tokio::time::timeout(timeouts.head, self.client.request(request))
+        let response = tokio::time::timeout(timeouts.head, client.request(request))
             .await
             .map_err(|_| timed_out("the response head", timeouts.head))?
             .map_err(|e| classify(&e))?;

@@ -271,7 +271,8 @@ Two states have no row yet, and their words are the owner's to approve with the 
   was deleted in Credential Manager, say). It arrives as the last row does, but its
   device was not removed in the library, and what helps is to pair again.
 - **A library that refuses the connection for another reason** (`ConnectionEnd::Refused`).
-  The core does not try again; Android says "Couldn’t open" with the library's name.
+  The core goes on trying, and the state leaves by itself once the library takes the
+  connection; Android says "Couldn’t open" with the library's name.
 
 The library on this PC has GNOME's states as they are, with "Start again" and "Copy
 details", each an `InfoBar` where GNOME has a banner and a centred page where GNOME has

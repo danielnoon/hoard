@@ -41,14 +41,14 @@ hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded = "0.7.1"
+# The trait hyper-util's client takes a connector by, which it does not re-export.
+tower-service = { version = "0.3.3", optional = true }
 # Plain HTTP/1.1 only, until a slice needs HTTPS (docs/design/core.md, Implementations).
 reqwest = { version = "0.13.5", default-features = false, optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync"] }
 
 [target.'cfg(windows)'.dependencies]
 hoard-pipe = { workspace = true, optional = true }
-# The trait hyper-util's client takes a connector by, which it does not re-export.
-tower-service = { version = "0.3.3", optional = true }
 
 [dev-dependencies]
 # The crate's own tests run with every feature on.

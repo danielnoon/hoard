@@ -9,6 +9,7 @@ import dev.beaw.hoard.core.ViewerFile
 import dev.beaw.hoard.core.ViewerItem
 import dev.beaw.hoard.core.ViewerState
 import dev.beaw.hoard.core.ViewerStatus
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -563,6 +564,22 @@ class PlaybackTest {
         assertFalse(ringShown(waitingSinceMs = null, nowMs = 10_000))
         assertFalse(ringShown(waitingSinceMs = 5_000, nowMs = 6_000))
         assertTrue(ringShown(waitingSinceMs = 5_000, nowMs = 6_001))
+    }
+
+    @Test
+    fun theTotalIsTheLibrarysLengthAndTheSliderEndsAtThePlayers() {
+        assertEquals(SeekTimes(5_000, 20_000, 19_980), seekTimes(5_000, 20_000, 19_980))
+        assertEquals(SeekTimes(19_980, 20_000, 19_980), seekTimes(19_980, 20_000, 19_980))
+        // A player that runs past the library's length.
+        assertEquals(SeekTimes(20_000, 20_000, 20_040), seekTimes(20_040, 20_000, 20_040))
+        // The library's length shows, and bounds the slider, before the player has one.
+        assertEquals(SeekTimes(0, 20_000, 20_000), seekTimes(0, 20_000, C.TIME_UNSET))
+        // With none from the library, the player's.
+        assertEquals(SeekTimes(5_000, 19_980, 19_980), seekTimes(5_000, null, 19_980))
+        // A length of 0 from the library is none.
+        assertEquals(SeekTimes(5_000, 19_980, 19_980), seekTimes(5_000, 0, 19_980))
+        // With neither, the time played is all there is.
+        assertEquals(SeekTimes(5_000, 0, 0), seekTimes(5_000, null, C.TIME_UNSET))
     }
 
     @Test

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::filestore;
 use crate::grid::RecentSearch;
+use crate::runtime::blocking;
 use crate::shell::{LastShown, Place};
 
 const FILE: &str = "kept.json";
@@ -91,6 +92,10 @@ struct File {
 /// The kept file, loaded once and written whole at each change.
 pub(crate) struct Kept {
     dir: PathBuf,
+    /// Held through a change and its save, so that each is made to what the last left.
+    /// Taken before `file`.
+    writing: Mutex<()>,
+    /// What is saved. Not held during a save, so a reader never waits for one.
     file: Mutex<File>,
 }
 
@@ -105,6 +110,7 @@ impl Kept {
             });
         Ok(Kept {
             dir,
+            writing: Mutex::new(()),
             file: Mutex::new(file),
         })
     }
@@ -263,16 +269,18 @@ impl Kept {
     }
 
     fn change(&self, change: impl FnOnce(&mut File) -> bool) -> io::Result<()> {
-        let mut file = self.file.lock().expect("kept lock");
-        let mut next = File {
-            version: VERSION,
-            libraries: file.libraries.clone(),
-        };
-        if change(&mut next) {
-            filestore::save(&self.dir, FILE, &next)?;
-            *file = next;
-        }
-        Ok(())
+        blocking(|| {
+            let _writing = self.writing.lock().expect("kept writer's lock");
+            let mut next = File {
+                version: VERSION,
+                libraries: self.file.lock().expect("kept lock").libraries.clone(),
+            };
+            if change(&mut next) {
+                filestore::save(&self.dir, FILE, &next)?;
+                *self.file.lock().expect("kept lock") = next;
+            }
+            Ok(())
+        })
     }
 }
 

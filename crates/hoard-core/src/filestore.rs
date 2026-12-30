@@ -41,9 +41,30 @@ pub(crate) fn load<T: DeserializeOwned>(
 /// Counts the temporary files this process has made, so that no two writes share one.
 static WRITES: AtomicU64 = AtomicU64::new(0);
 
+/// What a test does as a save into a directory begins: a slow disk's part.
+#[cfg(test)]
+type Hook = std::sync::Arc<dyn Fn() + Send + Sync>;
+#[cfg(test)]
+static BEFORE_SAVES: std::sync::Mutex<Vec<(std::path::PathBuf, Hook)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Has every save into `dir` from now on call `hook` first.
+#[cfg(test)]
+pub(crate) fn before_saves(dir: &Path, hook: impl Fn() + Send + Sync + 'static) {
+    let mut hooks = BEFORE_SAVES.lock().expect("hooks lock");
+    hooks.push((dir.to_owned(), std::sync::Arc::new(hook)));
+}
+
 /// Writes `name` in `dir` whole: to a temporary file named for the process and the
 /// write, then renamed over the old one, and the directory synced.
 pub(crate) fn save(dir: &Path, name: &str, value: &impl Serialize) -> io::Result<()> {
+    #[cfg(test)]
+    {
+        let hooks = BEFORE_SAVES.lock().expect("hooks lock").clone();
+        for (_, hook) in hooks.iter().filter(|(of, _)| of == dir) {
+            hook();
+        }
+    }
     fs::create_dir_all(dir)?;
     let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
     let n = WRITES.fetch_add(1, Ordering::Relaxed);

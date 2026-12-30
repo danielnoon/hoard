@@ -1,6 +1,10 @@
 use hoard_api::{MistakeReason, QueryMistake};
 
 use super::*;
+use crate::libraries::tests::{
+    OLD, OLD_DEVICE, OTHER, core_in, dir_with_libraries, does_other_work, hold,
+};
+use crate::secrets::MemorySecretStore;
 
 /// The check an editor of `units` makes.
 fn editor(units: TextUnits) -> Checker {
@@ -157,4 +161,40 @@ fn a_tag_is_quoted_when_the_language_needs_it_or_the_typed_word_was() {
     assert_eq!(tag_text("saber (fate)", false), "\"saber (fate)\"");
     assert_eq!(tag_text("panda", true), "\"panda\"");
     assert_eq!(tag_text("say \"hi\"", false), r#""say \"hi\"""#);
+}
+
+/// The lock is held while the active library is asked for, which may wait for the secret
+/// store or a save.
+#[tokio::test]
+async fn waiting_for_the_fields_list_holds_up_none_of_the_cores_other_work() {
+    let dir = dir_with_libraries("fields");
+    let core = core_in(&dir, Arc::new(MemorySecretStore::new()));
+    let editor = core.query_editor(TextUnits::Utf8);
+    let (runtime, shared) = core.parts();
+    let (hold, mut holding) = hold();
+    let fields = editor.fields.clone();
+    let holder = std::thread::spawn(move || {
+        let _held = fields.lock().unwrap();
+        hold.pass();
+    });
+    holding.reached().await;
+
+    let key = (OLD.to_owned(), OLD_DEVICE);
+    let (fields, of) = (editor.fields.clone(), key.clone());
+    let kept = runtime.run(async move { keep_fields(&fields, &of, 1, &[]) });
+    does_other_work(&core).await;
+
+    let (fields, on) = (editor.fields.clone(), runtime.clone());
+    let client = ApiClient::local(Arc::new(crate::http::testing::MemoryHttpClient::new()));
+    let read = runtime.run(async move { kept_fields(&fields, &on, &shared, &key, &client) });
+    does_other_work(&core).await;
+
+    // The follower drops the list as another library becomes the active one.
+    core.switch(OTHER.to_owned()).unwrap();
+    does_other_work(&core).await;
+
+    holding.release();
+    holder.join().unwrap();
+    kept.await.unwrap();
+    read.await.unwrap();
 }

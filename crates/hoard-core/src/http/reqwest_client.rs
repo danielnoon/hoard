@@ -8,7 +8,7 @@ use reqwest::header::{HeaderName, HeaderValue};
 use super::body::{Chunks, StreamedBody, chain, timed_out};
 use super::{
     CONNECT_TIMEOUT, HttpClient, HttpError, HttpHeader, HttpMethod, HttpRequest, HttpResponse,
-    HttpResponseHead, OpenResponse, StreamTimeouts,
+    HttpResponseHead, KEPT_IDLE, OpenResponse, StreamTimeouts, sends_upload_bytes,
 };
 
 // With no TLS backend and no system proxy lookup, nothing here can fail.
@@ -18,13 +18,13 @@ const BUILDS: &str = "a plain HTTP reqwest client builds";
 /// proxy. Must be polled on a tokio runtime, the core's own.
 pub struct ReqwestHttpClient {
     client: reqwest::Client,
+    /// For the requests that send an upload's bytes, with connections of its own.
+    uploads: reqwest::Client,
 }
 
 impl ReqwestHttpClient {
     pub fn new() -> Self {
-        ReqwestHttpClient {
-            client: Self::builder().build().expect(BUILDS),
-        }
+        Self::of(Self::builder)
     }
 
     /// The same client, whose every request goes over the Unix socket at `path`
@@ -32,11 +32,14 @@ impl ReqwestHttpClient {
     /// the library's owner.
     #[cfg(unix)]
     pub fn unix_socket(path: impl AsRef<std::path::Path>) -> Self {
+        Self::of(|| Self::builder().unix_socket(path.as_ref()))
+    }
+
+    /// The two clients, built the same way, each with its own pool.
+    fn of(builder: impl Fn() -> reqwest::ClientBuilder) -> Self {
         ReqwestHttpClient {
-            client: Self::builder()
-                .unix_socket(path.as_ref())
-                .build()
-                .expect(BUILDS),
+            client: builder().build().expect(BUILDS),
+            uploads: builder().build().expect(BUILDS),
         }
     }
 
@@ -47,9 +50,19 @@ impl ReqwestHttpClient {
             // (hyper-util retries those by itself); every other retry is the core's.
             .retry(reqwest::retry::never())
             .connect_timeout(CONNECT_TIMEOUT)
+            .pool_idle_timeout(KEPT_IDLE)
             // Hoard's servers are on the local network or the tailnet, which a proxy
             // from the environment would not reach.
             .no_proxy()
+    }
+
+    /// Which client's connections `request` goes over.
+    fn client_of(&self, request: &HttpRequest) -> &reqwest::Client {
+        if sends_upload_bytes(request) {
+            &self.uploads
+        } else {
+            &self.client
+        }
     }
 
     fn request(&self, request: HttpRequest) -> Result<reqwest::Request, HttpError> {
@@ -87,9 +100,10 @@ impl HttpClient for ReqwestHttpClient {
         request: HttpRequest,
         timeout: Duration,
     ) -> Result<HttpResponse, HttpError> {
+        let client = self.client_of(&request);
         let request = self.request(request)?;
         let exchange = async {
-            let response = self.client.execute(request).await.map_err(classify)?;
+            let response = client.execute(request).await.map_err(classify)?;
             let head = head(&response);
             let body = response.bytes().await.map_err(classify)?;
             Ok(HttpResponse {
@@ -107,8 +121,9 @@ impl HttpClient for ReqwestHttpClient {
         request: HttpRequest,
         timeouts: StreamTimeouts,
     ) -> Result<OpenResponse, HttpError> {
+        let client = self.client_of(&request);
         let request = self.request(request)?;
-        let response = tokio::time::timeout(timeouts.head, self.client.execute(request))
+        let response = tokio::time::timeout(timeouts.head, client.execute(request))
             .await
             .map_err(|_| timed_out("the response head", timeouts.head))?
             .map_err(classify)?;

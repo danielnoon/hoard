@@ -65,18 +65,23 @@ public sealed partial class MainWindow : Window
         ShowStatus();
     }
 
-    internal sealed record Opened(string Name, FFmpegMediaSource Source, MediaPlaybackItem Item, HttpStream Stream, StreamLog Log);
+    internal sealed record Opened(string Name, FFmpegMediaSource Source, MediaPlaybackItem Item, HttpStream Stream, StreamLog Log)
+    {
+        // Read once: asking the source again waits for its lock, which it holds while it reads.
+        public string Streams { get; } = $"{Source.CurrentVideoStream?.CodecName} {Source.CurrentAudioStream?.CodecName}";
+    }
 
     /// <summary>
     /// Opens a file of the list through the spike's stream and hands it to the player. The
     /// source is kept in <see cref="current"/> for as long as it plays.
     /// </summary>
-    internal async Task<Opened> OpenAsync(string name, StreamLog log, TimeSpan deadline)
+    internal async Task<Opened> OpenAsync(string name, StreamLog log, TimeSpan deadline, int? skipErrors = null)
     {
         Stop();
         var stream = await HttpStream.OpenAsync(client, server.Url(name), log).WaitAsync(deadline);
         var config = new MediaSourceConfig();
         if (options.Software) config.Video.VideoDecoderMode = VideoDecoderMode.ForceFFmpegSoftwareDecoder;
+        if (skipErrors is { } most) config.General.SkipErrors = (uint)most;
         var source = await FFmpegMediaSource.CreateFromStreamAsync(stream, config, AppWindow.Id.Value)
             .AsTask().WaitAsync(deadline);
         var item = source.CreateMediaPlaybackItem();
@@ -93,8 +98,9 @@ public sealed partial class MainWindow : Window
     internal void Stop()
     {
         Player.Source = null;
-        current?.Source.Dispose();
+        // The stream first: a read it is waiting for ends, and the source's lock is let go.
         current?.Stream.Dispose();
+        current?.Source.Dispose();
         current = null;
     }
 
@@ -104,8 +110,7 @@ public sealed partial class MainWindow : Window
         Status.Text = current is null
             ? lastError
             : $"{current.Name}  {session.PlaybackState}  {session.Position:mm\\:ss\\.f} / {session.NaturalDuration:mm\\:ss\\.f}  " +
-              $"x{session.PlaybackRate}  {current.Source.CurrentVideoStream?.CodecName} {current.Source.CurrentVideoStream?.DecoderEngine} " +
-              $"{current.Source.CurrentAudioStream?.CodecName} {current.Source.CurrentAudioStream?.Language}  " +
+              $"x{session.PlaybackRate}  {current.Streams}  " +
               $"{current.Log.Requests} requests  {current.Log.Error}  {lastError}";
     }
 

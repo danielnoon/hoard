@@ -1,6 +1,7 @@
 # Runs one pass of the built program and waits for it, then prints its report:
-# run.ps1 selftest | auto | software, with -Program another build (out\Playback-btbn).
-param([ValidateSet('selftest', 'auto', 'software')] [string] $Pass, [string] $Program = 'out\Playback')
+# run.ps1 selftest | auto | software, with -Program another build (out\Playback-btbn)
+# and -Only the beginnings of the files' and behaviours' names to run (07,stall).
+param([ValidateSet('selftest', 'auto', 'software')] [string] $Pass, [string] $Program = 'out\Playback', [string] $Only)
 
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $PSScriptRoot $Program
@@ -10,6 +11,7 @@ $arguments = switch ($Pass) {
     'auto' { "--auto `"$report`"" }
     'software' { "--auto `"$report`" --software" }
 }
+if ($Only) { $arguments += " --only $Only" }
 $process = Start-Process -FilePath (Join-Path $folder 'Playback.exe') -ArgumentList $arguments -PassThru
 # Without the handle read here, Windows PowerShell has no exit code to give.
 $null = $process.Handle

@@ -23,7 +23,8 @@ sealed class RangeServer : IDisposable
     {
         this.folder = folder;
         listener.Start();
-        _ = AcceptAsync();
+        // Not on the window's thread, which the player can hold while it waits for an answer.
+        _ = Task.Run(AcceptAsync);
     }
 
     /// <summary>Waited before each answer.</summary>

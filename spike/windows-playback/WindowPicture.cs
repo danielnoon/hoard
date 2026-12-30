@@ -8,7 +8,8 @@ namespace Playback;
 /// <summary>A PNG of a window as the desktop composes it, the video included.</summary>
 static class WindowPicture
 {
-    public static async Task SaveAsync(nint window, string path)
+    /// <summary>Saves it, and says whether the middle of the player is black.</summary>
+    public static async Task<bool> SaveAsync(nint window, string path)
     {
         var (width, height, pixels) = Capture(window);
         using var stream = new InMemoryRandomAccessStream();
@@ -20,6 +21,16 @@ static class WindowPicture
         await stream.ReadAsync(bytes, (uint)stream.Size, InputStreamOptions.None);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, bytes.ToArray());
+
+        // The list takes the left third, the buttons the bottom. No test picture is dark here.
+        long light = 0, all = 0;
+        for (var y = height * 3 / 10; y < height * 6 / 10; y += 4)
+            for (var x = width * 4 / 10; x < width * 9 / 10; x += 4, all++)
+            {
+                var at = (y * width + x) * 4;
+                if (Math.Max(pixels[at], Math.Max(pixels[at + 1], pixels[at + 2])) > 48) light++;
+            }
+        return light < all / 20;
     }
 
     static (int, int, byte[]) Capture(nint window)

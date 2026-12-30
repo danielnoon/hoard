@@ -11,10 +11,20 @@ sealed class StreamLog
     int requests;
     long bytes;
     string? error;
+    int readsOnWindowThread;
 
     public int Requests => requests;
     public long Bytes => Interlocked.Read(ref bytes);
     public string? Error => error;
+
+    /// <summary>Reads FFmpegInteropX made on the window's thread, which it holds until each ends.</summary>
+    public int ReadsOnWindowThread => readsOnWindowThread;
+
+    public void Read()
+    {
+        if (Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() is not null)
+            Interlocked.Increment(ref readsOnWindowThread);
+    }
 
     public void Request(long from, long to) => Interlocked.Increment(ref requests);
     public void Received(int count) => Interlocked.Add(ref bytes, count);
@@ -83,7 +93,9 @@ sealed partial class HttpStream : IRandomAccessStream
             if (chunks.TryGetValue(index, out var task) && !task.IsFaulted && !task.IsCanceled)
                 return task;
             order.Remove(index);
-            task = FetchAsync(index);
+            // Never on the caller's thread: FFmpegInteropX blocks it until the read ends, and it
+            // can be the window's, which an await would otherwise wait to come back to.
+            task = Task.Run(() => FetchAsync(index));
             chunks[index] = task;
             order.AddLast(index);
             while (order.Count > Kept)
@@ -97,7 +109,6 @@ sealed partial class HttpStream : IRandomAccessStream
 
     async Task<byte[]> FetchAsync(long index)
     {
-        await Task.Yield();
         var from = index * Chunk;
         try
         {
@@ -123,8 +134,10 @@ sealed partial class HttpStream : IRandomAccessStream
         }
     }
 
-    public IAsyncOperationWithProgress<IBuffer, uint> ReadAsync(IBuffer buffer, uint count, InputStreamOptions options) =>
-        AsyncInfo.Run<IBuffer, uint>(async (cancelled, progress) =>
+    public IAsyncOperationWithProgress<IBuffer, uint> ReadAsync(IBuffer buffer, uint count, InputStreamOptions options)
+    {
+        log.Read();
+        return AsyncInfo.Run<IBuffer, uint>(async (cancelled, progress) =>
         {
             var at = (long)Position;
             var done = 0;
@@ -133,7 +146,7 @@ sealed partial class HttpStream : IRandomAccessStream
             {
                 var index = (at + done) / Chunk;
                 // Cancelling gives up this read; the request goes on for whoever reads next.
-                var data = await GetChunk(index).WaitAsync(cancelled);
+                var data = await GetChunk(index).WaitAsync(cancelled).ConfigureAwait(false);
                 if ((index + 1) * Chunk < size)
                     _ = GetChunk(index + 1);
                 var offset = (int)(at + done - index * Chunk);
@@ -146,6 +159,7 @@ sealed partial class HttpStream : IRandomAccessStream
             Position = (ulong)(at + done);
             return buffer;
         });
+    }
 
     public IRandomAccessStream CloneStream() => new HttpStream(client, url, log) { size = size };
 

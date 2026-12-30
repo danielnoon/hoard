@@ -28,6 +28,11 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
     TimeSpan? landed;
     event Action? Changed;
 
+    // How long the window's thread went without a turn, at most, since the last Reset.
+    readonly Microsoft.UI.Xaml.DispatcherTimer pulse = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    readonly Stopwatch sincePulse = Stopwatch.StartNew();
+    long longestFreezeMs;
+
     MediaPlayer Player => window.Player;
     MediaPlaybackSession Session => window.Player.PlaybackSession;
     double Position => Session.Position.TotalSeconds;
@@ -36,15 +41,19 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
     {
         await report.HeaderAsync(options.Software ? "ForceFFmpegSoftwareDecoder" : "default");
         Listen();
+        pulse.Tick += (_, _) => Pulse();
+        pulse.Start();
 
-        var names = Directory.GetFiles(options.Media).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal).ToList();
+        var names = Directory.GetFiles(options.Media).Select(f => Path.GetFileName(f)).Where(options.Has).Order(StringComparer.Ordinal).ToList();
         foreach (var name in names) await FileAsync(name);
 
         await BehaviourAsync("tracks", TracksAsync);
         await BehaviourAsync("speed", SpeedAsync);
         await BehaviourAsync("repeat", RepeatAsync);
         await BehaviourAsync("stall", StallAsync);
+        await BehaviourAsync("closeWhileStalled", CloseWhileStalledAsync);
         await BehaviourAsync("cut", CutAsync);
+        await BehaviourAsync("damagedStrict", DamagedStrictAsync);
         await BehaviourAsync("minimised", MinimisedAsync);
         await BehaviourAsync("mediaControls", MediaControlsAsync);
         window.Stop();
@@ -74,8 +83,17 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
         Session.PositionChanged += (_, _) => Changed?.Invoke();
     }
 
+    long Pulse()
+    {
+        longestFreezeMs = Math.Max(longestFreezeMs, sincePulse.ElapsedMilliseconds);
+        sincePulse.Restart();
+        return longestFreezeMs;
+    }
+
     void Reset()
     {
+        Pulse();
+        longestFreezeMs = 0;
         failure = null;
         failureCode = 0;
         ended = false;
@@ -140,6 +158,7 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
         string? error = null, atEnd = null;
         var code = 0;
         long openMs = 0;
+        var sawBlack = false;
         object? streams = null;
         try
         {
@@ -163,12 +182,14 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
                 var at = landed?.TotalSeconds;
                 var advanced = sought == "ok" ? await WaitAsync(() => Position >= at + 0.5) : sought;
                 string? picture = $"{name}-seek{target}.png";
-                try { await WindowPicture.SaveAsync(WinRT.Interop.WindowNative.GetWindowHandle(window), Path.Combine(pictures, picture)); }
+                bool? black = null;
+                try { black = await WindowPicture.SaveAsync(WinRT.Interop.WindowNative.GetWindowHandle(window), Path.Combine(pictures, picture)); }
                 catch (Exception e) { picture = e.Message; }
-                seeks.Add(new { target, landed = at, ms, advanced, picture });
+                seeks.Add(new { target, landed = at, ms, advanced, picture, black });
+                sawBlack |= black == true;
                 if (advanced != "ok") throw new InvalidOperationException($"after the seek to {target} s: {advanced}");
             }
-            result = "played";
+            result = sawBlack && opened.Source.CurrentVideoStream is not null ? "no picture" : "played";
 
             // A file made for trouble is played out, to see how it ends.
             if (name.Contains("damaged")) atEnd = await WaitAsync(() => ended);
@@ -192,6 +213,7 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
             code = failure is null ? e.HResult : failureCode;
         }
         var messages = Events();
+        var freeze = Pulse();
         window.Stop();
         using var process = Process.GetCurrentProcess();
         report.Line(new
@@ -208,6 +230,8 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
             requests = log.Requests,
             bytes = log.Bytes,
             streamError = log.Error,
+            readsOnWindowThread = log.ReadsOnWindowThread,
+            longestFreezeMs = freeze,
             privateMemory = process.PrivateMemorySize64,
             events = messages,
         });
@@ -215,6 +239,7 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
 
     async Task BehaviourAsync(string name, Func<Task<object>> behaviour)
     {
+        if (!options.Has(name)) return;
         report.Line(new { starting = name });
         try
         {
@@ -263,6 +288,8 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
             track.CueEntered += Entered;
             item.TimedMetadataTracks.SetPresentationMode((uint)i, TimedMetadataTrackPresentationMode.PlatformPresented);
             var shown = await WaitAsync(() => text is not null);
+            // A second into it, for the picture to have it if anything draws it.
+            await AdvanceAsync(1);
             var picture = $"subtitle-{i}.png";
             try { await WindowPicture.SaveAsync(WinRT.Interop.WindowNative.GetWindowHandle(window), Path.Combine(pictures, picture)); }
             catch (Exception e) { picture = e.Message; }
@@ -270,7 +297,8 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
             track.CueEntered -= Entered;
             cues.Add(new { track = i, shown, text, picture });
         }
-        return new { sounds, subtitles, soundSwitches, cues };
+        var subtitlesAfter = item.TimedMetadataTracks.Select(t => $"{t.Language} {t.Label}").ToArray();
+        return new { sounds, subtitles, soundSwitches, cues, subtitlesAfter };
     }
 
     async Task<object> SpeedAsync()
@@ -309,21 +337,38 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
         var found = new Dictionary<string, object>();
         foreach (var seek in new[] { false, true })
         {
-            await PlayAsync(Plain, new StreamLog(), 1);
-            lock (events) events.Clear();
-            clock.Restart();
+            var log = new StreamLog();
+            await PlayAsync(Plain, log, 1);
+            Reset();
             server.Stall();
+            // From another thread: the window's may be the one held.
+            var release = Task.Run(async () => { await Task.Delay(10_000); server.Release(); });
             if (seek) Session.Position = TimeSpan.FromSeconds(15);
             var waiting = await WaitAsync(
                 () => Session.PlaybackState is MediaPlaybackState.Buffering or MediaPlaybackState.Opening,
-                TimeSpan.FromSeconds(20));
+                TimeSpan.FromSeconds(8));
             var state = Session.PlaybackState.ToString();
             var at = Position;
-            server.Release();
+            await release;
             var goesOn = await WaitAsync(() => Position >= (seek ? 15 : at) + 1);
-            found[seek ? "onSeek" : "playing"] = new { waiting, state, at, goesOn, events = Events() };
+            found[seek ? "onSeek" : "playing"] = new { waiting, state, at, goesOn, readsOnWindowThread = log.ReadsOnWindowThread, longestFreezeMs = Pulse(), events = Events() };
         }
         return found;
+    }
+
+    /// <summary>How long leaving a file takes while the server answers nothing.</summary>
+    async Task<object> CloseWhileStalledAsync()
+    {
+        await PlayAsync(Plain, new StreamLog(), 1);
+        server.Stall();
+        Session.Position = TimeSpan.FromSeconds(15);
+        await server.Held.Task.WaitAsync(Deadline);
+        var watch = Stopwatch.StartNew();
+        window.Stop();
+        var ms = watch.ElapsedMilliseconds;
+        server.Release();
+        await PlayAsync(Plain, new StreamLog());
+        return new { closeMs = ms, nextPlays = true };
     }
 
     async Task<object> CutAsync()
@@ -349,6 +394,7 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
         {
             result,
             position = Position,
+            duration = Session.NaturalDuration.TotalSeconds,
             playerError = failure,
             hresult = failure is null ? null : $"0x{failureCode:X8}",
             error,
@@ -358,6 +404,26 @@ sealed class Auto(MainWindow window, RangeServer server, Options options, Report
         server.CutAt = null;
         await PlayAsync(Plain, new StreamLog());
         return new { found, nextPlays = true };
+    }
+
+    /// <summary>The damaged file played through from its start with no broken packet passed over.</summary>
+    async Task<object> DamagedStrictAsync()
+    {
+        var log = new StreamLog();
+        window.Stop();
+        Reset();
+        await window.OpenAsync("10-damaged.mp4", log, Deadline, skipErrors: 0);
+        Player.Play();
+        var result = await WaitAsync(() => ended);
+        return new
+        {
+            result,
+            position = Position,
+            duration = Session.NaturalDuration.TotalSeconds,
+            playerError = failure,
+            streamError = log.Error,
+            events = Events(),
+        };
     }
 
     async Task<object> MinimisedAsync()

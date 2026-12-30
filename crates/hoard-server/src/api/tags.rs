@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, GridQuery, GridRange, NewTag, Tag, TagChange, TagId, TagRange, TagSuggestion,
+    ApiError, GridAnswer, GridQuery, NewTag, Tag, TagChange, TagId, TagRange, TagSuggestion,
     TagSuggestionsQuery, TagsQuery,
 };
 
@@ -223,7 +223,7 @@ pub async fn remove(
     security(("device" = ["view"])),
     params(("id" = TagId, Path, description = "The tag"), GridQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -232,6 +232,6 @@ pub async fn items(
     principal: Principal,
     Params(id): Params<TagId>,
     Query(query): Query<GridQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     range(state, principal, Place::Tag(id), query).await
 }

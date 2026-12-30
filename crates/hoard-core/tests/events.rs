@@ -70,6 +70,7 @@ async fn a_paired_devices_stream_sees_a_change_and_ends_when_the_device_is_revok
         items,
         places,
         device,
+        ..
     } = changed
     else {
         unreachable!()

@@ -248,6 +248,7 @@ fn refused_body(code: &str) -> Vec<Read> {
 fn changed(id: &str) -> String {
     let event = ServerEvent::ItemsChanged {
         items: vec![ItemId::new_v7(1, [7; 10])],
+        many: false,
         places: vec![Place::Inbox],
         device: Some(3),
     };
@@ -260,6 +261,7 @@ fn changed(id: &str) -> String {
 fn trash_change(id: &str) -> String {
     let event = ServerEvent::ItemsChanged {
         items: vec![ItemId::new_v7(1, [7; 10])],
+        many: false,
         places: vec![Place::Trash],
         device: None,
     };
@@ -272,6 +274,7 @@ fn trash_change(id: &str) -> String {
 fn item_event() -> ServerEvent {
     ServerEvent::ItemsChanged {
         items: vec![ItemId::new_v7(1, [7; 10])],
+        many: false,
         places: vec![Place::Inbox],
         device: Some(3),
     }

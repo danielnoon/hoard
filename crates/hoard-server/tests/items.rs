@@ -153,6 +153,7 @@ async fn a_grid_item_carries_what_a_tile_shows() {
             "file": hoard_server::blobs::BlobId::of(b"clip").to_string(),
             "page_count": 2,
             "has_original": false,
+            "sensitive": false,
             "sort_value": 1234,
         })
     );
@@ -266,6 +267,124 @@ async fn a_user_who_does_not_see_sensitive_items_gets_none() {
         server.device(&editor).get(&item_path(hidden)).await.status,
         200
     );
+}
+
+// What a range says of sensitive items, and its IDs alone.
+
+/// Whether each item of a range says it is sensitive, by title.
+fn said_sensitive(range: &Value) -> Vec<(String, bool)> {
+    range["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["title"].as_str().unwrap().to_owned(),
+                item["sensitive"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn each_place_says_what_is_sensitive_and_answers_the_ids_of_a_range_alone() {
+    let server = TestServer::start().await;
+    for (title, at) in [("a", 10), ("b", 20), ("c", 30)] {
+        server.add_item(ItemSpec::titled(title).added_at(at)).await;
+    }
+    server
+        .add_item(ItemSpec::titled("hidden").added_at(40).sensitive())
+        .await;
+    server
+        .add_item(ItemSpec::titled("gone").added_at(50).trashed_at(60))
+        .await;
+    server
+        .add_item(ItemSpec::titled("hidden gone").sensitive().trashed_at(70))
+        .await;
+    for sees in [false, true] {
+        if sees {
+            owner_sees_sensitive(&server).await;
+        }
+        for place in ["all", "inbox", "trash"] {
+            let path = format!("/api/places/{place}/items");
+            for query in ["", "?sort=title:asc&offset=1&limit=2", "?sort=random:7"] {
+                let range = server.ids_are_the_ranges(&format!("{path}{query}")).await;
+                for (title, sensitive) in said_sensitive(&range) {
+                    assert_eq!(sensitive, title.starts_with("hidden"), "{title}");
+                    assert!(sees || !sensitive, "{title}");
+                }
+            }
+            let range = server.ids_are_the_ranges(&path).await;
+            assert_eq!(said_sensitive(&range).iter().any(|item| item.1), sees);
+        }
+        // An earlier snapshot holds for the IDs as for the items.
+        server
+            .ids_are_the_ranges("/api/places/all/items?until=20")
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn the_trash_tells_one_who_may_empty_it_that_it_holds_what_they_do_not_see() {
+    let server = TestServer::start().await;
+    let editor = server.pair("Sam", Role::Editor).await;
+    let admin = server.pair("Ada", Role::Admin).await;
+    let unseen = |reply: Reply| {
+        assert_eq!(reply.status, 200, "{reply:?}");
+        reply.json().get("unseen").cloned()
+    };
+    let trash = "/api/places/trash/items";
+    assert_eq!(unseen(server.get(trash).await), Some(json!(false)));
+    server
+        .add_item(ItemSpec::titled("hidden").sensitive().trashed_at(10))
+        .await;
+    let seen_by_none = server.get(trash).await;
+    assert_eq!(seen_by_none.json()["total"], 0);
+    assert_eq!(unseen(seen_by_none), Some(json!(true)));
+    // It is not bounded by the snapshot.
+    let bounded = server.get(&format!("{trash}?until=1")).await;
+    assert_eq!(unseen(bounded), Some(json!(true)));
+    assert_eq!(
+        unseen(server.device(&admin).get(trash).await),
+        Some(json!(true))
+    );
+    assert_eq!(unseen(server.device(&editor).get(trash).await), None);
+    for path in [
+        "/api/places/all/items",
+        "/api/places/inbox/items",
+        "/api/search",
+    ] {
+        assert_eq!(unseen(server.get(path).await), None, "{path}");
+    }
+    owner_sees_sensitive(&server).await;
+    assert_eq!(unseen(server.get(trash).await), Some(json!(false)));
+}
+
+#[tokio::test]
+async fn the_limit_of_a_range_depends_on_what_it_asks_for() {
+    let server = TestServer::start().await;
+    for query in ["limit=500", "only=ids&limit=1", "only=ids&limit=10000"] {
+        let reply = server.get(&format!("/api/places/all/items?{query}")).await;
+        assert_eq!(reply.status, 200, "{query}: {reply:?}");
+    }
+    for path in [
+        "/api/places/all/items",
+        "/api/places/inbox/items",
+        "/api/places/trash/items",
+        "/api/search",
+    ] {
+        for query in [
+            "limit=0",
+            "limit=501",
+            "only=ids&limit=0",
+            "only=ids&limit=10001",
+            "only=names",
+            "only=",
+        ] {
+            let reply = server.get(&format!("{path}?{query}")).await;
+            assert_error(&reply, 400, "invalid_request");
+        }
+    }
 }
 
 // One item.

@@ -3,10 +3,11 @@
 use hoard_api::{
     CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
     CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
-    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange,
-    InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
-    NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, Proof, ProveRequest,
-    SearchQuery, ServerInfo, Sharing, SharingChange, Tag, TagChange, TagId, TagRange, TagRef,
+    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
+    GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
+    ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
+    ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, SelectionSummary,
+    ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId, TagRange, TagRef,
     TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
@@ -46,6 +47,8 @@ pub const OPERATIONS: &[&str] = &[
     "prove",
     "get",
     "change_item",
+    "change_items",
+    "summarise_items",
     "all",
     "inbox",
     "trash",
@@ -81,6 +84,7 @@ pub const OPERATIONS: &[&str] = &[
     "item_thumbnail",
     "delete_item",
     "empty_trash",
+    "delete_items",
     "processing_items",
 ];
 
@@ -302,6 +306,24 @@ impl ApiClient {
 
     /// `all`, `inbox` or `trash`
     pub async fn grid(&self, place: GridPlace, query: GridQuery) -> Result<GridRange, ClientError> {
+        let query = GridQuery {
+            only: None,
+            ..query
+        };
+        let path = with_query(&format!("/api/places/{}/items", place.segment()), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `all`, `inbox` or `trash`, the range's item IDs alone.
+    pub async fn grid_ids(
+        &self,
+        place: GridPlace,
+        query: GridQuery,
+    ) -> Result<GridIds, ClientError> {
+        let query = GridQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
         let path = with_query(&format!("/api/places/{}/items", place.segment()), &query)?;
         self.call(Get, &path, None).await
     }
@@ -345,6 +367,20 @@ impl ApiClient {
 
     /// `list_tag_items`: a range of the items carrying the tag itself, not the tags beneath it.
     pub async fn tag_items(&self, id: TagId, query: GridQuery) -> Result<GridRange, ClientError> {
+        let query = GridQuery {
+            only: None,
+            ..query
+        };
+        let path = with_query(&format!("/api/tags/{id}/items"), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `list_tag_items`, the range's item IDs alone.
+    pub async fn tag_item_ids(&self, id: TagId, query: GridQuery) -> Result<GridIds, ClientError> {
+        let query = GridQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
         let path = with_query(&format!("/api/tags/{id}/items"), &query)?;
         self.call(Get, &path, None).await
     }
@@ -411,6 +447,24 @@ impl ApiClient {
         id: CollectionId,
         query: CollectionItemsQuery,
     ) -> Result<GridRange, ClientError> {
+        let query = CollectionItemsQuery {
+            only: None,
+            ..query
+        };
+        let path = with_query(&format!("/api/collections/{id}/items"), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `list_collection_items`, the range's item IDs alone.
+    pub async fn collection_item_ids(
+        &self,
+        id: CollectionId,
+        query: CollectionItemsQuery,
+    ) -> Result<GridIds, ClientError> {
+        let query = CollectionItemsQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
         let path = with_query(&format!("/api/collections/{id}/items"), &query)?;
         self.call(Get, &path, None).await
     }
@@ -472,7 +526,38 @@ impl ApiClient {
     /// `search`: a range of the items a query matches. A query with mistakes is refused
     /// as `invalid_query`, with its `mistakes`.
     pub async fn search(&self, query: SearchQuery) -> Result<GridRange, ClientError> {
+        let query = SearchQuery {
+            only: None,
+            ..query
+        };
         self.call(Get, &with_query("/api/search", &query)?, None)
+            .await
+    }
+
+    /// `search`, the range's item IDs alone.
+    pub async fn search_ids(&self, query: SearchQuery) -> Result<GridIds, ClientError> {
+        let query = SearchQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
+        self.call(Get, &with_query("/api/search", &query)?, None)
+            .await
+    }
+
+    /// `change_items`: changes one thing for every item of a selection in one write;
+    /// answers what it changed. A smart collection whose query is another by now is
+    /// refused `result_changed`.
+    pub async fn change_items(&self, change: SelectionChange) -> Result<ItemsChanged, ClientError> {
+        self.call(Patch, "/api/items", json_body(&change)?).await
+    }
+
+    /// `summarise_items`: what the items of a selection have in common, those the caller
+    /// sees; refused as `change_items` refuses a selection.
+    pub async fn summarise_items(
+        &self,
+        request: SummaryRequest,
+    ) -> Result<SelectionSummary, ClientError> {
+        self.call(Post, "/api/items/summary", json_body(&request)?)
             .await
     }
 
@@ -487,6 +572,16 @@ impl ApiClient {
     /// progress the event stream carries.
     pub async fn empty_trash(&self) -> Result<TrashEmptying, ClientError> {
         self.call(Post, "/api/trash/empty", None).await
+    }
+
+    /// `delete_items`: starts the `purge` job that deletes a selection of the Trash for
+    /// good; answers its ID, as `empty_trash` does.
+    pub async fn delete_items(
+        &self,
+        deletion: ItemsDeletion,
+    ) -> Result<TrashEmptying, ClientError> {
+        self.call(Post, "/api/trash/delete", json_body(&deletion)?)
+            .await
     }
 
     /// `processing_items`: how many items are still processing, in every place and

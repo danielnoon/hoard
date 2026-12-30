@@ -323,6 +323,7 @@ impl Job for Ending {
                     super::Outcome::Succeeded => {
                         crate::events::Notice::Items(crate::events::ItemsChange {
                             items: vec![ENDED],
+                            many: false,
                             places: vec![hoard_api::Place::All],
                             device: Some(7),
                             hidden: false,
@@ -1038,6 +1039,7 @@ async fn next_change(hub: &mut crate::events::Subscription) -> hoard_api::Server
 fn ended_change() -> hoard_api::ServerEvent {
     hoard_api::ServerEvent::ItemsChanged {
         items: vec![ENDED],
+        many: false,
         places: vec![hoard_api::Place::All],
         device: Some(7),
     }

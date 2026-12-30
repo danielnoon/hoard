@@ -18,6 +18,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use hoard_api::{GridAnswer, GridRange};
 use hoard_api::{SearchScope, Sort};
 use hoard_server::collections;
 use hoard_server::db::Database;
@@ -49,6 +50,14 @@ where
     }
     println!("{name}: median {:?} of {times:?}", median(times.clone()));
     last.expect("five runs")
+}
+
+/// The items of a range that asked for items.
+fn range_of(answer: GridAnswer) -> GridRange {
+    match answer {
+        GridAnswer::Range(range) => range,
+        GridAnswer::Ids(_) => panic!("IDs answered"),
+    }
 }
 
 #[tokio::test]
@@ -211,14 +220,16 @@ async fn search_suggestions_the_trash_and_the_lists_at_scale() {
                 sort: Some(sort.clone()),
                 saved_sort: None,
                 offset: 0,
-                limit: 200,
+                limit: Some(200),
                 until: None,
+                only: None,
             };
             let range = measure(&format!("search, {label}, {sort_label}"), async || {
                 let request = request.clone();
                 database
                     .read(move |c| search(c, &request, actor))
                     .await
+                    .map(range_of)
                     .unwrap()
             })
             .await;
@@ -253,12 +264,14 @@ async fn search_suggestions_the_trash_and_the_lists_at_scale() {
                 place: Place::Trash,
                 sort: Some(sort.clone()),
                 offset: 0,
-                limit: 200,
+                limit: Some(200),
                 until: None,
+                only: None,
             };
             database
                 .read(move |c| grid(c, &request, actor))
                 .await
+                .map(range_of)
                 .unwrap()
         })
         .await;

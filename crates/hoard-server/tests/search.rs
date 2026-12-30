@@ -1177,3 +1177,30 @@ async fn a_value_of_only_spaces_matches_every_title_holding_that_space() {
         ["ideographic\u{3000}space"]
     );
 }
+
+#[tokio::test]
+async fn a_search_says_what_is_sensitive_and_answers_its_ids_alone() {
+    let server = TestServer::start().await;
+    for (title, sensitive, at) in [("cats a", false, 10), ("cats b", true, 20)] {
+        let mut spec = ItemSpec::titled(title).added_at(at);
+        spec.sensitive = sensitive;
+        server.add_item(spec).await;
+    }
+    let said = |range: Value| -> Vec<bool> {
+        range["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["sensitive"].as_bool().unwrap())
+            .collect()
+    };
+    let cats = path("title:cats", "&sort=added:asc");
+    assert_eq!(said(server.ids_are_the_ranges(&cats).await), [false]);
+    owner_sees_sensitive(&server).await;
+    assert_eq!(said(server.ids_are_the_ranges(&cats).await), [false, true]);
+    for rest in ["&sort=random:3&offset=1&limit=1", "&until=10"] {
+        server.ids_are_the_ranges(&path("title:cats", rest)).await;
+    }
+    let nothing = server.ids_are_the_ranges(&path("title:dogs", "")).await;
+    assert_eq!(nothing["until"], Value::Null);
+}

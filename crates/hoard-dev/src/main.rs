@@ -17,9 +17,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
     ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
     CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
-    InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection,
-    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, ServerEvent, SmartQuery, Sort,
-    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
+    InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion,
+    NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, SelectionChange,
+    ServerEvent, SmartQuery, Sort, SummaryRequest, TagChange, TagChoice, TagId,
+    TagSuggestionsQuery, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -132,13 +133,17 @@ enum Command {
         place: PlaceArg,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
         sort: Option<Sort>,
         #[arg(long)]
         until: Option<i64>,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
     },
     Item {
         id: ItemId,
@@ -176,6 +181,13 @@ enum Command {
     /// Empties the Trash; prints the `purge` job that does it, whose progress `events`
     /// shows.
     EmptyTrash,
+    /// Deletes a selection of the Trash for good; BODY is an `ItemsDeletion` as JSON, for
+    /// example '{"of":{"items":["<item id>"]}}' or
+    /// '{"of":{"all":{"in":{"place":"trash"},"until":<until>}}}'. Prints the `purge` job
+    /// that does it.
+    TrashDelete {
+        body: String,
+    },
     /// Downloads an item's file, or a thumbnail of it, into OUTPUT; the status and the
     /// headers that describe the bytes go to standard error.
     File {
@@ -230,13 +242,17 @@ enum Command {
         id: i64,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
         sort: Option<Sort>,
         #[arg(long)]
         until: Option<i64>,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
     },
     /// Adds tags to an item, each by ID (--add) or by name or alias (--add-name, the tag
     /// made when missing), and removes tags by ID; prints the item's tags after.
@@ -358,8 +374,9 @@ enum Command {
         id: i64,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
         sort: Option<Sort>,
@@ -368,6 +385,21 @@ enum Command {
         /// Minutes east of UTC, in which a smart collection's dates are read.
         #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
         utc_offset: i32,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
+    },
+    /// Changes every item of a selection; BODY is a `SelectionChange` as JSON, for example
+    /// '{"of":{"items":["<item id>"]},"inbox":false}' or
+    /// '{"of":{"all":{"in":{"place":"trash"},"until":<until>}},"trashed":false}'. Prints
+    /// what it changed.
+    ItemsChange {
+        body: String,
+    },
+    /// Prints what the items of a selection have in common; BODY is a `SummaryRequest` as
+    /// JSON, for example '{"of":{"items":["<item id>"]}}'.
+    ItemsSummary {
+        body: String,
     },
     /// Changes a collection's items; BODY is a `CollectionItemsChange` as JSON, for
     /// example '{"add":["<item id>"],"move":{"items":["<item id>"],"before":null}}'.
@@ -416,10 +448,14 @@ enum Command {
         sort: Option<Sort>,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         #[arg(long)]
         until: Option<i64>,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
     },
 }
 
@@ -725,22 +761,28 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             limit,
             sort,
             until,
-        } => value(
-            &client
-                .grid(
-                    place.into(),
-                    GridQuery {
-                        offset,
-                        limit,
-                        sort: sort.map(|sort| sort.to_string()),
-                        until,
-                    },
-                )
-                .await?,
-        ),
+            ids,
+        } => {
+            let query = GridQuery {
+                offset,
+                limit,
+                sort: sort.map(|sort| sort.to_string()),
+                until,
+                only: None,
+            };
+            if ids {
+                value(&client.grid_ids(place.into(), query).await?)
+            } else {
+                value(&client.grid(place.into(), query).await?)
+            }
+        }
         Command::ItemDelete { id } => done(client.delete_item(id).await),
         Command::Processing => value(&client.processing_items().await?),
         Command::EmptyTrash => value(&client.empty_trash().await?),
+        Command::TrashDelete { body } => {
+            let deletion: ItemsDeletion = json_arg(&body)?;
+            value(&client.delete_items(deletion).await?)
+        }
         Command::Item { id } => value(&client.item(id).await?),
         Command::Details { id } => {
             let item = client.item(id).await?;
@@ -806,19 +848,21 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             limit,
             sort,
             until,
-        } => value(
-            &client
-                .tag_items(
-                    TagId(id),
-                    GridQuery {
-                        offset,
-                        limit,
-                        sort: sort.map(|sort| sort.to_string()),
-                        until,
-                    },
-                )
-                .await?,
-        ),
+            ids,
+        } => {
+            let query = GridQuery {
+                offset,
+                limit,
+                sort: sort.map(|sort| sort.to_string()),
+                until,
+                only: None,
+            };
+            if ids {
+                value(&client.tag_item_ids(TagId(id), query).await?)
+            } else {
+                value(&client.tag_items(TagId(id), query).await?)
+            }
+        }
         Command::ItemTags {
             id,
             add,
@@ -935,20 +979,31 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             sort,
             until,
             utc_offset,
-        } => value(
-            &client
-                .collection_items(
-                    CollectionId(id),
-                    CollectionItemsQuery {
-                        offset,
-                        limit,
-                        sort: sort.map(|sort| sort.to_string()),
-                        until,
-                        utc_offset,
-                    },
-                )
-                .await?,
-        ),
+            ids,
+        } => {
+            let id = CollectionId(id);
+            let query = CollectionItemsQuery {
+                offset,
+                limit,
+                sort: sort.map(|sort| sort.to_string()),
+                until,
+                utc_offset,
+                only: None,
+            };
+            if ids {
+                value(&client.collection_item_ids(id, query).await?)
+            } else {
+                value(&client.collection_items(id, query).await?)
+            }
+        }
+        Command::ItemsChange { body } => {
+            let change: SelectionChange = json_arg(&body)?;
+            value(&client.change_items(change).await?)
+        }
+        Command::ItemsSummary { body } => {
+            let request: SummaryRequest = json_arg(&body)?;
+            value(&client.summarise_items(request).await?)
+        }
         Command::CollectionItemsChange { id, body } => {
             let change: CollectionItemsChange = json_arg(&body)?;
             done(
@@ -990,19 +1045,24 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             offset,
             limit,
             until,
-        } => value(
-            &client
-                .search(SearchQuery {
-                    q: query,
-                    scope,
-                    utc_offset,
-                    sort: sort.map(|sort| sort.to_string()),
-                    offset,
-                    limit,
-                    until,
-                })
-                .await?,
-        ),
+            ids,
+        } => {
+            let query = SearchQuery {
+                q: query,
+                scope,
+                utc_offset,
+                sort: sort.map(|sort| sort.to_string()),
+                offset,
+                limit,
+                until,
+                only: None,
+            };
+            if ids {
+                value(&client.search_ids(query).await?)
+            } else {
+                value(&client.search(query).await?)
+            }
+        }
         Command::Look { .. }
         | Command::Pair { .. }
         | Command::Seed { .. }
@@ -1824,6 +1884,29 @@ mod tests {
     }
 
     #[test]
+    fn a_range_is_of_ids_when_asked_and_of_the_servers_limit_when_left_out() {
+        for command in [
+            &["items", "all"][..],
+            &["tag-items", "3"],
+            &["collection-items", "3"],
+            &["search", "a"],
+        ] {
+            for (flags, wanted) in [(&[][..], false), (&["--ids"], true)] {
+                let args = ["hoard-dev"].iter().chain(command).chain(flags);
+                match Cli::try_parse_from(args).unwrap().command {
+                    Command::Items { limit, ids, .. }
+                    | Command::TagItems { limit, ids, .. }
+                    | Command::CollectionItems { limit, ids, .. }
+                    | Command::Search { limit, ids, .. } => {
+                        assert_eq!((limit, ids), (None, wanted), "{command:?}");
+                    }
+                    _ => panic!("another command for {command:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
     fn file_takes_a_thumbnail_a_range_and_an_output() {
         let cli = Cli::try_parse_from([
             "hoard-dev",
@@ -1886,6 +1969,22 @@ mod tests {
             _ => panic!("not item-delete"),
         }
         assert!(Cli::try_parse_from(["hoard-dev", "item-delete"]).is_err());
+    }
+
+    #[test]
+    fn trash_delete_takes_a_body() {
+        let body = r#"{"of":{"items":[]}}"#;
+        let cli = Cli::try_parse_from(["hoard-dev", "trash-delete", body]).unwrap();
+        assert!(matches!(cli.command, Command::TrashDelete { body: b } if b == body));
+        assert!(Cli::try_parse_from(["hoard-dev", "trash-delete"]).is_err());
+    }
+
+    #[test]
+    fn items_summary_takes_a_body() {
+        let body = r#"{"of":{"items":[]}}"#;
+        let cli = Cli::try_parse_from(["hoard-dev", "items-summary", body]).unwrap();
+        assert!(matches!(cli.command, Command::ItemsSummary { body: b } if b == body));
+        assert!(Cli::try_parse_from(["hoard-dev", "items-summary"]).is_err());
     }
 
     #[test]
@@ -2129,6 +2228,7 @@ mod tests {
         let item = hoard_api::ItemId::new_v7(1, [7; 10]);
         let changed = ServerEvent::ItemsChanged {
             items: vec![item],
+            many: false,
             places: vec![hoard_api::Place::Inbox],
             device: Some(3),
         };

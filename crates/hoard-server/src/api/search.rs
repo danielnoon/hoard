@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::State;
-use hoard_api::{ApiError, GridRange, SearchQuery};
+use hoard_api::{ApiError, GridAnswer, SearchQuery};
 
 use super::extract::Query;
 use super::items::parse_sort;
@@ -23,7 +23,7 @@ use crate::search::{self, SearchRequest};
     security(("device" = ["view"])),
     params(SearchQuery),
     responses(
-        (status = 200, description = "The range", body = GridRange),
+        (status = 200, description = "The range", body = GridAnswer),
         (status = "default", description = "The request failed; `invalid_query` lists the query's mistakes", body = ApiError),
     ),
 )]
@@ -31,7 +31,7 @@ pub async fn search(
     State(state): State<AppState>,
     principal: Principal,
     Query(query): Query<SearchQuery>,
-) -> Result<Json<GridRange>, ApiFailure> {
+) -> Result<Json<GridAnswer>, ApiFailure> {
     let request = SearchRequest {
         query: query.q,
         scope: query.scope,
@@ -41,6 +41,7 @@ pub async fn search(
         offset: query.offset,
         limit: query.limit,
         until: query.until,
+        only: query.only,
     };
     let actor = Actor::from(&principal);
     let range = state

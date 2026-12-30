@@ -80,6 +80,7 @@ pub fn end_job(
     }
     Ok(super::make_ready(tx, item)?.map(|state| ItemsChange {
         items: vec![item],
+        many: false,
         places: state.places(),
         device,
         hidden: state.sensitive,
@@ -424,6 +425,7 @@ mod tests {
             end(&mut connection, MakeThumbnails::KIND, item, false),
             Some(Notice::Items(ItemsChange {
                 items: vec![item],
+                many: false,
                 places: vec![Place::All, Place::Inbox],
                 device: Some(5),
                 hidden: false,
@@ -448,6 +450,7 @@ mod tests {
             end(&mut connection, MakeThumbnails::KIND, item, false),
             Some(Notice::Items(ItemsChange {
                 items: vec![item],
+                many: false,
                 places: vec![Place::All],
                 device: Some(5),
                 hidden: true,

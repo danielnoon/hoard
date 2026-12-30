@@ -12,6 +12,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use hoard_api::{GridAnswer, GridRange};
 use hoard_server::db::Database;
 use hoard_server::items::Actor;
 use hoard_server::items::grid::{GridRequest, Place, grid};
@@ -22,6 +23,14 @@ const ITEMS: i64 = 1_000_000;
 fn median(mut times: Vec<Duration>) -> Duration {
     times.sort();
     times[times.len() / 2]
+}
+
+/// The items of a range that asked for items.
+fn range_of(answer: GridAnswer) -> GridRange {
+    match answer {
+        GridAnswer::Range(range) => range,
+        GridAnswer::Ids(_) => panic!("IDs answered"),
+    }
 }
 
 #[tokio::test]
@@ -77,12 +86,14 @@ async fn a_range_of_a_million_items_is_fetched_by_position() {
         place: Place::All,
         sort: None,
         offset,
-        limit: 200,
+        limit: Some(200),
         until: None,
+        only: None,
     };
     let first = database
         .read(move |c| grid(c, &range(0), actor))
         .await
+        .map(range_of)
         .unwrap();
     let total = u32::try_from(first.total).unwrap();
     println!("All, not seeing sensitive items: {total} items");
@@ -98,6 +109,7 @@ async fn a_range_of_a_million_items_is_fetched_by_position() {
             let range = database
                 .read(move |c| grid(c, &range(offset), actor))
                 .await
+                .map(range_of)
                 .unwrap();
             times.push(started.elapsed());
             assert_eq!(range.items.len(), 200);

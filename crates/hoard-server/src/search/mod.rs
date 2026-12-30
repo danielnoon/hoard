@@ -10,13 +10,16 @@ pub mod values;
 
 use std::fmt;
 
-use hoard_api::{ErrorCode, GridRange, QueryMistake, SearchScope, Sort};
+use hoard_api::{
+    ErrorCode, GridAnswer, GridIds, GridOnly, GridRange, QueryMistake, SearchScope, SearchWithin,
+    Sort,
+};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 
 use crate::api::ApiFailure;
 use crate::items::Actor;
-use crate::items::grid::{MAX_LIMIT, grid_items, id_from};
+use crate::items::grid::{checked_limit, grid_items, id_from};
 use crate::items::order::{self, Resolved};
 use crate::{collections, tags};
 use compile::bind;
@@ -39,10 +42,12 @@ pub struct SearchRequest {
     /// search offers and its key names a field; `added:desc` otherwise.
     pub saved_sort: Option<String>,
     pub offset: u32,
-    /// 1 to [`MAX_LIMIT`].
-    pub limit: u32,
+    /// As [`GridRequest::limit`](crate::items::grid::GridRequest::limit).
+    pub limit: Option<u32>,
     /// The snapshot of an earlier range of the same search.
     pub until: Option<i64>,
+    /// The IDs alone, not the items.
+    pub only: Option<GridOnly>,
 }
 
 /// Why a search was refused, or failed.
@@ -175,6 +180,52 @@ fn scope_condition(
     })
 }
 
+/// The condition over `items` of the query's matches in the scope, as `actor` sees them,
+/// once the scope and the query are checked, its values bound in `parameters`.
+fn matches(
+    connection: &Connection,
+    query: &str,
+    scope: SearchScope,
+    utc_offset: i32,
+    actor: Actor,
+    parameters: &mut Vec<Value>,
+) -> Result<String, Error> {
+    let scope = scope_condition(connection, scope, parameters)?;
+    let checked = check(connection, query, utc_offset)?;
+    Ok(conditions(scope, checked.as_ref(), actor, parameters))
+}
+
+/// What follows [`matches`] to leave out what the snapshot `until` does.
+fn bounded(until: i64, parameters: &mut Vec<Value>) -> String {
+    format!(" AND items.added_at <= {}", bind(parameters, until.into()))
+}
+
+/// The condition over `items` that holds for exactly what [`search`] answers of the same
+/// request within the snapshot `until`, whatever its range, its values bound in
+/// `parameters`. The sort is checked as [`search`] checks it; it changes nothing, since
+/// a search's snapshot is of the added date in every sort.
+pub(crate) fn holds(
+    connection: &Connection,
+    within: &SearchWithin,
+    sort: Option<&Sort>,
+    until: i64,
+    actor: Actor,
+    parameters: &mut Vec<Value>,
+) -> Result<String, Error> {
+    if let Some(sort) = sort {
+        resolve_sort(connection, sort)?.map_err(Error::Invalid)?;
+    }
+    let matches = matches(
+        connection,
+        &within.q,
+        within.scope,
+        within.utc_offset,
+        actor,
+        parameters,
+    )?;
+    Ok(matches + &bounded(until, parameters))
+}
+
 /// `sort` resolved as a search offers it: any field sort or random, a key the library
 /// has. The reason when it is not.
 pub fn resolve_sort(
@@ -208,19 +259,22 @@ pub fn search(
     connection: &Connection,
     request: &SearchRequest,
     actor: Actor,
-) -> Result<GridRange, Error> {
-    if request.limit == 0 || request.limit > MAX_LIMIT {
-        return Err(Error::Invalid(format!("limit is from 1 to {MAX_LIMIT}")));
-    }
+) -> Result<GridAnswer, Error> {
+    let limit = checked_limit(request.only, request.limit).map_err(Error::Invalid)?;
     let default_sort = default_sort(connection, request.saved_sort.as_deref())?;
     let resolved = match &request.sort {
         Some(sort) => resolve_sort(connection, sort)?.map_err(Error::Invalid)?,
         None => default_sort.clone(),
     };
     let mut parameters = Vec::new();
-    let scope = scope_condition(connection, request.scope, &mut parameters)?;
-    let checked = check(connection, &request.query, request.utc_offset)?;
-    let conditions = conditions(scope, checked.as_ref(), actor, &mut parameters);
+    let conditions = matches(
+        connection,
+        &request.query,
+        request.scope,
+        request.utc_offset,
+        actor,
+        &mut parameters,
+    )?;
 
     // The statements' text varies with the query, so they are not cached.
     let until = match request.until {
@@ -238,15 +292,21 @@ pub fn search(
         default_sort: default_sort.sort.to_string(),
         until,
         items: vec![],
+        unseen: None,
     };
     // No snapshot: nothing matches.
     let Some(until) = until else {
-        return Ok(range);
+        return Ok(match request.only {
+            None => GridAnswer::Range(range),
+            Some(GridOnly::Ids) => GridAnswer::Ids(GridIds {
+                total: 0,
+                offset: request.offset,
+                until: None,
+                ids: vec![],
+            }),
+        });
     };
-    let bound = format!(
-        " AND items.added_at <= {}",
-        bind(&mut parameters, until.into())
-    );
+    let bound = bounded(until, &mut parameters);
     let total: i64 = connection.query_row(
         &format!("SELECT count(*) FROM items WHERE {conditions}{bound}"),
         params_from_iter(&parameters),
@@ -254,21 +314,42 @@ pub fn search(
     )?;
     range.total = u64::try_from(total).unwrap_or(0);
     let ordering = resolved.sql(&mut parameters);
-    let limit = bind(&mut parameters, i64::from(request.limit).into());
+    let limit = bind(&mut parameters, i64::from(limit).into());
     let offset = bind(&mut parameters, i64::from(request.offset).into());
-    let rows = connection
-        .prepare(&format!(
-            "SELECT items.id, items.title, {} FROM items{} \
-             WHERE {conditions}{bound} \
+    let select = |columns: &str| {
+        format!(
+            "SELECT {columns} FROM items{} WHERE {conditions}{bound} \
              ORDER BY {} LIMIT {limit} OFFSET {offset}",
-            ordering.value, ordering.join, ordering.order_by,
-        ))?
-        .query_map(params_from_iter(&parameters), |row| {
-            Ok((id_from(row, 0)?, row.get(1)?, ordering.read(row.get(2)?)))
+            ordering.join, ordering.order_by,
+        )
+    };
+    let parameters = params_from_iter(&parameters);
+    if let Some(GridOnly::Ids) = request.only {
+        let ids = connection
+            .prepare(&select("items.id"))?
+            .query_map(parameters, |row| id_from(row, 0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(GridAnswer::Ids(GridIds {
+            total: range.total,
+            offset: range.offset,
+            until: range.until,
+            ids,
+        }));
+    }
+    let columns = format!("items.id, items.title, items.sensitive, {}", ordering.value);
+    let rows = connection
+        .prepare(&select(&columns))?
+        .query_map(parameters, |row| {
+            Ok((
+                id_from(row, 0)?,
+                row.get(1)?,
+                row.get(2)?,
+                ordering.read(row.get(3)?),
+            ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     range.items = grid_items(connection, rows)?;
-    Ok(range)
+    Ok(GridAnswer::Range(range))
 }
 
 /// How many untrashed items `actor` sees match `query`, read in UTC: a smart collection's

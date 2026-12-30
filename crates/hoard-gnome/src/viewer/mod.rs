@@ -42,6 +42,7 @@ use self::playback::{AtEnd, Codec, PlayKey, Seek, Toggle, Transport};
 use self::player::{Event, Media, Player};
 use self::shown::{FileState, Page};
 use self::wheel::{ScrollWheel, Stepper};
+use self::zoom::LevelKey;
 
 /// When the header and the controls hide.
 pub mod chrome;
@@ -1127,8 +1128,16 @@ impl ViewerPage {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         keys.connect_key_pressed({
             let weak = weak.clone();
-            move |_, key, _, modifiers| match weak.upgrade() {
-                Some(page) => page.key(key, modifiers),
+            move |keys, key, keycode, modifiers| match weak.upgrade() {
+                Some(page) => {
+                    let ctrl = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
+                    let others = if ctrl && !modifiers.contains(gdk::ModifierType::ALT_MASK) {
+                        same_key(keys, keycode)
+                    } else {
+                        Vec::new()
+                    };
+                    page.key(key, modifiers, &others)
+                }
                 None => glib::Propagation::Proceed,
             }
         });
@@ -1469,7 +1478,12 @@ impl ViewerPage {
     }
 
     /// Takes a key; whether the viewer used it.
-    fn key(self: &Rc<Self>, key: gdk::Key, modifiers: gdk::ModifierType) -> glib::Propagation {
+    fn key(
+        self: &Rc<Self>,
+        key: gdk::Key,
+        modifiers: gdk::ModifierType,
+        others: &[gdk::Key],
+    ) -> glib::Propagation {
         self.activity();
         let ctrl = modifiers.contains(gdk::ModifierType::CONTROL_MASK);
         let alt = modifiers.contains(gdk::ModifierType::ALT_MASK);
@@ -1482,6 +1496,7 @@ impl ViewerPage {
         let add_tags = ctrl && !alt && !shift && matches!(key, gdk::Key::t | gdk::Key::T);
         let mark = ctrl && !alt && !shift && matches!(key, gdk::Key::m | gdk::Key::M);
         let step = plain && matches!(key, gdk::Key::Page_Up | gdk::Key::Page_Down);
+        let level = zoom::level_key(key, shift, others).filter(|_| ctrl && !alt);
         if !matches!(key, gdk::Key::Escape | gdk::Key::F9 | gdk::Key::F11)
             && !step
             && !add_tags
@@ -1549,12 +1564,12 @@ impl ViewerPage {
                     self.picture.zoom_out();
                 }
             }
-            gdk::Key::_0 | gdk::Key::KP_0 if ctrl && !alt => {
+            _ if level == Some(LevelKey::Fit) => {
                 if self.zoom_buttons() {
                     self.picture.fit();
                 }
             }
-            gdk::Key::_1 | gdk::Key::KP_1 if ctrl && !alt => {
+            _ if level == Some(LevelKey::Full) => {
                 if self.zoom_buttons() {
                     self.picture.full_size();
                 }
@@ -2695,6 +2710,23 @@ fn fullscreen_item(fullscreen: bool) -> gio::MenuItem {
         "viewer.fullscreen",
         Some("F11"),
     )
+}
+
+/// What the key being pressed, of `keycode`, gives at the levels of the layout in use.
+fn same_key(keys: &gtk::EventControllerKey, keycode: u32) -> Vec<gdk::Key> {
+    let current = keys.current_event();
+    let Some(event) = current.and_then(|event| event.downcast::<gdk::KeyEvent>().ok()) else {
+        return Vec::new();
+    };
+    let layout = event.layout();
+    event
+        .display()
+        .and_then(|display| display.map_keycode(keycode))
+        .into_iter()
+        .flatten()
+        .filter(|(at, _)| u32::try_from(at.group()) == Ok(layout))
+        .map(|(_, key)| key)
+        .collect()
 }
 
 #[cfg(test)]

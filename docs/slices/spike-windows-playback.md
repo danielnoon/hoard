@@ -122,8 +122,17 @@ before the pull request is ready, as `spike/grid-100k` was (319f7b88).
 
 ## State
 
-Planned; not yet approved.
+Approved by the owner, 2026-12-29, with: the machine's window opened only after telling
+them, for them to sign in once; the .NET 10 SDK zip from Microsoft's download server
+unpacked inside the machine, never on Bazzite.
+
+Nothing built yet.
 
 ## Next step
 
-The owner approves the plan.
+The implementer does steps 1 to 9: writes the program and the workflow, and builds it in the
+machine without a window (`cargo xtask windows-vm run`), as far as SSH allows: the media
+made and checked, the program published, the stream and the server exercised without a
+window. Then `stop`. The machine needs 8 GB: look at `free -m` before starting it, and
+return with a question if less than 9 GB is available. Steps 10 to 12 are the
+orchestrator's.

@@ -2598,6 +2598,73 @@ Its `move` takes two more members, for a selection moved by hand:
 - Renaming one collection, and stepping one among its siblings, are `PATCH
   /api/collections/{id}` as built.
 
+### Slideshows
+
+Designed by `design-gnome-saved-slideshows` on 2026-12-29 for
+[a saved slideshow](data-model.md#slideshows), and **not built**: no operation here
+exists yet. The slice that builds it writes the exact schemas into this section.
+Playing one asks nothing more: its source is read as a grid or a search is
+([Grids](#grids)).
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/slideshows` | `view` | Every slideshow, as `Slideshow`s, in order of name (`hoard_sort_key`, ties by ID). The list is whole: a library holds at most `hoard_api::SLIDESHOWS` (500) |
+| `POST /api/slideshows` | `manage_slideshows` | 201 with the `Slideshow` made from `name`, `source`, and `order`, `playing` and `soundtrack` where given (their defaults otherwise). With `replace`, a slideshow's ID, that slideshow takes all of these instead and 200 answers it |
+| `GET /api/slideshows/{id}` | `view` | The `Slideshow` |
+| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `order`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow`. It takes no `source` |
+| `DELETE /api/slideshows/{id}` | `manage_slideshows` | 204; the slideshow alone is deleted |
+
+**A `Slideshow`** is its `id` (an integer, never given again), `name`, `source`,
+`order`, `playing` and `soundtrack`:
+
+| Member | Is |
+|---|---|
+| `source` | `{"place": "all"}` or `"inbox"`; `{"tag": id}`; `{"collection": id}`; `{"search": {"q": …, "scope": …}}`, the scope as [Search](#search) takes it but `trash`; or null when the tag or the collection it named is deleted |
+| `source_name` | In an answer only: a tag's or a collection's name and its `path` from the top level, a collection's `kind`; for a search with a tag's or a collection's scope, that scope's name. Null with a null source |
+| `source_broken` | In an answer only: true when the source is a search, or a smart collection, whose query has mistakes now |
+| `order` | `"source"`, `"shuffled"`, or a sort as `hoard_api::Sort` writes it, which may not be `random`, `collection` or `trashed` |
+| `playing` | `interval` in seconds, 1 to 600 (default 5); `repeat` (true); `transition`, `none`, `crossfade` or `slide` (`crossfade`); `item_sound` (true); `longest` in seconds, 0 for no limit, 30, 60 or 300 (0) |
+| `soundtrack` | Null, or a collection's `id` with, in an answer, its `name` |
+
+- **Names.** Unique among slideshows as `names::fold` compares them, trimmed, not
+  empty, at most 128 characters, no control characters; `/` is allowed, since no
+  query names a slideshow. A name another slideshow has is `name_taken`; with
+  `replace` naming that slideshow it is not.
+- **What is checked when it is given.** A tag or a collection that is not there, the
+  Trash as a place or a scope, a sort refused as a smart collection's is, a value of
+  `playing` out of its range, and a body that does not parse are `invalid_request`.
+  A search's query is checked as a smart collection's is: `invalid_query` with its
+  mistakes, and over 4096 bytes `invalid_request`. A soundtrack that is no
+  collection is `invalid_request`. `POST` in a library that holds
+  `hoard_api::SLIDESHOWS` is `too_many_slideshows` (409), a new code; `replace`
+  naming no slideshow is `not_found`.
+- **The table** is `slideshows`: the name and its folded key (unique), the source as
+  a kind with a tag's ID, a collection's ID, a place, and a query with its scope,
+  the order, the five values of `playing`, the soundtrack's collection, and who
+  saved and last changed it and when. A tag's and a collection's ID are foreign keys
+  that go null when their row is deleted (`ON DELETE SET NULL`), the source's, a
+  search's scope's and the soundtrack's alike; a source whose key went null answers
+  `source: null`. A collection is deleted with its subtree row by row
+  ([Collections](#collections)), so every slideshow naming one of them loses it.
+- **A stored query and a stored sort follow what they name**, by the code and the
+  rules that keep a smart collection's ([Collections](#collections),
+  `search::names`): a rename, a move and a changed key rewrite the text in the same
+  write; what was deleted stays, a mistake.
+- **`order: "source"`** is read by the client as the source's default: it asks the
+  source's range with no `sort`.
+- **The notice.** `slideshows_changed`, with `device`, when a slideshow is saved,
+  changed, renamed or deleted, and when a deletion or a rename elsewhere changed one
+  (a tag or a collection it names deleted, a query or a sort rewritten). It goes to
+  every stream. A client reads the list again.
+- **The capability** `manage_slideshows` is in the bundles of editors and admins
+  ([auth.md](auth.md#users-and-roles)) and in `GET /api/me`'s capabilities.
+- **Saving a selection** is three requests of the client's: `POST /api/collections`,
+  the filing of [Arranging, and filing many](#arranging-and-filing-many), then
+  `POST /api/slideshows`. They are not one write: a failure after the first leaves
+  the collection.
+- **Export and import** do not carry slideshows until `export` is given them (an
+  issue).
+
 ### Search
 
 Built by `search-execution`. `GET /api/search` (`view`) runs a query
@@ -2937,6 +3004,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
+  | `slideshows_changed` (designed, not built: [Slideshows](#slideshows)) | `device`: a saved slideshow was saved, changed, renamed or deleted, or lost or had rewritten what it names |
   | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |

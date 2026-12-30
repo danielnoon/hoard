@@ -94,6 +94,9 @@ in its own session; how many run at once is the owner's call.
 | `gnome-edits` | `gnome-editor-frame`, `gnome-editor-tools`, `gnome-editor-save` | `core-edits`, `gnome-files` |
 | `core-slideshows` | `vm-slideshow`, `vm-soundtrack` | `design-gnome-slideshows`, `core-pages`, `core-selection` |
 | `gnome-slideshows` | `gnome-slideshow-page`, `gnome-slideshow-start`, `gnome-slideshow-options`, `gnome-soundtrack` | `core-slideshows`, `gnome-pages`, `gnome-collections` |
+| `server-slideshows` | `save-slideshows`, `slideshow-sources` | `design-gnome-slideshows` |
+| `core-saved-slideshows` | `vm-saved-slideshows`, `vm-save-slideshow` | `server-slideshows`, `core-slideshows` |
+| `gnome-saved-slideshows` | `gnome-slideshows-list`, `gnome-saved-slideshow-page`, `gnome-save-slideshow` | `core-saved-slideshows`, `gnome-slideshows` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -521,6 +524,41 @@ Built from `design-gnome-slideshow-playing`
   the second player, its fades
   and the ducking under a slide's own sound. Large for two players' lifetimes and
   the level's timing.
+
+Built from `design-gnome-saved-slideshows`
+([data-model.md](design/data-model.md#slideshows),
+[interaction.md](design/interaction.md#a-saved-slideshow),
+[gnome-screens.md](design/gnome-screens.md#saved-slideshows)). A saved slideshow of
+one view:
+
+- [ ] `save-slideshows` (medium): [server.md](design/server.md#slideshows)'s table
+  and its five operations, the capability `manage_slideshows` in the bundles and in
+  `GET /api/me`, the names' rules, the checks and refusals with `too_many_slideshows`,
+  `replace`, and the notice `slideshows_changed`; the core's calls and `hoard-dev`'s
+  commands for them.
+- [ ] `slideshow-sources` (large; after `save-slideshows`): what a slideshow names
+  followed through the library: `source_name` and `source_broken`, a deleted tag or
+  collection leaving no source and no soundtrack, a stored query and sort rewritten
+  with a smart collection's by `search::names`, and the notice when any of it changes
+  a slideshow. Large for the rewriting shared with collections inside one write.
+- [ ] `vm-saved-slideshows` (medium; after `slideshow-sources` and `vm-slideshow`):
+  [core.md](design/core.md#saved-slideshows)'s list in the shell, the ability,
+  `Place::Slideshow`, `SavedSlideshowModel` with its grid of what it plays and its
+  changes shown at once and put back, renaming and deleting, and
+  `slideshow_of_saved` with settings that are that show's alone.
+- [ ] `vm-save-slideshow` (medium; after `vm-saved-slideshows` and `vm-soundtrack`):
+  `saveable` and `save` for each kind of show, replacing, and a selection saved
+  through a collection it makes, with the failure that leaves the collection.
+- [ ] `gnome-slideshows-list` (medium; after `vm-saved-slideshows` and
+  `gnome-slideshow-start`): the sidebar's Slideshows section, a row's menu, the
+  double-click and F5 that play, Rename… and Delete…, and what follows a deletion.
+- [ ] `gnome-saved-slideshow-page` (medium; after `gnome-slideshows-list` and
+  `gnome-soundtrack`): a slideshow's page with its header, Plays and its strip,
+  Playing and its changes, read only for someone who may not manage slideshows, its
+  states, the narrow window, and the place kept for the next launch and in Back.
+- [ ] `gnome-save-slideshow` (medium; after `gnome-saved-slideshow-page` and
+  `vm-save-slideshow`): Save Slideshow… in Slideshow Options and its dialog, a
+  selection's collection, Replace, the refusals and the toast.
 
 What needs no such design:
 

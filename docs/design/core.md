@@ -2271,6 +2271,156 @@ players, the volume and the soundtrack's level, the transition, fullscreen, keep
 the screen awake, and the settings but the soundtrack, which each app keeps with its
 own.
 
+### Saved slideshows
+
+Designed for every app by `design-gnome-saved-slideshows` on 2026-12-29
+([interaction.md](interaction.md#a-saved-slideshow), decisions
+[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
+[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)),
+and **not built**. The library's side is in [server.md](server.md#slideshows).
+
+```rust
+pub struct Abilities {
+    // …
+    /// `manage_slideshows`.
+    pub manage_slideshows: bool,
+}
+
+pub struct ShellState {
+    // …
+    /// Every saved slideshow, in order of name. Empty until read.
+    pub slideshows: Vec<SlideshowEntry>,
+}
+pub struct SlideshowEntry { pub id: i64, pub name: String }
+
+pub enum Place { /* … */ Slideshow { id: i64 } }
+
+pub enum SlideshowOrder { Source, Shuffled, Sorted { sort: String } }
+pub enum Transition { None, Crossfade, Slide }
+
+pub struct SavedSlideshow {
+    pub id: i64,
+    pub name: String,
+    pub source: SavedSource,
+    pub order: SlideshowOrder,
+    /// `shuffle` in it follows `order`.
+    pub settings: SlideshowSettings,
+    pub transition: Transition,
+    pub soundtrack: Option<SoundtrackCollection>,
+}
+
+pub enum SavedSource {
+    All,
+    Inbox,
+    Tag { id: i64, name: String, path: Vec<String> },
+    Collection { id: i64, name: String, path: Vec<String>, smart: bool, broken: bool },
+    Search { text: String, scope: Place, scope_name: Option<String>, broken: bool },
+    /// What it named was deleted.
+    Gone { was: GoneSource },
+}
+pub enum GoneSource { Tag, Collection }
+
+#[uniffi::export]
+impl ShellModel {
+    /// One slideshow, for its page.
+    pub fn saved_slideshow(&self, id: i64) -> Arc<SavedSlideshowModel>;
+    /// A show of a saved slideshow, begun with its order and settings.
+    pub fn slideshow_of_saved(&self, id: i64) -> Arc<SlideshowModel>;
+    pub async fn rename_slideshow(&self, id: i64, name: String) -> Result<(), SlideshowError>;
+    pub async fn delete_slideshow(&self, id: i64) -> Result<(), SlideshowError>;
+}
+
+pub enum SavedSlideshowPhase { Loading, Ready, Failed { reason: SlideshowTrouble }, Gone }
+
+pub struct SavedSlideshowState {
+    pub phase: SavedSlideshowPhase,
+    pub slideshow: Option<SavedSlideshow>,
+    /// The fields `Sorted` can name for this source, as a grid of it lists them.
+    pub sorts: Vec<SortField>,
+}
+
+#[uniffi::export]
+impl SavedSlideshowModel {
+    pub fn state(&self) -> SavedSlideshowState;
+    pub fn listen(&self, listener: Arc<dyn SavedSlideshowListener>);
+    /// A grid of what it plays, in its order (shuffled: the source's own), for the
+    /// first items and the count. `None` with no source or a broken one.
+    pub fn plays(&self) -> Option<Arc<GridModel>>;
+    pub async fn set_order(&self, order: SlideshowOrder) -> Result<(), SlideshowError>;
+    pub async fn set_playing(&self, settings: SlideshowSettings, transition: Transition)
+        -> Result<(), SlideshowError>;
+    pub async fn set_soundtrack(&self, collection: Option<i64>) -> Result<(), SlideshowError>;
+}
+
+/// What saving the show that plays would save.
+pub enum Saveable {
+    /// A reference: the source and the order as they would be saved.
+    Source { source: SavedSource, order: SlideshowOrder },
+    /// A selection of this many items: saved through a new collection.
+    Selection { count: u64, allowed: bool },
+}
+
+#[uniffi::export]
+impl SlideshowModel {
+    pub fn saveable(&self) -> Saveable;
+    /// The saved slideshow this show plays, or was last saved as.
+    pub fn saved(&self) -> Option<SlideshowEntry>;
+    /// Saves the show under `name`, with the settings it has now. `replace`: the
+    /// slideshow of that name takes it. A selection is filed into a new top-level
+    /// collection of that name first.
+    pub async fn save(&self, name: String, transition: Transition, replace: bool)
+        -> Result<SlideshowEntry, SlideshowError>;
+}
+
+pub enum SlideshowError {
+    NoAnswer,
+    NotAllowed,
+    /// A slideshow has the name: the app offers to replace it.
+    NameTaken { id: i64 },
+    InvalidName,
+    /// A selection's collection could not be made under the name.
+    CollectionNameTaken,
+    /// The collection was made; filing into it or saving the slideshow failed.
+    /// Saving again uses it.
+    CollectionMade { then: Box<SlideshowError> },
+    /// The slideshow, or what it would name, is gone.
+    Gone,
+    TooMany,
+    Refused,
+}
+```
+
+- **The list** is read with the shell and again at each `slideshows_changed`, and at
+  `reset`. `Place::Slideshow` is a place for `keep_last_shown` and for an app's
+  history; it has no grid of its own.
+- **`SavedSlideshowModel`** reads its slideshow and follows `slideshows_changed`;
+  one deleted is `Gone`. A change is shown at once and put back when it fails, as
+  [an item's edit](#editing-an-item) is; changes are sent in the order made.
+  `plays()` is an ordinary grid model of the source, which follows the library as
+  any grid does.
+- **`slideshow_of_saved`** reads the slideshow, then plays its source as
+  `slideshow_of_collection` and its like play theirs, in `order`: `Source` asks the
+  ranges with no sort, `Sorted` with that sort, `Shuffled` with a seed. Its
+  `settings` start as the saved ones, and `set_settings` changes that show alone
+  ([decision
+  0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  A source that is gone or broken is `Empty`. An app does not write that show's
+  settings to its own.
+- **`saveable` and `save`.** A show of a grid, a viewer's grid or a collection knows
+  its place or search and the sort it was read with: the order is `Shuffled` while
+  `shuffle` is on, `Sorted` when that sort is not the place's default, and `Source`
+  otherwise. A show of a selection files what it named
+  ([Collections](#collections), `file`) into the collection it makes, and is then a
+  show of that collection as far as saving goes: saved again, it is a reference.
+  `allowed` is whether the person may make a collection and file into it. `save`
+  with a name taken and `replace` false answers `NameTaken`.
+- **In the developer client:** `hoard-dev slideshows`, `slideshow <id>`,
+  `slideshow-save` (its body as JSON), `slideshow-change <id>` (JSON) and
+  `slideshow-delete <id>`.
+
+**What stays in the app:** the page's widgets, the dialogs, the transition's
+drawing, and where the app goes after a deletion.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

@@ -118,11 +118,27 @@ The owner's answers of 2026-12-29, before the plan:
    itself).
 8. The sidebar lists slideshows by name (recommended; over a manual order).
 
+Choices made while writing, put to the owner with the draft (2026-12-29):
+
+- Enter on a slideshow's row shows its page; only a double-click, F5 and Play
+  Slideshow play.
+- The source is not changed on the page: playing something else and saving it under
+  the same name replaces it ("Replace").
+- The Slideshows section is absent while the library has none, and has no plus.
+- A library holds at most 500 slideshows; a name is at most 128 characters.
+- The page's Order row is As in Its Source, Shuffled or Sorted, with Sort By and
+  Direction while Sorted.
+- Changes on the page save themselves; someone who may not manage slideshows reads.
+- After a deletion the app shows All.
+- The transition is saved with the slideshow.
+
 ## State
 
 Approved by the owner, 2026-12-29. Drafted from the owner's eight answers of that
-day; the options of plan step 1 were drawn, answered (5) and deleted.
+day; the options of plan step 1 were drawn, answered (5) and deleted. Steps 2 to 6
+are drafted: the documents, five mockups, decisions 0195 to 0198 and the roadmap's
+build slices. Not yet approved as a design or reviewed.
 
 ## Next step
 
-Step 2 of the plan.
+Step 7 of the plan: the owner's review of the draft.

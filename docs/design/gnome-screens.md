@@ -118,6 +118,8 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   From M3 the heading leads to [the Collections page](#the-collections-page), and a
   collection's row has [a menu](#a-collections-menu) and takes
   [what is dragged onto it](#dragging), as the Trash's row does.
+- **Third section, "Slideshows"** (M3; designed, not built): the saved slideshows by
+  name, while there are any ([The sidebar's Slideshows](#the-sidebars-slideshows)).
 - Choosing the place a search is in goes to that place's top level as a visit, leaving
   the search in Back (owner, 2026-12-11).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
@@ -3326,6 +3328,10 @@ on behind it.
   turn. Play Item Sound off silences a video that is playing and moves on from a
   sound; on, it is heard from where it is.
 - The popover scrolls when the window is too low for it.
+- For someone who may manage slideshows it ends with "Save Slideshow…"
+  ([Saving a show](#saving-a-show)).
+- When [a saved slideshow](#a-slideshows-page) plays, the rows start from its values,
+  and what is changed lasts for that playing alone and is not kept.
 
 ### The soundtrack's chooser
 
@@ -3410,6 +3416,7 @@ bar hidden. The soundtrack is paused under each.
 | Nothing to play (2) | `image-x-generic-symbolic`, "Nothing to Play", body "“Hands” holds no items" for a collection that is empty, "There is nothing here to play" otherwise: an empty source, or one gone through with every slide passed over (sounds alone with Play Item Sound off, say) | Back |
 | The source cannot be read, or three slides in a row could not be shown (3) | `dialog-warning-symbolic`, "Slideshow Paused", body the reason ([Reasons in words](#reasons-in-words)); for slides, "Some items could not be shown" | "Try Again", which reads the source again and goes on from the item it was at |
 | The right to view is gone | The page is popped with everything else the role took | |
+| A saved slideshow whose source is gone or whose search has mistakes, played from its sidebar menu or by a double-click | "Nothing to Play", with the line [its page](#states-of-a-slideshows-page) gives | Back |
 
 - One slide that cannot be shown is passed over without a word.
 - No sound device, or a soundtrack's sound that will not play: the show plays on
@@ -3427,7 +3434,9 @@ bar's Play is its icon alone.
 ### In Keyboard Shortcuts
 
 The Library and Viewer sections gain "Play Slideshow" (F5), and Library's "Reload"
-is Ctrl+R alone. A section Slideshow lists "Pause or Resume" (Space), "Next Slide"
+is Ctrl+R alone. For someone who may manage slideshows, Library gains "Rename the
+Focused Slideshow" (F2) and "Delete the Focused Slideshow" (Delete) beside the
+collections' own. A section Slideshow lists "Pause or Resume" (Space), "Next Slide"
 (Right), "Previous Slide" (Left), "First Slide" (Home), "Fullscreen" (F11), "Volume Up"
 (Up), "Volume Down" (Down), "Mute" (M) and "Stop" (Escape).
 
@@ -3442,6 +3451,221 @@ and sounds", "Longest Video or Sound", "No Limit", "30 Seconds", "1 Minute",
 play", "Nothing to Play", "“Hands” holds no items", "There is nothing here to play",
 "Some items could not be shown",
 "Slideshow Paused", "Try Again", "Pause or Resume", "First Slide", "Volume Up", "Volume Down", "Stop".
+
+### Saved slideshows
+
+Pictures: [slideshows-sidebar](mockups/gnome/slideshows-sidebar.png),
+[slideshows-save](mockups/gnome/slideshows-save.png),
+[slideshows-one](mockups/gnome/slideshows-one.png),
+[slideshows-states](mockups/gnome/slideshows-states.png),
+[slideshows-narrow](mockups/gnome/slideshows-narrow.png). Designed by
+`design-gnome-saved-slideshows` on 2026-12-29 and not built
+([interaction.md](interaction.md#a-saved-slideshow),
+[data-model.md](data-model.md#slideshows), decisions
+[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
+[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+"Someone who may manage slideshows" has the capability `manage_slideshows`
+([auth.md](auth.md#users-and-roles)); what such a person alone is offered is absent
+for everyone else.
+
+#### The sidebar's Slideshows
+
+A third section of the sidebar, "Slideshows", after Collections
+([slideshows-sidebar](mockups/gnome/slideshows-sidebar.png) (1)).
+
+- It holds a row for each saved slideshow, in order of name as names sort
+  everywhere, with `slideshow-symbolic`. The section and its heading are absent while
+  the library has no slideshow: there is nothing to add here, since a slideshow is
+  saved from a show that plays. The heading has no button.
+- **A click, or Enter on the focused row,** shows [the slideshow's page](#a-slideshows-page)
+  as a visit, and the row is selected while that page is shown.
+- **A double-click plays it at once**
+  ([decision 0197](../decisions/0197-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)),
+  as its page's Play does. The first click has already shown the page, so leaving the
+  show returns there. **F5** with the focus on a row plays that row's slideshow.
+- **A row's menu** (2), on a right-click, a long press, Shift+F10 or the Menu key:
+
+  | Item | For | Does |
+  |---|---|---|
+  | Play Slideshow | Anyone | Plays it, without showing its page |
+  | Rename… (F2) | Someone who may manage slideshows | [Its dialog](#renaming-and-deleting-a-slideshow) |
+  | Delete… (Delete) | The same, in a section of its own | [Its question](#renaming-and-deleting-a-slideshow) |
+
+  F2 and Delete act on the focused row.
+- Nothing is dropped on a row, and a row is not dragged: the order is the names'.
+- A name too long for its row is cut with an ellipsis and shown whole in a tooltip,
+  as a collection's is. The section scrolls with the sidebar.
+- When another device deletes the slideshow whose page is shown, All is chosen, as
+  for a collection.
+
+#### Saving a show
+
+([slideshows-save](mockups/gnome/slideshows-save.png)) For someone who may manage
+slideshows, [Slideshow Options](#slideshow-options) ends with a button across the
+popover's foot, "Save Slideshow…" (1). It closes the popover and opens a dialog over
+the page; the show pauses while the dialog is open, as under any dialog.
+
+**The dialog** (2) is an `AdwDialog`, 400 sp wide, with the heading "Save Slideshow":
+
+| Part | Is |
+|---|---|
+| Name | An `AdwEntryRow`, "Name", where the focus starts, its text selected. It starts as the name of what plays: the place's, the tag's or the collection's; the query for a search; "Selection" for a selection; the slideshow's own when a saved one plays |
+| What is saved (3) | A line under it, dimmed: "Plays “Reference”, shuffled", "Plays the search “kind:video rating:>=4” in All, by Date Taken", "Plays the Inbox". The order is named only when it is not the source's own |
+| Buttons | "Cancel" (Escape) and the suggested "Save" (Enter), unavailable while the name is empty or only spaces |
+
+- **A selection** (4): the line reads "The 12 selected items will be put in a new
+  collection, “Selection”, which the slideshow plays", the collection's name
+  following the entry. Saving makes the collection at the top level, files the items
+  into it in the selection's order and saves the slideshow. For someone who may not
+  make a collection or file into one, Save Slideshow… is unavailable while a
+  selection plays, with the tooltip "Saving a selection makes a collection, which you
+  can't do in this library".
+- **A name a slideshow already has** (5): a line in the warning colour appears under
+  the entry as it is typed, "There is already a slideshow called “Evening wall”.
+  Saving replaces it", and the button reads "Replace" in the `destructive` style.
+  Replacing keeps the slideshow and gives it this show's source, order and settings.
+  When a saved slideshow plays, the name starts as its own, so the dialog opens this
+  way: that is how a change made while playing is kept.
+- **Save** puts an `AdwSpinner` in the button until the library has answered. Then
+  the dialog closes, the show goes on, its header's title is the slideshow's name,
+  and a toast on the page says "Slideshow saved" for five seconds.
+- **A refusal** shows under the entry and the dialog stays: the reason for a name
+  that is not valid; "There is already a collection called “Selection”" when a
+  selection's collection cannot be made, which another name mends; "This library
+  holds as many slideshows as it can"; "Couldn't save the slideshow. The library
+  didn't answer", which can be tried again. When the collection was made and filing
+  or saving then failed, the line says "The collection “Selection” was made, but
+  the slideshow couldn't be saved", and Save tried again uses that collection.
+- **The order saved** is Shuffled when Shuffle is on; the grid's sort when the grid
+  was not in its place's own order when the show began; and otherwise the source's
+  own ([interaction.md](interaction.md#a-saved-slideshow)).
+- There is no Save Slideshow… anywhere but here: not in a grid, a menu or the
+  sidebar ([decision
+  0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md): saving is a
+  deliberate step).
+
+#### A slideshow's page
+
+([slideshows-one](mockups/gnome/slideshows-one.png)) A place of the library's page,
+the core's `Place::Slideshow`: it has its row in the sidebar, its turn in Back and
+Forward, and is where the app reopens when it was left there.
+
+**The content header** holds, in place of a grid's:
+
+| Part | Widget | Icon, tooltip, copy |
+|---|---|---|
+| Sidebar button, only under 700 sp | As everywhere | |
+| Title | `AdwWindowTitle` | The slideshow's name |
+| Play (1) | `GtkButton`, suggested, with `media-playback-start-symbolic` and the label "Play"; under 500 sp the icon alone | "Play Slideshow (F5)" |
+| Slideshow menu (2) | `GtkMenuButton`, for someone who may manage slideshows | `view-more-symbolic`, "Slideshow Menu": Rename… (F2), and in a section of its own Delete… |
+| Window controls | The header bar's own | |
+
+There is no Add button, search entry, Select Items or View Options. Files are still
+added by Ctrl+O, a drop and a paste, and go where they go from All. Typing and
+Ctrl+F do nothing here; Shift+Ctrl+F searches everywhere, as from any place.
+
+**The body** is an `AdwPreferencesPage` in the content, its groups clamped to 560 sp:
+
+- **Plays** (3): one row for the source, with its icon (`view-grid-symbolic` for
+  All, `inbox-symbolic`, `tag-symbolic`, `collection-symbolic`,
+  `folder-loupe-symbolic`, `system-search-symbolic` for a search), its name (a
+  search's query), and under it what it is and how many items it has now: "Collection
+  · 1204 items", "Tag · 86 items", "Search in All · 312 items", "Inbox · 12 items".
+  Under the row, in the same card, a strip of the first seven items' thumbnails in
+  the order it will play (4), or as many as there are. The row and the strip go to
+  the source's own place, as a visit; a search's goes to that search.
+  The source is not changed here: playing something else and saving it under this
+  name replaces it.
+- **Playing** (5): the rows of [Slideshow Options](#slideshow-options) with the
+  same widgets and values, but that Order takes Shuffle's place:
+
+  | Row | Widget | Values |
+  |---|---|---|
+  | Order | `AdwComboRow` | "As in Its Source", "Shuffled", "Sorted" |
+  | Sort By, only while Order is Sorted (6) | `AdwComboRow` | The fields a grid of the source can be sorted by, as [View Options](#view-options) lists them, without Random and Collection Order |
+  | Direction, only while Order is Sorted | `AdwComboRow` | The two directions, worded for the field as View Options words them |
+  | Seconds per Slide, Repeat, Transition, Play Item Sound, Longest Video or Sound, Soundtrack | As in Slideshow Options | |
+
+  Choosing Sorted starts on Date Added, newest first.
+- **Each change saves itself**, for someone who may manage slideshows: the row shows
+  the new value at once, and when the library refuses or does not answer it goes
+  back and a toast says "Couldn't change the slideshow" with the reason, for five
+  seconds. For anyone else the rows show their values and cannot be changed, and
+  Soundtrack opens nothing.
+- **Play** (F5 with the focus anywhere on the page) plays it: [a show](#the-slideshows-page)
+  like any other, begun with this order and these settings, its header's title the
+  slideshow's name. It is unavailable while the slideshow has no source, while its
+  source has no items, and until the page has loaded.
+- **Slideshow Options in that show** start from the saved values, with Shuffle on
+  when the order is Shuffled. What is changed there lasts for that playing: it does
+  not alter the slideshow and is not kept as this computer's last settings either
+  ([decision
+  0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  Leaving the show returns to this page, unchanged.
+- The page follows the slideshow as the library holds it: a change from another
+  device shows in place, and the count and the strip are read again when the source's
+  grid may have changed and the page is shown.
+
+#### Renaming and deleting a slideshow
+
+- **Rename…** (F2) opens the dialog of [New Collection](#making-a-collection) with
+  the heading "Rename Slideshow", the name in the entry and selected, and a
+  suggested "Rename", unavailable while the name is empty, only spaces or unchanged.
+  A refusal shows under the field and the dialog stays: "There is already a slideshow
+  called “Holiday 2026”". Nothing follows but the name changing wherever it shows,
+  and the row taking its new place in the list.
+- **Delete…** asks first ([slideshows-states](mockups/gnome/slideshows-states.png)
+  (4)): an `AdwAlertDialog`, heading "Delete “Evening wall”?", body "Only the
+  slideshow is deleted. What it plays stays in the library. This can't be undone.",
+  with "Cancel", the default and Escape's, and "Delete" in the `destructive` style,
+  its keys guarded as [Delete Permanently](#delete-permanently)'s are. No toast
+  follows. When its page was shown, the app shows All, as a visit; places of it left
+  in Back are skipped.
+- A failure of either says so in a toast for five seconds, with the reason:
+  "Couldn't rename the slideshow", "Couldn't delete the slideshow".
+
+#### States of a slideshow's page
+
+([slideshows-states](mockups/gnome/slideshows-states.png))
+
+| State | Shows |
+|---|---|
+| Loading, for more than a second | An `AdwSpinner` in the body's place |
+| It cannot be read | An `AdwStatusPage`, `dialog-warning-symbolic`, "Couldn't Load the Slideshow", the reason, and "Try Again" |
+| Its source is gone (1) | The source's row holds `dialog-warning-symbolic` and "Nothing to play", with "The collection it played was deleted" or "The tag it played was deleted" under it, and no strip. Play is unavailable. The other rows work |
+| Its search has mistakes now (2) | The row holds the query, with "This search no longer works" under it, and no strip; the row still goes to the search, which says what is wrong. Play is unavailable |
+| Its source has no items (3) | The row as always, "Collection · No items", and in the strip's place the dimmed line "Nothing to play yet". Play is unavailable |
+| The count is not yet known | The row's second line ends "· …" |
+
+#### Saved slideshows in a narrow window
+
+([slideshows-narrow](mockups/gnome/slideshows-narrow.png)) The sidebar slides over
+the page as over a grid, and choosing a slideshow puts it away. The page's groups
+take the window's width with 12 sp at each side (1); the strip shows as many
+thumbnails as fit at 64 sp each. Under 500 sp Play is its icon. The Save dialog (2)
+is a sheet from the bottom.
+
+#### Starting copy of saved slideshows
+
+"Slideshows", "Play Slideshow", "Rename…", "Delete…", "Save Slideshow…", "Save
+Slideshow", "Name", "Selection", "Plays “Reference”", "Plays “Reference”, shuffled",
+"Plays the search “kind:video” in All, by Date Taken", "Plays the Inbox", "The 12
+selected items will be put in a new collection, “Selection”, which the slideshow
+plays", "Saving a selection makes a collection, which you can't do in this library",
+"There is already a slideshow called “Evening wall”. Saving replaces it", "Save",
+"Replace", "Cancel", "Slideshow saved", "There is already a collection called
+“Selection”", "This library holds as many slideshows as it can", "Couldn't save the
+slideshow. The library didn't answer", "The collection “Selection” was made, but the
+slideshow couldn't be saved", "Play", "Slideshow Menu", "Plays", "Collection · 1204
+items", "Tag · 86 items", "Search in All · 312 items", "Inbox · 12 items", "All ·
+5210 items", "Playing", "Order", "As in Its Source", "Shuffled", "Sorted", "Sort
+By", "Direction", "Couldn't change the slideshow", "Rename Slideshow", "Rename",
+"Delete “Evening wall”?", "Only the slideshow is deleted. What it plays stays in the
+library. This can't be undone.", "Delete", "Couldn't rename the slideshow",
+"Couldn't delete the slideshow", "Couldn't Load the Slideshow", "Try Again",
+"Nothing to play", "The collection it played was deleted", "The tag it played was
+deleted", "This search no longer works", "Collection · No items", "Nothing to play
+yet".
 
 ## The Trash
 
@@ -4899,7 +5123,8 @@ has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`,
 `collection-symbolic` (a regular collection: the kit's `folder`, renamed so that the
 theme's does not win), `folder-loupe-symbolic` (a smart one), and `pages-symbolic`, the
 glyph on a tile's badge for an item of several pages (the kit's
-`view-paged`), and `versions-symbolic`, the glyph of the version control (the kit's
+`view-paged`), `slideshow-symbolic`, a saved slideshow's row (which glyph of the kit
+is [not confirmed](#not-confirmed)), and `versions-symbolic`, the glyph of the version control (the kit's
 `copy`, two sheets one behind the other; `design-gnome-files`). They are in the app's GResource ([gnome.md](gnome.md#resources)).
 
 The app draws the progress ring of the narrow header's upload button itself.
@@ -4927,6 +5152,12 @@ code and without blame. They are written to the pattern of these:
 What is built as this file says and nobody has yet seen with the real widget, on a
 desktop.
 
+- Of [saved slideshows](#saved-slideshows), designed and not built: which glyph of
+  the Icon Development Kit is `slideshow-symbolic`; whether a section of `AdwSidebar`
+  can come and go with its first and last row; whether a double-click on a sidebar
+  row can be told from the click that chooses it (`AdwSidebar` reports an activation,
+  and the row's own gesture is the app's to add); and an `AdwPreferencesPage` as a
+  place's content beside the grids.
 - Of [a slideshow](#a-slideshow), designed and not built, nothing has been seen:
   whether an animation's return to its first frame can be told from glycin's frames;
   whether a `GtkStack` crossfades and slides between a picture and a video's

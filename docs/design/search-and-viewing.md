@@ -450,8 +450,11 @@ is built.
 - A slideshow that is wanted again is saved on purpose. A **saved slideshow** has its
   own entry in a list of slideshows in the sidebar, which is flat: slideshows have no
   hierarchy. A saved slideshow holds its sources, its layout, its order, its transition
-  and its soundtrack. A collection remembers nothing of a slideshow. Designed by
-  `design-gnome-saved-slideshows` ([roadmap](../ROADMAP.md)).
+  and its soundtrack. A collection remembers nothing of a slideshow. It is the
+  library's, its source is a reference to a place, a tag, a collection or a search,
+  and it is saved from a show that plays
+  ([data-model.md](data-model.md#slideshows),
+  [interaction.md](interaction.md#a-saved-slideshow), designed 2026-12-29).
 - A **layout** is one view, or any arrangement of tiled views and overlay layers shown
   at half opacity over what is beneath them, freely combined in the same slideshow.
   Each view plays a source of its own. Slideshows of one view are built first.

@@ -236,3 +236,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0192](0192-a-slideshows-transitions-are-none-crossfade-and-slide.md) | A slideshow's transitions are none, crossfade and slide | Accepted |
 | [0193](0193-the-soundtrack-ducks-under-an-items-own-sound.md) | The soundtrack ducks under an item's own sound | Accepted |
 | [0194](0194-a-smart-collection-can-be-a-soundtrack.md) | A smart collection can be a soundtrack | Accepted |
+| [0195](0195-a-saved-slideshow-is-the-librarys.md) | A saved slideshow is the library's | Accepted |
+| [0196](0196-a-saved-slideshows-source-is-a-reference.md) | A saved slideshow's source is a reference | Accepted |
+| [0197](0197-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md) | A saved slideshow has a page, and a double-click plays it | Accepted |
+| [0198](0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md) | A change while a saved slideshow plays is that playing's alone | Accepted |

@@ -56,6 +56,8 @@ view-models and in every app.
   of tags is not a place; the top level of collections is one
   ([Collections](#collections)), to arrange them in.
 - The number on a folder tile counts what is in it and beneath it.
+- A **saved slideshow** is a place too, from M3: it shows no grid but the slideshow's
+  page ([A saved slideshow](#a-saved-slideshow)).
 - The Inbox is a place from M2. On GNOME, M2 also marks an item triaged, moves one to
   the Trash, and shows the Trash as a place, with Restore, deleting one item for good
   and Empty, each on one item at a time
@@ -1018,6 +1020,62 @@ one view; saving one and a layout of several views are the later slices of the t
   selected.
 - **The screen stays awake** while a show plays, and not while it is paused.
 
+#### A saved slideshow
+
+The rules every app shares for a slideshow kept on purpose (owner, 2026-12-29,
+decisions [0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
+[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
+[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+Designed by `design-gnome-saved-slideshows` and not built. What one is and holds is in
+[data-model.md](data-model.md#slideshows); GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#saved-slideshows); what it asks of the library
+and the core is in [server.md](server.md#slideshows) and
+[core.md](core.md#saved-slideshows).
+
+- **Whose.** The library's: everyone who may view sees the same slideshows and may
+  play any. Someone who may manage slideshows saves, changes, renames and deletes
+  them; for anyone else nothing that does so is shown.
+- **Saving is a deliberate step, taken from a show that plays.** The show's settings
+  hold a way to save it, which asks for a name and nothing else. What is saved is
+  what plays: the source, the order and the settings as they stand.
+  - A place, a tag, a collection and a search are saved as references. A show
+    started from the viewer saves the grid it plays, not where it began.
+  - The order saved is shuffled when the show is; the grid's sort when the person
+    had given the grid one; otherwise the source's own.
+  - **A selection** is not a reference, so it is saved through a collection: saving
+    files the selected items into a new collection of the slideshow's name, at the
+    top level, and the slideshow plays that collection. The app says so before it
+    saves. It needs the rights to make a collection and to file into it as well.
+  - A name that a slideshow already has offers to replace that slideshow, and does
+    so only when the person says so.
+- **The list** is flat and in order of name, with the other places of the app. It
+  shows while the library has a slideshow.
+- **Opening one shows its page**: what it plays, with the first items of it as it
+  stands, how it plays, and a way to play it. Playing needs no visit to the page:
+  the list plays one directly too
+  ([0197](../decisions/0197-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)).
+- **Playing one** is [a slideshow](#a-slideshow) like any other, begun with the
+  saved order and settings in place of the device's last. Its source is read as it
+  stands, for the person playing.
+- **A change while it plays is that playing's alone**
+  ([0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)):
+  the settings changed in a show do not alter the saved slideshow, for anyone, and
+  are not kept as the device's last either. Saving from that show, under the same
+  name, is how such a change is kept.
+- **Changing one** is done on its page, by someone who may manage slideshows: the
+  order and each setting, every change saving itself as edits do everywhere. Its
+  source is not changed there: another source is another show, saved under the
+  same name to replace it.
+- **Renaming and deleting** are in its menu. Deleting asks first, has no undo, and
+  deletes the slideshow alone: what it played stays.
+- **A source that is gone** (its tag or collection was deleted), or a search whose
+  query no longer holds, leaves a slideshow that plays nothing. Its page says why.
+  A soundtrack that is gone is no soundtrack.
+- **A library that changes:** the list and an open page follow slideshows saved,
+  changed, renamed and deleted on any device, at once. A slideshow deleted while its
+  page is open leaves for All; one changed while it plays does not disturb the
+  playing.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -1097,7 +1155,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Filing, renaming, moving, ordering, deleting, drag and drop: M3 ([Collections](#collections), [gnome-screens.md](gnome-screens.md#collections)). Smart collections: M3 | M4 | New collection: M3. The rest: M4 |
 | Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
-| Slideshow | Playing a place, a search or a selection ([A slideshow](#a-slideshow)), and saved slideshows with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | A page of its own, started from the header, the action bar, the viewer and a collection's menu: M3 ([gnome-screens.md](gnome-screens.md#a-slideshow)); layouts of several views after the rest | M4 | M4 |
+| Slideshow | Playing a place, a search or a selection ([A slideshow](#a-slideshow)), and [saved slideshows](#a-saved-slideshow) with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | A page of its own, started from the header, the action bar, the viewer and a collection's menu; saved ones in the sidebar, each with a page: M3 ([gnome-screens.md](gnome-screens.md#a-slideshow)); layouts of several views after the rest | M4 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
 | Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 | M4 |
@@ -1898,6 +1956,23 @@ built, [core.md](core.md#a-slideshow)):
   ended or would not play, and that choose a collection or none. Its volume, its
   fades and the ducking are the app's.
 - The settings but the soundtrack are kept by each app with its own settings.
+
+For [a saved slideshow](#a-saved-slideshow) (GNOME M3; designed, not built,
+[core.md](core.md#saved-slideshows)):
+
+- The shell's list of slideshows, each with its id and name, in order of name, kept
+  current; and whether the person may manage slideshows.
+- One slideshow by id, for its page: its name, its source (what kind, its name and
+  path, whether it is gone or its query has mistakes), its order, its settings, its
+  transition, its soundtrack's name; a grid of what it plays, for the first items
+  and the count; state loading, ready, failed, gone.
+- Commands that answer once the library has, saying why when they failed (no
+  answer; the role; a name taken; a name not valid; the slideshow or what it names
+  gone; as many slideshows as the library holds): save the show that plays under a
+  name, replacing or not, making a collection of a selection first; change the
+  order or a setting; rename; delete.
+- A show made from a saved slideshow, which begins with its order and settings.
+  Changes to that show's settings stay in the show.
 
 ### The upload list (GNOME M2)
 

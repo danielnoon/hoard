@@ -289,8 +289,53 @@ Owner's choices, 2026-12-09
   A random order is not saved with a smart one
   ([decision 0160](../decisions/0160-a-random-order-is-not-saved.md)).
 - A collection remembers nothing of a slideshow: a slideshow that is kept is a
-  [saved slideshow](search-and-viewing.md#slideshows), a thing of its own
+  [saved slideshow](#slideshows), a thing of its own
   ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)).
+
+## Slideshows
+
+Designed by `design-gnome-saved-slideshows` on 2026-12-29 and not built
+([interaction.md](interaction.md#a-saved-slideshow), decisions
+[0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
+[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
+[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+
+- A **saved slideshow** is the library's: everyone who may view sees the same list
+  and may play any of them
+  ([0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md)). Saving,
+  changing, renaming and deleting one is an editor's work, under a capability of its
+  own ([auth.md](auth.md#users-and-roles)).
+- Slideshows are a flat list with no hierarchy, shown by name. A name is unique among
+  them, compared as tag names are, trimmed, not empty, at most 128 characters and
+  without control characters. A library holds at most 500.
+- It holds a name, one **source**, an order, how it plays, and a soundtrack or none.
+  A layout of several views, each with a source of its own, is
+  `design-gnome-slideshow-layouts`'s to add.
+- **The source is a reference**
+  ([0196](../decisions/0196-a-saved-slideshows-source-is-a-reference.md)), never a
+  list of items: All or the Inbox; a tag, which is the items carrying that tag
+  itself; a collection, regular or smart; or a search, its query's text and its
+  scope. It plays what the source holds when it is played, as the person playing
+  sees it.
+- A tag and a collection are named by ID, so renaming or moving one changes nothing.
+  A search's text follows the names in it as a smart collection's query does, and so
+  does a sort's key. When the tag or the collection is deleted, as a source or as a
+  search's scope, the slideshow stays and has no source: it plays nothing until it
+  is saved again. A search whose query has mistakes now plays nothing until the
+  query is mended.
+- **The order** is the source's own (a place's and a tag's newest first, a regular
+  collection's own order, a smart collection's saved sort, a search's default),
+  shuffled, or a sort by a field in a direction. A random sort is not kept: it is
+  shuffled.
+- **How it plays:** the interval, whether it repeats, the transition, whether item
+  sound plays, the longest a video or a sound plays
+  ([interaction.md](interaction.md#a-slideshow)).
+- **The soundtrack** is a collection by ID, regular or smart, or none. Deleting that
+  collection leaves the slideshow with none.
+- A slideshow keeps who saved it and when, and who last changed it and when. Saving,
+  changing and deleting one touch no item: no changed date moves.
+- A slideshow holds nothing sensitive of itself. Its name is seen by everyone; what
+  it plays goes through the sensitive filter of whoever plays it.
 
 ## Fields
 

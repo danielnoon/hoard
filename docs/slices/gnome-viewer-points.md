@@ -156,4 +156,4 @@ Approved by the owner, 2026-12-29.
 
 ## Next step
 
-Steps 5 to 7 and 9, in order (1 to 4 are done).
+Steps 6, 7 and 9, in order (1 to 5 are done).

@@ -352,7 +352,8 @@ pub struct Item {
     pub source: Option<String>,
     /// 1 to 5.
     pub rating: Option<u8>,
-    /// When the content was made, milliseconds since the Unix epoch, UTC.
+    /// When the content was made, milliseconds since the Unix epoch, UTC, from
+    /// 0001-01-02 to 9999-12-30.
     pub content_at: Option<i64>,
     /// Whether the item is in the Inbox.
     pub inbox: bool,
@@ -972,7 +973,8 @@ pub enum FieldType {
     Text,
     /// A finite decimal number.
     Number,
-    /// A moment: an integer of milliseconds since the Unix epoch, UTC.
+    /// A moment: an integer of milliseconds since the Unix epoch, UTC, from 0001-01-02 to
+    /// 9999-12-30, both days whole.
     Date,
     /// An absolute URL.
     Url,

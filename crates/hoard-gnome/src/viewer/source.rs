@@ -702,10 +702,7 @@ mod tests {
             assert_eq!(details.name(), READ_FAILED);
             FileFailure::of_name(details.get::<&str>("reason").expect("a reason"))
         };
-        for (status, failure) in [
-            (401, FileFailure::DeviceRevoked),
-            (500, FileFailure::Other),
-        ] {
+        for (status, failure) in [(401, FileFailure::DeviceRevoked), (500, FileFailure::Other)] {
             let route = Route::new("/file").sized(status, 0).finish();
             let fixture = Fixture::new(route, 10, Vec::new());
             assert_eq!(reason(&fixture), failure, "{status}");

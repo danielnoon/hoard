@@ -54,9 +54,9 @@ impl FileFailure {
             HttpError::Connect { .. }
             | HttpError::Timeout { .. }
             | HttpError::ConnectionLost { .. } => FileFailure::NoAnswer,
-            HttpError::Cancelled
-            | HttpError::Protocol { .. }
-            | HttpError::Unexpected { .. } => FileFailure::Other,
+            HttpError::Cancelled | HttpError::Protocol { .. } | HttpError::Unexpected { .. } => {
+                FileFailure::Other
+            }
         }
     }
 

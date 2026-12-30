@@ -18,7 +18,7 @@ use container::Packets;
 use exif::{Context, Exif, In, Tag, Value};
 use jiff::tz::TimeZone;
 
-use crate::probe;
+use crate::{fields, probe};
 
 /// Windows' title, in UTF-16.
 const XP_TITLE: Tag = Tag(Context::Tiff, 0x9C9B);
@@ -95,7 +95,8 @@ pub fn of_file(path: &Path, video: bool, exif: Option<&Exif>, zone: &TimeZone) -
         .map(|records| iptc::parse(&records))
         .unwrap_or_default();
     let ascii = |tag| exif.and_then(|exif| exif_text(exif, tag));
-    let xmp_date = |text: &Option<String>| xmp::date(text.as_deref()?, zone);
+    let in_range = |at: &i64| fields::DATES.contains(at);
+    let xmp_date = |text: &Option<String>| xmp::date(text.as_deref()?, zone).filter(in_range);
     Embedded {
         title: xmp
             .title
@@ -116,21 +117,25 @@ pub fn of_file(path: &Path, video: bool, exif: Option<&Exif>, zone: &TimeZone) -
         rating: xmp.rating,
         date: exif
             .and_then(|exif| probe::exif_date(exif, zone))
+            .filter(in_range)
             .or_else(|| xmp.taken.iter().find_map(xmp_date))
-            .or_else(|| iptc.date(zone))
+            .or_else(|| iptc.date(zone).filter(in_range))
             .or_else(|| xmp_date(&xmp.created)),
         keywords: each_once(xmp.keywords.into_iter().chain(iptc.keywords)),
     }
 }
 
-/// Takes out of `xmp` a description a camera writes, and each date that does not parse.
+/// Takes out of `xmp` a description a camera writes, and each date that does not parse or
+/// is outside [`fields::DATES`].
 fn drop_unusable(xmp: &mut xmp::Xmp, zone: &TimeZone) {
     xmp.description = xmp
         .description
         .take()
         .filter(|text| !is_written_by_cameras(text));
     for date in xmp.taken.iter_mut().chain([&mut xmp.created]) {
-        *date = date.take().filter(|text| xmp::date(text, zone).is_some());
+        *date = date
+            .take()
+            .filter(|text| xmp::date(text, zone).is_some_and(|at| fields::DATES.contains(&at)));
     }
 }
 
@@ -406,6 +411,14 @@ mod tests {
                 "{attributes}"
             );
         }
+    }
+
+    #[test]
+    fn a_date_outside_the_years_1_to_9999_is_passed_over() {
+        let taken = (Tag::DateTimeOriginal, ascii("0000:01:01 00:00:00"));
+        let xmp = packet("exif:DateTimeOriginal='0000' xmp:CreateDate='2004'", "");
+        let file = a_jpeg(xmp.as_bytes(), &record(55, b"00000101"));
+        assert_eq!(read(&file, vec![taken]).date, at("2004-01-01T00:00:00Z"));
     }
 
     #[test]

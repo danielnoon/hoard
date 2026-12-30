@@ -41,9 +41,7 @@ pub async fn load(
                 None => decode(bytes).await,
             }
         }
-        Ok(Ok(response)) => {
-            Answer::CouldNotFetch(FileFailure::of_status(response.head.status))
-        }
+        Ok(Ok(response)) => Answer::CouldNotFetch(FileFailure::of_status(response.head.status)),
         Ok(Err(error)) => Answer::CouldNotFetch(FileFailure::of_error(&error)),
         Err(_) => Answer::CouldNotFetch(FileFailure::Other),
     }

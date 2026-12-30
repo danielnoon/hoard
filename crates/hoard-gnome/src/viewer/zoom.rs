@@ -256,7 +256,10 @@ mod tests {
         ] {
             assert_eq!(level_key(key, false, others), Some(level));
         }
-        for (key, level) in [(gdk::Key::_0, LevelKey::Fit), (gdk::Key::_1, LevelKey::Full)] {
+        for (key, level) in [
+            (gdk::Key::_0, LevelKey::Fit),
+            (gdk::Key::_1, LevelKey::Full),
+        ] {
             assert_eq!(level_key(key, true, &zero), Some(level));
         }
     }

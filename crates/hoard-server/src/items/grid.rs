@@ -359,7 +359,8 @@ fn unseen_sql() -> String {
 }
 
 /// Whether the Trash holds a ready sensitive item that `actor` does not see. It is not
-/// bounded by a snapshot: it says what an emptying would delete.
+/// bounded by `until`, because an emptying is not. An emptying also deletes processing
+/// items, which are not counted here, because no place shows one yet.
 pub fn unseen(connection: &Connection, actor: Actor) -> rusqlite::Result<bool> {
     if actor.sees_sensitive {
         return Ok(false);
@@ -367,10 +368,9 @@ pub fn unseen(connection: &Connection, actor: Actor) -> rusqlite::Result<bool> {
     connection.query_row(&unseen_sql(), [], |row| row.get(0))
 }
 
-/// The grid's items for `rows` of an item's ID, title, sensitivity and sort value, in their
-/// order:
-/// each with its page count and its first page's default version's kind, file name,
-/// duration and blob, and whether that page keeps an original.
+/// The grid's items for `rows` of an item's ID, title, sensitivity and sort value, in
+/// their order: each with its page count and its first page's default version's kind,
+/// file name, duration and blob, and whether that page keeps an original.
 pub(crate) fn grid_items(
     connection: &Connection,
     rows: Vec<(ItemId, Option<String>, bool, Option<FieldValue>)>,
@@ -784,11 +784,26 @@ mod tests {
         for (position, item) in items.iter().rev().enumerate() {
             file(&db, collection, *item, position as i64);
         }
+        // A custom field, which one item has no value for.
+        db.execute(
+            "INSERT INTO fields (id, key, key_folded, name, name_folded, type, created_at) \
+             VALUES (1, 'note', 'note', 'Note', 'note', 'text', 1)",
+            [],
+        )
+        .unwrap();
+        for (item, note) in items.iter().zip(["m", "z", "a", "k"]) {
+            db.execute(
+                "INSERT INTO item_fields (item_id, field_id, text_value) VALUES (?1, 1, ?2)",
+                rusqlite::params![item.as_bytes().as_slice(), note],
+            )
+            .unwrap();
+        }
         for actor in [SEES, BLIND] {
             for (place, sort) in [
                 (Place::All, "added:desc"),
                 (Place::All, "title:asc"),
                 (Place::All, "random:5"),
+                (Place::All, "note:asc"),
                 (Place::Collection(collection), "collection"),
             ] {
                 for request in [
@@ -815,6 +830,55 @@ mod tests {
         assert_eq!(checked_limit(only, Some(10_000)), Ok(10_000));
         assert!(checked_limit(only, Some(10_001)).is_err());
         assert!(checked_limit(only, Some(0)).is_err());
+    }
+
+    /// A database of `count` ready items with no pages, which a range of IDs does not
+    /// read.
+    fn many(count: u32) -> Connection {
+        let db = new_database();
+        db.execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) \
+             INSERT INTO items (id, added_at, changed_at) \
+             SELECT CAST(printf('%016d', i) AS BLOB), i, i FROM n",
+            [count],
+        )
+        .unwrap();
+        db
+    }
+
+    #[test]
+    fn a_range_of_ids_is_longer_than_a_range_of_items_can_be() {
+        let db = many(1_200);
+        for (limit, answered) in [(None, 1_000), (Some(1_100), 1_100)] {
+            let request = GridRequest {
+                limit,
+                ..ask(Place::All, "added:desc", 0, 1, None)
+            };
+            let range = ids(&db, &request, SEES);
+            assert_eq!((range.ids.len(), range.total), (answered, 1_200));
+        }
+    }
+
+    #[test]
+    fn a_searchs_range_of_ids_is_longer_than_a_range_of_items_can_be() {
+        let db = many(1_200);
+        for (limit, answered) in [(None, 1_000), (Some(1_100), 1_100)] {
+            let request = crate::search::SearchRequest {
+                query: String::new(),
+                scope: hoard_api::SearchScope::All,
+                utc_offset: 0,
+                sort: None,
+                saved_sort: None,
+                offset: 0,
+                limit,
+                until: None,
+                only: Some(GridOnly::Ids),
+            };
+            let GridAnswer::Ids(range) = crate::search::search(&db, &request, SEES).unwrap() else {
+                panic!("items answered");
+            };
+            assert_eq!((range.ids.len(), range.total), (answered, 1_200));
+        }
     }
 
     #[test]

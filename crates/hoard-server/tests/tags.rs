@@ -1152,10 +1152,9 @@ async fn a_tags_range_says_what_is_sensitive_and_answers_its_ids_alone() {
     };
     assert_eq!(said(server.ids_are_the_ranges(&path).await), [false, false]);
     owner_sees_sensitive(&server).await;
-    assert_eq!(
-        said(server.ids_are_the_ranges(&path).await),
-        [false, true, false]
-    );
+    let range = server.ids_are_the_ranges(&path).await;
+    assert!(range.get("unseen").is_none(), "{range}");
+    assert_eq!(said(range), [false, true, false]);
     server
         .ids_are_the_ranges(&format!("{path}?sort=title:asc&offset=1&limit=1"))
         .await;

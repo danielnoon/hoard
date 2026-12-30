@@ -1471,15 +1471,16 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   anyone else it is always false. Every place's index already holds the column.
 - **A Trash not all seen.** A range of the Trash, for a caller with `empty_trash`, has
   `unseen`: true when the Trash holds a [ready](#items) sensitive item and the caller
-  does not see sensitive items, read in the range's transaction, whatever the range's
-  `until`, since it says what an emptying would delete ([decision
+  does not see sensitive items, read in the range's transaction ([decision
   0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md),
-  issue #316; `items::grid::unseen`). It is false for a caller who sees sensitive items,
-  and absent in every other place, in a search, in an answer of IDs and for a caller
-  without `empty_trash`. No notice reaches such a caller's stream when a hidden item is
-  trashed or restored, so the value is as fresh as the read. A client reads the Trash's
-  range again when a `purge` job ends, whose `job` notices do reach it, so the value is
-  right after an emptying.
+  issue #316; `items::grid::unseen`). It is not bounded by the range's `until`, because
+  an emptying is not. An emptying also deletes processing items, which `unseen` does not
+  count, because no place shows one yet. It is false for a caller who sees sensitive
+  items, and absent in every other place, in a search, in an answer of IDs and for a
+  caller without `empty_trash`. No notice reaches such a caller's stream when a hidden
+  item is trashed or restored, so the value is as fresh as the read. A client reads the
+  Trash's range again when a `purge` job ends, whose `job` notices do reach it, so the
+  value is right after an emptying.
 - **IDs alone.** `only=ids` answers a range's IDs alone
   ([The IDs of a range](#many-items-at-once)). The OpenAPI document shows both answers
   of each grid and search, as `hoard_api::GridAnswer`.
@@ -2310,7 +2311,7 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 | `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
 | `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. Smart collections' queries follow a new name and a removed alias ([Collections](#collections)). A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
 | `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
-| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange`, in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
+| `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange` (with `only=ids`, [`GridIds`](#many-items-at-once)), in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
 
 - **Announced.** `POST /api/tags`, `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`
@@ -2444,7 +2445,7 @@ levels of a path in a query's `in:`; a smart collection has no children
 | `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
 | `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. Smart collections' queries follow a new name and a move. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
-| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange`: of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
+| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange` (with `only=ids`, [`GridIds`](#many-items-at-once)): of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
 
 - **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in
@@ -2607,7 +2608,7 @@ Its `move` takes two more members, for a selection moved by hand:
 
 Built by `search-execution`. `GET /api/search` (`view`) runs a query
 ([search-and-viewing.md](search-and-viewing.md#query-language)) within a scope and answers
-a `GridRange` of its matches:
+a `GridRange` of its matches, or with `only=ids` their [`GridIds`](#many-items-at-once):
 
 | Query | |
 |---|---|

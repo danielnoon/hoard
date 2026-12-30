@@ -290,8 +290,9 @@ Two switches, both must be on:
 1. An admin grants a user the right to see sensitive items (`sensitive_granted`, through
    `PATCH /api/users/{id}`). The library's owner holds it from the start: migration
    `0021-owner-sees-sensitive` grants it once, to the owner of a new library and of one
-   that already existed. It is a grant like any other after that, and an admin may withdraw it (owner's choice,
-   2026-12-28, [decision 0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)).
+   that already existed. It is a grant like any other after that, and an admin may
+   withdraw it (owner's choice, 2026-12-28,
+   [decision 0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)).
 2. That user turns them on for a particular device (`shows_sensitive`, through
    `PATCH /api/me/device`, from that device). Off by default, the owner's local device
    included.
@@ -319,6 +320,9 @@ channels that only say some hidden item exists are accepted:
 - `GET /api/items/processing`, an admin's, counts the hidden items being processed.
 - Tag suggestions break ties by how many items carry each tag, unfiltered, so a hidden
   item can move their order ([server.md](server.md#tags)).
+- A range of the Trash tells an admin who does not see sensitive items that it holds
+  one, as `unseen` ([server.md](server.md#grids),
+  [decision 0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)).
 
 ## The API
 

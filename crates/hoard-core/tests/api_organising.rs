@@ -584,6 +584,22 @@ async fn the_ids_of_a_range_are_read_from_each_kind_of_grid() {
         .await
         .unwrap();
     assert_eq!(filed.ids, [item]);
+    let smart = client
+        .make_collection(NewCollection {
+            name: "Everything".into(),
+            parent: None,
+            smart: Some(SmartQuery {
+                query: String::new(),
+                sort: None,
+            }),
+        })
+        .await
+        .unwrap();
+    let matched = client
+        .collection_item_ids(smart.id, items_query())
+        .await
+        .unwrap();
+    assert_eq!(matched.ids, [item]);
     let found = client
         .search_ids(SearchQuery {
             q: String::new(),
@@ -598,4 +614,5 @@ async fn the_ids_of_a_range_are_read_from_each_kind_of_grid() {
         .await
         .unwrap();
     assert_eq!(found.ids, [item]);
+    harness.stop().await;
 }

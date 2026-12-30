@@ -1852,6 +1852,29 @@ mod tests {
     }
 
     #[test]
+    fn a_range_is_of_ids_when_asked_and_of_the_servers_limit_when_left_out() {
+        for command in [
+            &["items", "all"][..],
+            &["tag-items", "3"],
+            &["collection-items", "3"],
+            &["search", "a"],
+        ] {
+            for (flags, wanted) in [(&[][..], false), (&["--ids"], true)] {
+                let args = ["hoard-dev"].iter().chain(command).chain(flags);
+                match Cli::try_parse_from(args).unwrap().command {
+                    Command::Items { limit, ids, .. }
+                    | Command::TagItems { limit, ids, .. }
+                    | Command::CollectionItems { limit, ids, .. }
+                    | Command::Search { limit, ids, .. } => {
+                        assert_eq!((limit, ids), (None, wanted), "{command:?}");
+                    }
+                    _ => panic!("another command for {command:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
     fn file_takes_a_thumbnail_a_range_and_an_output() {
         let cli = Cli::try_parse_from([
             "hoard-dev",

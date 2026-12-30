@@ -77,8 +77,10 @@
 
 ## State
 
-Approved by the owner, 2026-12-29 (ahead of its turn).
+Approved by the owner, 2026-12-29 (ahead of its turn). Steps 1 to 3 and the tests of
+`purge.rs` and `tests/purge.rs` are built and pass.
 
 ## Next step
 
-Step 1 of the plan.
+Step 4 (core client, `hoard-dev`), then the scale test's figures, the documents and
+`cargo xtask openapi`.

@@ -7,7 +7,7 @@ mod support;
 
 use std::time::Duration;
 
-use hoard_api::{ItemId, JobHappened, Kind, Role, ServerEvent};
+use hoard_api::{ItemId, JobHappened, Kind, Role, SELECTION_IDS, ServerEvent};
 use hoard_server::blobs::BlobId;
 use hoard_server::events::{Next, Subscription};
 use hoard_server::items::{self, NewItem, NewVersion};
@@ -965,4 +965,301 @@ async fn opening_a_library_enqueues_one_reconcile() {
             .await,
         0
     );
+}
+
+// Deleting a selection.
+
+const DELETE_SELECTION: &str = "/api/trash/delete";
+
+/// Asks to delete the selection `of` as `by`; the job's ID.
+async fn delete_selection(server: &TestServer, by: &Paired, of: Value) -> i64 {
+    let reply = server
+        .device(by)
+        .send(Method::POST, DELETE_SELECTION, Some(json!({"of": of})))
+        .await;
+    assert_eq!(reply.status, 202, "{reply:?}");
+    let answer = reply.json();
+    assert_eq!(answer.as_object().unwrap().len(), 1, "{answer}");
+    answer["job"].as_i64().expect("the job's ID")
+}
+
+/// Every item of the library.
+async fn left(server: &TestServer) -> std::collections::BTreeSet<ItemId> {
+    server
+        .state()
+        .database
+        .read(|connection| {
+            connection
+                .prepare("SELECT id FROM items")?
+                .query_map([], |row| Ok(ItemId::from_bytes(row.get(0)?)))?
+                .collect::<rusqlite::Result<_>>()
+        })
+        .await
+        .unwrap()
+}
+
+/// No row about a job that succeeded stays.
+async fn nothing_kept(server: &TestServer) {
+    settled(server).await;
+    for table in ["jobs", "purge_items"] {
+        let count = server
+            .sql_integer(&format!("SELECT count(*) FROM {table}"))
+            .await;
+        assert_eq!(count, 0, "{table}");
+    }
+}
+
+#[tokio::test]
+async fn deleting_named_items_deletes_those_in_the_trash_that_the_caller_sees() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let (only, shared) = (b"only its own".as_slice(), b"shared".as_slice());
+    let named = server
+        .add_item(
+            ItemSpec::default()
+                .bytes(only, None)
+                .attachment(shared, None)
+                .trashed_at(1),
+        )
+        .await;
+    let processing = server
+        .add_item(ItemSpec::default().processing().trashed_at(2))
+        .await;
+    let untrashed = server.add_item(ItemSpec::default()).await;
+    let hidden = server
+        .add_item(ItemSpec::default().sensitive().trashed_at(3))
+        .await;
+    let unnamed = server.add_item(ItemSpec::default().trashed_at(4)).await;
+    let other = server
+        .add_item(ItemSpec::default().bytes(shared, None))
+        .await;
+    let (only, shared) = (BlobId::of(only), BlobId::of(shared));
+    write_thumbnails(&server, &only);
+    write_thumbnails(&server, &shared);
+    let mut hub = server.hub().subscribe(None);
+
+    let none = ItemId::new_v7(1, [7; 10]);
+    let of = json!({"items": [named, processing, untrashed, hidden, none]});
+    let job = delete_selection(&server, &admin, of).await;
+    until_done(&mut hub, job).await;
+
+    assert_eq!(
+        left(&server).await,
+        [untrashed, hidden, unnamed, other].into()
+    );
+    assert_eq!(has_files(&server, &only), [false; 3]);
+    assert_eq!(has_files(&server, &shared), [true; 3]);
+    nothing_kept(&server).await;
+}
+
+#[tokio::test]
+async fn deleting_all_of_the_trash_leaves_out_what_the_caller_does_not_see_or_except_or_later() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let trashed = server.add_item(ItemSpec::default().trashed_at(10)).await;
+    let excepted = server.add_item(ItemSpec::default().trashed_at(20)).await;
+    let later = server.add_item(ItemSpec::default().trashed_at(31)).await;
+    let hidden = server
+        .add_item(ItemSpec::default().sensitive().trashed_at(5))
+        .await;
+    let kept = server.add_item(ItemSpec::default()).await;
+    let mut hub = server.hub().subscribe(None);
+
+    let of = json!({"all": {"in": {"place": "trash"}, "until": 30, "except": [excepted]}});
+    let job = delete_selection(&server, &admin, of.clone()).await;
+    until_done(&mut hub, job).await;
+    assert_eq!(left(&server).await, [excepted, later, hidden, kept].into());
+    assert!(!left(&server).await.contains(&trashed));
+    nothing_kept(&server).await;
+
+    // A selection that names nothing still enqueues a job, which ends at once.
+    let job = delete_selection(&server, &admin, of).await;
+    assert_eq!(until_done(&mut hub, job).await, vec![]);
+    let job = delete_selection(&server, &admin, json!({"items": []})).await;
+    assert_eq!(until_done(&mut hub, job).await, vec![]);
+    assert_eq!(left(&server).await, [excepted, later, hidden, kept].into());
+    nothing_kept(&server).await;
+}
+
+#[tokio::test]
+async fn an_item_restored_or_trashed_again_before_its_batch_is_kept() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let gone = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let restored = server.add_item(ItemSpec::default().trashed_at(2)).await;
+    let again = server.add_item(ItemSpec::default().trashed_at(3)).await;
+    let mut hub = server.hub().subscribe(None);
+
+    // The job waits at the gate while the Trash changes after the request.
+    let pin = server.state().blobs.pin().await;
+    let of = json!({"items": [gone, restored, again]});
+    let job = delete_selection(&server, &admin, of).await;
+    removals_waiting(&server, 1).await;
+    for item in [restored, again] {
+        let reply = server
+            .send(Method::PATCH, &path_of(item), json!({"trashed": false}))
+            .await;
+        assert_eq!(reply.status, 204, "{reply:?}");
+    }
+    let until = server
+        .sql_integer("SELECT json_extract(payload, '$.until') FROM jobs WHERE kind = 'purge'")
+        .await;
+    server.trash_item_at(again, until + 1).await;
+    drop(pin);
+    until_done(&mut hub, job).await;
+
+    assert_eq!(left(&server).await, [restored, again].into());
+    nothing_kept(&server).await;
+}
+
+#[tokio::test]
+async fn a_deletion_is_told_as_an_emptying_is() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let_see_sensitive(&server, &admin).await;
+    let plain = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let sensitive = server
+        .add_item(ItemSpec::default().sensitive().trashed_at(2))
+        .await;
+    let processing = server
+        .add_item(ItemSpec::default().processing().trashed_at(3))
+        .await;
+    let mut stream = server.device(&admin).events(None).await;
+
+    let of = json!({"items": [plain, sensitive, processing]});
+    let job = delete_selection(&server, &admin, of).await;
+    let mut notices = Vec::new();
+    let mut progress = Vec::new();
+    loop {
+        let event = stream.data().await;
+        if event["type"] == "job" && event["job"] == job {
+            assert_eq!(event["kind"], "purge", "{event}");
+            match event["happened"]["state"].as_str().unwrap() {
+                "succeeded" => break,
+                "progress" => progress.push((
+                    event["happened"]["done"].as_u64().unwrap(),
+                    event["happened"]["total"].as_u64().unwrap(),
+                )),
+                state => assert_eq!(state, "started", "{event}"),
+            }
+        } else if event["type"] == "items_changed" {
+            notices.push(event);
+        }
+    }
+    let notice = |items: &[ItemId]| {
+        let items: Vec<_> = items.iter().map(ItemId::to_string).collect();
+        json!({
+            "type": "items_changed", "items": items, "places": ["trash"],
+            "device": admin.device.id,
+        })
+    };
+    assert_eq!(
+        notices,
+        vec![notice(&[plain, processing]), notice(&[sensitive])]
+    );
+    assert_eq!(progress, vec![(1, 1)]);
+    nothing_kept(&server).await;
+}
+
+#[tokio::test]
+async fn a_purge_job_an_older_server_enqueued_still_runs() {
+    let server = TestServer::start().await;
+    let item = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let mut hub = server.hub().subscribe(None);
+    server
+        .sql(
+            "INSERT INTO jobs (id, kind, payload, run_at, enqueued_at) \
+             VALUES (1000, 'purge', '{\"until\":100,\"device\":null}', 0, 0)",
+            vec![],
+        )
+        .await;
+    until_done(&mut hub, 1000).await;
+    assert!(!left(&server).await.contains(&item));
+    nothing_kept(&server).await;
+}
+
+#[tokio::test]
+async fn what_a_deletion_refuses_enqueues_and_deletes_nothing() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let editor = server.pair("Ed", Role::Editor).await;
+    let item = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let all = |within: Value| json!({"all": {"in": within, "until": 5_000}});
+    let too_many = vec![item; SELECTION_IDS + 1];
+
+    for (of, code) in [
+        (all(json!({"place": "all"})), "invalid_request"),
+        (all(json!({"place": "inbox"})), "invalid_request"),
+        (all(json!({"place": "somewhere"})), "invalid_request"),
+        (all(json!({"tag": 999})), "invalid_request"),
+        (all(json!({"collection": 999})), "invalid_request"),
+        (all(json!({"search": {"q": ""}})), "invalid_request"),
+        (
+            json!({"all": {"in": {"place": "trash"}}}),
+            "invalid_request",
+        ),
+        (
+            json!({"all": {"in": {"place": "trash"}, "until": 5_000, "x": 1}}),
+            "invalid_request",
+        ),
+        (
+            json!({"all": {"in": {"place": "trash"}, "until": 5_000, "sort": "collection"}}),
+            "invalid_request",
+        ),
+        (
+            json!({"all": {"in": {"place": "trash"}, "until": 5_000, "except": too_many}}),
+            "invalid_request",
+        ),
+        (json!({"items": too_many}), "invalid_request"),
+        (json!({"items": [item], "x": 1}), "invalid_request"),
+    ] {
+        let body = json!({"of": of});
+        let shown: String = body.to_string().chars().take(200).collect();
+        let reply = server
+            .device(&admin)
+            .send(Method::POST, DELETE_SELECTION, Some(body))
+            .await;
+        assert_eq!(reply.status, 400, "{shown}: {reply:?}");
+        assert_eq!(reply.json()["code"], code, "{shown}");
+    }
+    for body in [json!({}), json!({"of": {"items": [item]}, "trashed": true})] {
+        let reply = server
+            .device(&admin)
+            .send(Method::POST, DELETE_SELECTION, Some(body.clone()))
+            .await;
+        assert_eq!(reply.status, 400, "{body}: {reply:?}");
+        assert_eq!(reply.json()["code"], "invalid_request", "{body}");
+    }
+    let body = json!({"of": {"items": [item]}});
+    let reply = server
+        .device(&editor)
+        .send(Method::POST, DELETE_SELECTION, Some(body.clone()))
+        .await;
+    assert_eq!(reply.status, 403, "{reply:?}");
+    assert_eq!(reply.json()["code"], "forbidden");
+    let reply = server
+        .network(None)
+        .send(Method::POST, DELETE_SELECTION, Some(body))
+        .await;
+    assert_eq!(reply.status, 401, "{reply:?}");
+
+    assert_eq!(server.sql_integer("SELECT count(*) FROM jobs").await, 0);
+    assert_eq!(left(&server).await, [item].into());
+}
+
+/// The route takes the body of a selection, which is larger than axum's default.
+#[tokio::test]
+async fn a_body_of_as_many_ids_as_a_selection_names_is_taken() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let item = server.add_item(ItemSpec::default().trashed_at(1)).await;
+    let mut ids: Vec<ItemId> = (1..SELECTION_IDS as u64)
+        .map(|n| ItemId::new_v7(n, [7; 10]))
+        .collect();
+    ids.push(item);
+    let mut hub = server.hub().subscribe(None);
+    let job = delete_selection(&server, &admin, json!({"items": ids})).await;
+    until_done(&mut hub, job).await;
+    assert!(left(&server).await.is_empty());
+    nothing_kept(&server).await;
 }

@@ -205,6 +205,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::change_tags))
         .routes(routes!(items::change_fields))
         .routes(routes!(trash::empty))
+        .routes(routes!(trash::delete_items).layer(DefaultBodyLimit::max(items::SELECTION_BODY)))
         .routes(routes!(media::file))
         .routes(routes!(media::thumbnail))
         .routes(routes!(fields::list, fields::define))

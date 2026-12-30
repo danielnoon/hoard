@@ -50,6 +50,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0019-originals"),
     migration!("0020-item-album"),
     migration!("0021-owner-sees-sensitive"),
+    migration!("0022-purge-items"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own

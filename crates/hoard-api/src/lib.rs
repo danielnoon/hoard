@@ -836,8 +836,15 @@ pub struct Committed {
     pub item: Option<ItemId>,
 }
 
-/// The answer to emptying the Trash: the `purge` job that empties it, whose progress the
-/// event stream carries as `job` events.
+/// What `POST /api/trash/delete` deletes: `of`, the items.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemsDeletion {
+    pub of: Selection,
+}
+
+/// The answer to emptying the Trash and to deleting a selection of it: the `purge` job
+/// that does it, whose progress the event stream carries as `job` events.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct TrashEmptying {
     /// The job's ID, as its `job` events name it.

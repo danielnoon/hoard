@@ -2059,8 +2059,8 @@ ratio chosen, the scale, the question on leaving, the toast and its `SavedEdit`.
 
 Designed for every app by `design-gnome-slideshow-playing` on 2026-12-29
 ([interaction.md](interaction.md#a-slideshow), decisions
-[0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
-[0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)), and
+[0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md) to
+[0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)), and
 **not built**: the signatures below are the design, and the slices that build them
 may change their spelling, not what they hold. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#a-slideshow)). It asks the library nothing new:
@@ -2276,8 +2276,8 @@ own.
 
 Designed for every app by `design-gnome-saved-slideshows` on 2026-12-29
 ([interaction.md](interaction.md#a-saved-slideshow), decisions
-[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
-[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)),
+[0196](../decisions/0196-a-saved-slideshow-is-the-librarys.md) to
+[0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)),
 and **not built**. The library's side is in [server.md](server.md#slideshows).
 
 ```rust
@@ -2415,7 +2415,7 @@ pub enum SlideshowError {
   ranges with no sort, `Sorted` with that sort, `Shuffled` with a seed. Its
   `settings` start as the saved ones, and `set_settings` changes that show alone
   ([decision
-  0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
   It starts with the saved soundtrack, and `set_soundtrack` on it keeps nothing; a
   saved soundtrack with no sounds is `no_sounds` and alters nothing. Its transition
   is `saved()`'s. A source that is gone or broken is `Empty`. An app does not write
@@ -2441,8 +2441,8 @@ drawing, and where the app goes after a deletion.
 
 Designed for every app by `design-gnome-slideshow-layouts` on 2026-12-29
 ([interaction.md](interaction.md#a-layout), decisions
-[0199](../decisions/0199-a-layout-is-views-split-in-two-with-overlays.md) to
-[0202](../decisions/0202-an-overlays-opacity-is-its-own.md)), and **not built**:
+[0200](../decisions/0200-a-layout-is-views-split-in-two-with-overlays.md) to
+[0203](../decisions/0203-an-overlays-opacity-is-its-own.md)), and **not built**:
 built after slideshows of one view. The library's side is in
 [server.md](server.md#slideshows).
 
@@ -2535,7 +2535,7 @@ impl SlideshowModel {
 - **`finish_layout`** with `done_saves` (a show made by `slideshow_of_saved`, with
   `manage_slideshows`) writes `views` and `layout` whole. Options changed by
   `set_settings` and `set_soundtrack` are not written
-  ([0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  ([0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
   The slideshow deleted meanwhile is `Gone`.
 - **`save`** saves `views` and `layout`. Views of a selection share the collection
   it makes.

@@ -1,4 +1,4 @@
-# 0202: An overlay's opacity is its own
+# 0203: An overlay's opacity is its own
 
 - Date: 2026-12-29
 - Status: Accepted

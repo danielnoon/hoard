@@ -1,4 +1,4 @@
-# 0198: A change while a saved slideshow plays is that playing's alone
+# 0199: A change while a saved slideshow plays is that playing's alone
 
 - Date: 2026-12-29
 - Status: Accepted

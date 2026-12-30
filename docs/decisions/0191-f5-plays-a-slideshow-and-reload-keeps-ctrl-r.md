@@ -1,4 +1,4 @@
-# 0190: F5 plays a slideshow, and Reload keeps Ctrl+R
+# 0191: F5 plays a slideshow, and Reload keeps Ctrl+R
 
 - Date: 2026-12-29
 - Status: Accepted

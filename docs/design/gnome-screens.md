@@ -3170,8 +3170,8 @@ Pictures: [slideshow-start](mockups/gnome/slideshow-start.png),
 [slideshow-narrow](mockups/gnome/slideshow-narrow.png). Designed by
 `design-gnome-slideshow-playing` on 2026-12-29 and not built
 ([interaction.md](interaction.md#a-slideshow), decisions
-[0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
-[0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)). This is
+[0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md) to
+[0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)). This is
 an unsaved slideshow of one view. [Saved slideshows](#saved-slideshows) and
 [layouts](#layouts) of several views follow.
 
@@ -3193,7 +3193,7 @@ not. In each it plays at once, with nothing asked.
 - **F5** does what the button of the page in front does: in a grid it plays the place
   or the search shown; while items are being selected, the selection; in the viewer,
   from the item shown. Reload is Ctrl+R alone
-  ([decision 0190](../decisions/0190-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)).
+  ([decision 0191](../decisions/0191-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)).
   F5 does nothing in [the editor](#editing-a-picture), in
   [the grid of an item's pages](#an-items-pages), in the tag manager and on the
   Collections page, while a dialog is open, and on the slideshow's own page.
@@ -3243,7 +3243,7 @@ control and no item menu.
 - **It is always dark**, by the viewer's own colours and classes
   ([The viewer](#the-viewer)): the page carries `hoard-viewer` as well.
 - **It starts fullscreen** ([decision
-  0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md)): pushing the
+  0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md)): pushing the
   page makes the window fullscreen, and leaving the page puts the window back as it
   was, fullscreen if it was. F11 and the bar's button leave fullscreen and the show
   plays on in the window; that choice lasts until the page is left and is not
@@ -3371,7 +3371,7 @@ playing.
   is picked and shown when it opens (12). There is no New Collection… here.
 - **Smart collections are listed too**, unlike in the chooser's other uses, each
   where it is in the tree with `folder-loupe-symbolic` (11)
-  ([decision 0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)): a
+  ([decision 0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)): a
   saved search for sounds is a soundtrack that keeps itself. It plays in its saved
   sort, and a regular one in its own order, whatever order its grid was last given.
 - Every collection is listed, whatever it holds: the app does not know
@@ -3385,7 +3385,7 @@ playing.
   starts and out over half a second when the page is left; under a slide's own
   sound it goes to a fifth of the volume over half a second and comes back up the
   same way ([decision
-  0193](../decisions/0193-the-soundtrack-ducks-under-an-items-own-sound.md)).
+  0194](../decisions/0194-the-soundtrack-ducks-under-an-items-own-sound.md)).
   Whether a video has sound is what its player reports: one without plays over the
   soundtrack at its full volume.
 - The soundtrack is the library's as this person sees it: a sensitive sound plays
@@ -3489,8 +3489,8 @@ Pictures: [slideshows-sidebar](mockups/gnome/slideshows-sidebar.png),
 `design-gnome-saved-slideshows` on 2026-12-29 and not built
 ([interaction.md](interaction.md#a-saved-slideshow),
 [data-model.md](data-model.md#slideshows), decisions
-[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
-[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+[0196](../decisions/0196-a-saved-slideshow-is-the-librarys.md) to
+[0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
 "Someone who may manage slideshows" has the capability `manage_slideshows`
 ([auth.md](auth.md#users-and-roles)); what such a person alone is offered is absent
 for everyone else.
@@ -3507,7 +3507,7 @@ A third section of the sidebar, "Slideshows", after Collections
 - **A click, or Enter on the focused row,** shows [the slideshow's page](#a-slideshows-page)
   as a visit, and the row is selected while that page is shown.
 - **A double-click plays it at once**
-  ([decision 0197](../decisions/0197-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)),
+  ([decision 0198](../decisions/0198-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)),
   as its page's Play does; one with nothing to play shows
   [Nothing to Play](#states-of-a-slideshow). The first click has already shown the page, so leaving the
   show returns there. **F5** with the focus on a row plays that row's slideshow.
@@ -3634,7 +3634,7 @@ slideshow, for someone who may manage slideshows.
   when the order is Shuffled. What is changed there lasts for that playing: it does
   not alter the slideshow and is not kept as this computer's last settings either
   ([decision
-  0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
   Leaving the show returns to this page, unchanged.
 - The page follows the slideshow as the library holds it: a change from another
   device shows in place, and the count and the strip are read again when the source's
@@ -3645,7 +3645,7 @@ slideshow, for someone who may manage slideshows.
 ([slideshows-source](mockups/gnome/slideshows-source.png)) "Change…" on the Plays
 row opens an `AdwDialog`, 420 sp wide and 560 sp high at most, an
 `AdwNavigationView` of two pages
-([decision 0196](../decisions/0196-a-saved-slideshows-source-is-a-reference.md)).
+([decision 0197](../decisions/0197-a-saved-slideshows-source-is-a-reference.md)).
 
 **Its first page** (1) has the header "Cancel" (Escape), the title "Plays" and a
 suggested "Change", and one boxed list of five rows, each with a radio button at
@@ -3756,8 +3756,8 @@ Pictures: [slideshow-layout-playing](mockups/gnome/slideshow-layout-playing.png)
 `design-gnome-slideshow-layouts` on 2026-12-29 and not built; built after
 slideshows of one view ([interaction.md](interaction.md#a-layout),
 [data-model.md](data-model.md#slideshows), decisions
-[0199](../decisions/0199-a-layout-is-views-split-in-two-with-overlays.md) to
-[0202](../decisions/0202-an-overlays-opacity-is-its-own.md)). How it is drawn is in
+[0200](../decisions/0200-a-layout-is-views-split-in-two-with-overlays.md) to
+[0203](../decisions/0203-an-overlays-opacity-is-its-own.md)). How it is drawn is in
 [gnome.md](gnome.md#in-a-layout).
 
 #### A layout that plays
@@ -3783,7 +3783,7 @@ one view's in this:
   steps in its own order. Home takes every view to its first slide.
 - **Sound.** Every view whose Play Item Sound is on is heard, mixed, at the bar's
   one volume ([decision
-  0200](../decisions/0200-every-view-of-a-layout-may-be-heard.md)). The soundtrack is
+  0201](../decisions/0201-every-view-of-a-layout-may-be-heard.md)). The soundtrack is
   at a fifth while any of them is heard.
 - **A click** anywhere pauses or resumes the show, as with one view; nothing picks a
   view outside [Edit Layout](#edit-layout).
@@ -3800,7 +3800,7 @@ one view's in this:
 
 ([slideshow-layout-edit](mockups/gnome/slideshow-layout-edit.png)) A mode of the
 slideshow's page ([decision
-0201](../decisions/0201-a-layout-is-changed-while-it-plays.md)). It is entered by
+0202](../decisions/0202-a-layout-is-changed-while-it-plays.md)). It is entered by
 "Edit Layout…", a button at the foot of Slideshow Options above Save Slideshow…,
 there for everyone and for every show, and by "Edit Layout…" on
 [a saved slideshow's page](#a-saved-slideshows-page-with-a-layout), which plays the
@@ -3860,7 +3860,7 @@ that was paused stays paused.
   the same.
 - What Slideshow Options changed outside the mode is not written by Done: it is that
   playing's alone ([decision
-  0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
 
 #### A view's options
 
@@ -3875,7 +3875,7 @@ boxed list:
 | Scale | `AdwComboRow` | "Fit", "Fill" |
 | Play Item Sound | `AdwSwitchRow` | |
 | Longest Video or Sound | `AdwComboRow` | As in Slideshow Options |
-| Opacity, an overlay's only | `AdwActionRow` with a `GtkScale` | 10 to 90 percent in steps of 5, its value beside it ("50%") ([decision 0202](../decisions/0202-an-overlays-opacity-is-its-own.md)) |
+| Opacity, an overlay's only | `AdwActionRow` with a `GtkScale` | 10 to 90 percent in steps of 5, its value beside it ("50%") ([decision 0203](../decisions/0203-an-overlays-opacity-is-its-own.md)) |
 
 - Each change shows in the view at once. The popover closes on a click outside it
   and on Escape, which then does not cancel the mode.

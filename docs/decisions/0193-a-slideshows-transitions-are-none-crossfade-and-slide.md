@@ -1,4 +1,4 @@
-# 0192: A slideshow's transitions are none, crossfade and slide
+# 0193: A slideshow's transitions are none, crossfade and slide
 
 - Date: 2026-12-29
 - Status: Accepted

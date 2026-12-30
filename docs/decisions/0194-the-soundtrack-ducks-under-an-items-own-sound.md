@@ -1,4 +1,4 @@
-# 0193: The soundtrack ducks under an item's own sound
+# 0194: The soundtrack ducks under an item's own sound
 
 - Date: 2026-12-29
 - Status: Accepted

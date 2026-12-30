@@ -1,4 +1,4 @@
-# 0196: A saved slideshow's source is a reference
+# 0197: A saved slideshow's source is a reference
 
 - Date: 2026-12-29
 - Status: Accepted

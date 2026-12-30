@@ -1,4 +1,4 @@
-# 0189: A slideshow plays on a page of its own, at once and fullscreen
+# 0190: A slideshow plays on a page of its own, at once and fullscreen
 
 - Date: 2026-12-29
 - Status: Accepted

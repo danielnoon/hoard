@@ -828,7 +828,7 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
 - **Cache.** Decoded textures are kept by URL in a cache bounded by bytes of decoded
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
   used evicted first. The spike reached 150 MB of pixels with 600 cached 256 px textures.
-- **Reload and changes.** `win.reload` (F5, Ctrl+R; from M3 Ctrl+R alone, [decision 0190](../decisions/0190-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)) calls `GridModel::reload`, as Try
+- **Reload and changes.** `win.reload` (F5, Ctrl+R; from M3 Ctrl+R alone, [decision 0191](../decisions/0191-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)) calls `GridModel::reload`, as Try
   Again does (`GridPage::reload_asked`, which also forgets the answered items on their
   way out, as the pill's click does), and starts a generation of the thumbnails' failures. A state with
   `may_have_changed` reloads at once when the grid is at its top, once: the states

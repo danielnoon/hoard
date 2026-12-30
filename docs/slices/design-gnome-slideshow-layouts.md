@@ -49,7 +49,7 @@ one view.
 - [ ] `gnome.md` says what several players at once ask (a player for each view that
   plays a video, the volume, the screen kept awake).
 - [ ] The owner's answers that are contested or against a recommendation are
-  decision records, numbered on from 0199, indexed in `docs/decisions/README.md`.
+  decision records, numbered on from 0200, indexed in `docs/decisions/README.md`.
 - [ ] `docs/ROADMAP.md` holds the slices that build layouts, in tracks of at most
   four slices that start after the slideshows of one view, and the owner has
   approved the design (date in `docs/design/README.md`).

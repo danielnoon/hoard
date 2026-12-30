@@ -1,4 +1,4 @@
-# 0195: A saved slideshow is the library's
+# 0196: A saved slideshow is the library's
 
 - Date: 2026-12-29
 - Status: Accepted

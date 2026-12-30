@@ -1,4 +1,4 @@
-# 0191: A slideshow plays every page of an item
+# 0192: A slideshow plays every page of an item
 
 - Date: 2026-12-29
 - Status: Accepted

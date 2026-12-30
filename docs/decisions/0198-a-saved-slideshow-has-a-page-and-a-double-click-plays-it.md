@@ -1,4 +1,4 @@
-# 0197: A saved slideshow has a page, and a double-click plays it
+# 0198: A saved slideshow has a page, and a double-click plays it
 
 - Date: 2026-12-29
 - Status: Accepted

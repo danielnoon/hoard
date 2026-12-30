@@ -912,8 +912,8 @@ of the library and the core is in [server.md](server.md#editing-a-picture) and
 The rules every app shares for playing items one after another by themselves (owner,
 2026-12-29, decisions
 [0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
-[0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
-[0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)). Designed
+[0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md) to
+[0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)). Designed
 by `design-gnome-slideshow-playing` and not built. This is an **unsaved slideshow** of
 one view; [a saved one](#a-saved-slideshow) and [a layout](#a-layout) of several
 views follow. GNOME's screens are in
@@ -935,13 +935,13 @@ views follow. GNOME's screens are in
   picked.
 - **A slide is a page.** An item of several pages plays every page in order, then
   the next item
-  ([0191](../decisions/0191-a-slideshow-plays-every-page-of-an-item.md)). Each page
+  ([0192](../decisions/0192-a-slideshow-plays-every-page-of-an-item.md)). Each page
   shows its default version.
 - **Who.** Anyone who may view. Playing changes nothing in the library. A selection
   is played by whoever can make one; a selection of any size can be played, since
   nothing of it is sent to the library.
 - **It is a page of its own**
-  ([0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md)), over what it
+  ([0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md)), over what it
   was started from, and leaving it returns there. A viewer it was started from
   stops playing, as when its item is left. It shows the slide and a few
   controls that hide; it has no details, no zoom, no item menu and nothing that
@@ -955,7 +955,7 @@ views follow. GNOME's screens are in
   | Interval | 5 seconds | How long a still slide shows: 1 second to 10 minutes |
   | Shuffle | Off | Off, the source's order; on, a new random order each time through |
   | Repeat | On | On, the show starts again after its last slide; off, it ends there and the app leaves the page |
-  | Transition | Crossfade | None, Crossfade or Slide ([0192](../decisions/0192-a-slideshows-transitions-are-none-crossfade-and-slide.md)) |
+  | Transition | Crossfade | None, Crossfade or Slide ([0193](../decisions/0193-a-slideshows-transitions-are-none-crossfade-and-slide.md)) |
   | Item sound | On | Whether a video's and a sound's own sound is heard |
   | Longest video or sound | No limit | No limit, or 30 seconds, 1 minute or 5 minutes, after which the show moves on |
   | Soundtrack | None | A collection of the library, regular or smart, whose sounds play behind the show |
@@ -997,7 +997,7 @@ views follow. GNOME's screens are in
   anew when Shuffle is on, so items that arrived meanwhile join then. With Repeat off
   the show ends after its last slide and the app returns to where it was started.
 - **The soundtrack** is the sounds in one collection, regular or smart
-  ([0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)), in the
+  ([0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)), in the
   collection's default order (a regular one's own order, a smart one's saved sort,
   whatever order its grid was last given), one after another and round again; what else the collection holds is
   passed over, as is a sound that will not play. It fades in as the show starts,
@@ -1005,7 +1005,7 @@ views follow. GNOME's screens are in
   - While a slide's own sound is heard (a video that has sound, or a sound, with
     item sound on) the soundtrack **ducks**: it plays on at a fifth of its volume,
     and comes back up when that slide ends
-    ([0193](../decisions/0193-the-soundtrack-ducks-under-an-items-own-sound.md)).
+    ([0194](../decisions/0194-the-soundtrack-ducks-under-an-items-own-sound.md)).
   - There is one volume, with a mute, for everything the show plays.
   - A collection that has no sounds, or has been deleted, is no
     soundtrack: the show plays without one and the setting says None.
@@ -1024,8 +1024,8 @@ views follow. GNOME's screens are in
 
 The rules every app shares for a slideshow kept on purpose (owner, 2026-12-29,
 decisions [0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
-[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
-[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+[0196](../decisions/0196-a-saved-slideshow-is-the-librarys.md) to
+[0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
 Designed by `design-gnome-saved-slideshows` and not built. What one is and holds is in
 [data-model.md](data-model.md#slideshows); GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#saved-slideshows); what it asks of the library
@@ -1053,12 +1053,12 @@ and the core is in [server.md](server.md#slideshows) and
 - **Opening one shows its page**: what it plays, with the first items of it as it
   stands, how it plays, and a way to play it. Playing needs no visit to the page:
   the list plays one directly too
-  ([0197](../decisions/0197-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)).
+  ([0198](../decisions/0198-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)).
 - **Playing one** is [a slideshow](#a-slideshow) like any other, begun with the
   saved order and settings in place of the device's last. Its source is read as it
   stands, for the person playing.
 - **A change while it plays is that playing's alone**
-  ([0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)):
+  ([0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)):
   the settings changed in a show do not alter the saved slideshow, for anyone, and
   are not kept as the device's last either. Such a change is kept by making it on
   the slideshow's page; saving from that show makes another slideshow.
@@ -1081,14 +1081,14 @@ and the core is in [server.md](server.md#slideshows) and
 Designed by `design-gnome-slideshow-layouts` on 2026-12-29 and not built; built
 after slideshows of one view
 ([data-model.md](data-model.md#slideshows), decisions
-[0199](../decisions/0199-a-layout-is-views-split-in-two-with-overlays.md) to
-[0202](../decisions/0202-an-overlays-opacity-is-its-own.md)). GNOME's screens are in
+[0200](../decisions/0200-a-layout-is-views-split-in-two-with-overlays.md) to
+[0203](../decisions/0203-an-overlays-opacity-is-its-own.md)). GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#layouts).
 
 - **Every show has a layout**, which is one view until it is changed. Any show can
   be given more, saved or not.
 - **It is changed while it plays**, in a mode of the show's page, Edit Layout
-  ([0201](../decisions/0201-a-layout-is-changed-while-it-plays.md)). The views go on
+  ([0202](../decisions/0202-a-layout-is-changed-while-it-plays.md)). The views go on
   playing under it. In the mode one view is picked, and the picked view is: split in
   two, side by side or one above the other; removed, its neighbour taking its room;
   given an overlay, over itself or over the whole; given another source, order,
@@ -1107,7 +1107,7 @@ after slideshows of one view
 - **Pause, next, previous and first act on every view at once.** The transition is
   the slideshow's, used in each view.
 - **Every view may be heard**
-  ([0200](../decisions/0200-every-view-of-a-layout-may-be-heard.md)): each has its
+  ([0201](../decisions/0201-every-view-of-a-layout-may-be-heard.md)): each has its
   own Play Item Sound, and all that are on are mixed at the show's one volume. The
   soundtrack ducks while any view's own sound is heard.
 - **A view with nothing to play** (its source gone, empty, or all passed over) says
@@ -1282,7 +1282,7 @@ Purpose: look through a place and open something.
 | Up to the parent place | Alt+Up, or the path bar |
 | Back, forward | Alt+Left, Alt+Right, the mouse's back and forward buttons |
 | Search | Ctrl+F, or simply typing |
-| Reload | F5 or Ctrl+R. From M3 Ctrl+R alone: F5 plays a slideshow ([A slideshow](#a-slideshow), [decision 0190](../decisions/0190-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)) |
+| Reload | F5 or Ctrl+R. From M3 Ctrl+R alone: F5 plays a slideshow ([A slideshow](#a-slideshow), [decision 0191](../decisions/0191-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)) |
 | Larger, smaller tiles | Ctrl+Plus, Ctrl+Minus |
 | Add files; with options; a new collection | Ctrl+O; Shift+Ctrl+O; Shift+Ctrl+N |
 | Paste files or a picture | Ctrl+V, with focus anywhere but a text field |

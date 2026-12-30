@@ -297,12 +297,12 @@ Owner's choices, 2026-12-09
 Designed by `design-gnome-saved-slideshows` on 2026-12-29 and not built
 ([interaction.md](interaction.md#a-saved-slideshow), decisions
 [0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
-[0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md) to
-[0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+[0196](../decisions/0196-a-saved-slideshow-is-the-librarys.md) to
+[0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
 
 - A **saved slideshow** is the library's: everyone who may view sees the same list
   and may play any of them
-  ([0195](../decisions/0195-a-saved-slideshow-is-the-librarys.md)). Saving,
+  ([0196](../decisions/0196-a-saved-slideshow-is-the-librarys.md)). Saving,
   changing, renaming and deleting one is an editor's work, under a capability of its
   own ([auth.md](auth.md#users-and-roles)).
 - Slideshows are a flat list with no hierarchy, shown by name. A name is unique among
@@ -311,7 +311,7 @@ Designed by `design-gnome-saved-slideshows` on 2026-12-29 and not built
 - It holds a name, one **source**, an order, how it plays, and a soundtrack or none.
   A slideshow of several views holds a **layout** and, for each view, a source and
   what is said of a view below.
-- **A layout** ([0199](../decisions/0199-a-layout-is-views-split-in-two-with-overlays.md), designed by
+- **A layout** ([0200](../decisions/0200-a-layout-is-views-split-in-two-with-overlays.md), designed by
   `design-gnome-slideshow-layouts` on 2026-12-29, built after slideshows of one
   view) is the slideshow's area divided among **tiled views**: a view alone, or a
   split in two, side by side or one above the other, at a ratio from a tenth to
@@ -326,7 +326,7 @@ Designed by `design-gnome-saved-slideshows` on 2026-12-29 and not built
   slideshow holds** whether it repeats, the transition and the soundtrack. A view
   whose source is gone shows nothing and the others play.
 - **The source is a reference**
-  ([0196](../decisions/0196-a-saved-slideshows-source-is-a-reference.md)), never a
+  ([0197](../decisions/0197-a-saved-slideshows-source-is-a-reference.md)), never a
   list of items: All or the Inbox; a tag, which is the items carrying that tag
   itself; a collection, regular or smart; or a search, its query's text and its
   scope. It plays what the source holds when it is played, as the person playing

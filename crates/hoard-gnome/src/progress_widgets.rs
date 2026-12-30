@@ -3,15 +3,20 @@
 //! (docs/design/gnome-screens.md, Progress). What they say is `progress.rs`'s.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use futures_channel::oneshot;
+use gtk::{gdk, gio, glib};
+use hoard_core::libraries::HoardCore;
 use hoard_core::upload_queue::{UploadListState, UploadQueue, UploadRow, UploadRowState};
 
+use crate::grid::thumbnails::{Missing, Shown, Thumbnails, Token};
+use crate::item_actions::read_item;
 use crate::progress::{self, Indicator, RowEnd};
 use crate::search::Width;
 use crate::strings;
@@ -24,6 +29,9 @@ const LIST_MARGIN: i32 = 24;
 
 /// The ring's size in the header.
 const RING: i32 = 16;
+
+/// The size of a row's picture, and the room its kind's icon keeps until then.
+const PICTURE: i32 = 32;
 
 /// How often the foot's bar pulses while the files are finishing up.
 const PULSE_EVERY: Duration = Duration::from_millis(100);
@@ -137,10 +145,74 @@ fn row_end(
     }
 }
 
+/// A request to the loader, given up when this is dropped.
+struct Asked<'a> {
+    loader: &'a Thumbnails,
+    token: Token,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        self.loader.cancel(self.token);
+    }
+}
+
+/// The small thumbnail of the item of `id`; none when it has none or it cannot be had.
+async fn thumbnail_of(
+    core: Arc<HoardCore>,
+    loader: Rc<Thumbnails>,
+    id: String,
+) -> Option<gdk::Texture> {
+    let request = read_item(&core, &id).await?.thumbnail?.small;
+    // A failure the loader remembers is asked for again.
+    match loader.known(&request) {
+        Some(Shown::Texture(texture)) => return Some(texture),
+        Some(Shown::Missing(Missing::None)) => return None,
+        Some(Shown::Missing(Missing::Failed)) | None => {}
+    }
+    let (send, answer) = oneshot::channel();
+    let send = Cell::new(Some(send));
+    // No position of a grid: its tiles on screen go first.
+    let token = loader.want(request, u64::MAX, move |shown, _| {
+        if let Some(send) = send.take() {
+            let _ = send.send(shown);
+        }
+    });
+    let _asked = Asked {
+        loader: &loader,
+        token,
+    };
+    match answer.await {
+        Ok(Shown::Texture(texture)) => Some(texture),
+        _ => None,
+    }
+}
+
+/// A row's picture: `texture` cropped to fill the square. An overlay over an empty box, so
+/// that the texture's own size asks for no room.
+fn picture(texture: &gdk::Texture) -> gtk::Overlay {
+    let room = gtk::Box::builder()
+        .width_request(PICTURE)
+        .height_request(PICTURE)
+        .build();
+    let picture = gtk::Picture::for_paintable(texture);
+    picture.set_content_fit(gtk::ContentFit::Cover);
+    let overlay = gtk::Overlay::builder()
+        .child(&room)
+        .valign(gtk::Align::Center)
+        .overflow(gtk::Overflow::Hidden)
+        .css_classes(["hoard-row-picture"])
+        .build();
+    overlay.add_overlay(&picture);
+    overlay
+}
+
 /// A row of the list as it is held: the file's record, its widget, and the end it has.
 struct Held {
     row: UploadRow,
     widget: adw::ActionRow,
+    /// The kind's icon, until a picture takes its place.
+    icon: Option<gtk::Image>,
     /// The kind of end and the item it shows, with the widget standing there.
     end: (RowEnd, Option<String>, Option<gtk::Widget>),
     /// The item a click on the row shows, read by the row's activation.
@@ -172,6 +244,12 @@ pub struct Progress {
     /// The rows as the list holds them, in order.
     rows: RefCell<Vec<Held>>,
     uploads: RefCell<Option<Arc<UploadQueue>>>,
+    /// What reads the rows' items and fetches their thumbnails, once the core is made.
+    pictures: RefCell<Option<(Arc<HoardCore>, Rc<Thumbnails>)>>,
+    /// The files whose thumbnail was asked for since the list was opened.
+    tried: RefCell<HashSet<u64>>,
+    /// The task reading thumbnails, while it runs.
+    reading: RefCell<Option<glib::JoinHandle<()>>>,
     width: Cell<Width>,
     /// Whether the list hangs from the foot (true) or the header's button (false).
     attached: Cell<Option<bool>>,
@@ -302,6 +380,9 @@ impl Progress {
             }),
             rows: RefCell::new(Vec::new()),
             uploads: RefCell::new(None),
+            pictures: RefCell::new(None),
+            tried: RefCell::new(HashSet::new()),
+            reading: RefCell::new(None),
             width: Cell::new(Width::Wide),
             attached: Cell::new(None),
             moving: Cell::new(false),
@@ -339,6 +420,23 @@ impl Progress {
                 }
             }
         });
+        // Items are read only while the list is on screen.
+        this.popover.connect_map({
+            let this = Rc::downgrade(&this);
+            move |_| {
+                if let Some(this) = this.upgrade() {
+                    this.read_thumbnails();
+                }
+            }
+        });
+        this.popover.connect_unmap({
+            let this = Rc::downgrade(&this);
+            move |_| {
+                if let Some(this) = this.upgrade() {
+                    this.stop_reading();
+                }
+            }
+        });
         this.popover.connect_closed({
             let this = Rc::downgrade(&this);
             move |_| {
@@ -373,6 +471,11 @@ impl Progress {
         *self.uploads.borrow_mut() = Some(uploads);
     }
 
+    /// What the rows' thumbnails come from.
+    pub fn set_pictures(&self, core: Arc<HoardCore>, loader: Rc<Thumbnails>) {
+        *self.pictures.borrow_mut() = Some((core, loader));
+    }
+
     /// Opens the list, if there is anything to show.
     pub fn open(&self) {
         if self.visible() {
@@ -405,6 +508,68 @@ impl Progress {
         } else if self.popover.is_visible() {
             self.fill_list();
             self.show_head();
+            self.read_thumbnails();
+        }
+    }
+
+    /// Reads the thumbnails of the rows that want one, one at a time, unless that is being
+    /// done already or the list is not on screen.
+    fn read_thumbnails(self: &Rc<Self>) {
+        if !self.popover.is_mapped() || self.reading.borrow().is_some() {
+            return;
+        }
+        let Some((core, loader)) = self.pictures.borrow().clone() else {
+            return;
+        };
+        let (next, draw, done) = (
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+        );
+        let task = glib::spawn_future_local(async move {
+            progress::draw_thumbnails(
+                move || {
+                    let this = next.upgrade()?;
+                    let state = this.state.borrow();
+                    progress::next_thumbnail(&state.rows, &mut this.tried.borrow_mut())
+                },
+                move |id| thumbnail_of(core.clone(), loader.clone(), id),
+                move |row, texture| {
+                    if let Some(this) = draw.upgrade() {
+                        this.draw_picture(row, &texture);
+                    }
+                },
+            )
+            .await;
+            if let Some(this) = done.upgrade() {
+                this.reading.borrow_mut().take();
+            }
+        });
+        *self.reading.borrow_mut() = Some(task);
+    }
+
+    /// Ends the reading, and has the next opening try again what has no picture.
+    fn stop_reading(&self) {
+        let task = self.reading.borrow_mut().take();
+        if let Some(task) = task {
+            task.abort();
+        }
+        let rows = self.rows.borrow();
+        self.tried.borrow_mut().retain(|id| {
+            rows.iter()
+                .any(|held| held.row.id == *id && held.icon.is_none())
+        });
+    }
+
+    /// Puts `texture` in the place of the icon of the row of file `id`, if it is there.
+    fn draw_picture(&self, id: u64, texture: &gdk::Texture) {
+        let mut rows = self.rows.borrow_mut();
+        let Some(held) = rows.iter_mut().find(|held| held.row.id == id) else {
+            return;
+        };
+        if let Some(icon) = held.icon.take() {
+            held.widget.remove(&icon);
+            held.widget.add_prefix(&picture(texture));
         }
     }
 
@@ -578,14 +743,6 @@ impl Progress {
         }
     }
 
-    /// The item a row's end or click shows: an added or already held file's, when known.
-    fn item_of(row: &UploadRow) -> Option<String> {
-        match &row.state {
-            UploadRowState::Added { item } | UploadRowState::AlreadyHeld { item } => item.clone(),
-            _ => None,
-        }
-    }
-
     /// Makes the end of a row: the actions know the file by its id and read the item when
     /// they are used.
     fn make_end(
@@ -629,7 +786,11 @@ impl Progress {
             .build();
         let (kind, _) = gio::content_type_guess(Some(&row.name), None);
         let icon = gio::content_type_get_symbolic_icon(&kind);
-        widget.add_prefix(&gtk::Image::from_gicon(&icon));
+        let icon = gtk::Image::builder()
+            .gicon(&icon)
+            .width_request(PICTURE)
+            .build();
+        widget.add_prefix(&icon);
         let item = Rc::new(RefCell::new(None));
         widget.connect_activated({
             let (this, item) = (Rc::downgrade(self), item.clone());
@@ -648,6 +809,7 @@ impl Progress {
                 state: UploadRowState::Waiting,
             },
             widget,
+            icon: Some(icon),
             end: (RowEnd::Nothing, None, None),
             item,
         };
@@ -658,7 +820,7 @@ impl Progress {
     fn update_row(self: &Rc<Self>, held: &mut Held, row: UploadRow) {
         let (second, end) = progress::row(&row);
         held.widget.set_subtitle(&second);
-        let item = Self::item_of(&row);
+        let item = progress::wants_thumbnail(&row).map(str::to_owned);
         *held.item.borrow_mut() = item.clone();
         held.widget
             .set_activatable(end == RowEnd::Added && item.is_some());

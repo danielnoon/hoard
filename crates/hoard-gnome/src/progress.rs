@@ -3,6 +3,8 @@
 //! quit and Background Apps' line (docs/design/gnome-screens.md, Progress, When a batch
 //! has finished, Closing while files are being added).
 
+use std::collections::HashSet;
+
 use hoard_core::upload_queue::{
     BatchSummary, UploadFailure, UploadListState, UploadRow, UploadRowState,
 };
@@ -125,6 +127,40 @@ pub fn list_head(state: &UploadListState) -> String {
 /// Whether the list's head has Cancel All.
 pub fn can_cancel_all(state: &UploadListState) -> bool {
     unfinished(state)
+}
+
+/// The item whose thumbnail a row shows in place of its kind's icon: an added or already
+/// held file's, when known.
+pub fn wants_thumbnail(row: &UploadRow) -> Option<&str> {
+    match &row.state {
+        UploadRowState::Added { item } | UploadRowState::AlreadyHeld { item } => item.as_deref(),
+        _ => None,
+    }
+}
+
+/// The first row, in the list's order, that wants a thumbnail and is not in `tried`, with
+/// its item: it is added to `tried`.
+pub fn next_thumbnail(rows: &[UploadRow], tried: &mut HashSet<u64>) -> Option<(u64, String)> {
+    let (id, item) = rows
+        .iter()
+        .filter(|row| !tried.contains(&row.id))
+        .find_map(|row| Some((row.id, wants_thumbnail(row)?.to_owned())))?;
+    tried.insert(id);
+    Some((id, item))
+}
+
+/// Reads the thumbnails of the rows `next` gives, one at a time, until it gives none, and
+/// draws those there are.
+pub async fn draw_thumbnails<T, F: Future<Output = Option<T>>>(
+    mut next: impl FnMut() -> Option<(u64, String)>,
+    mut read: impl FnMut(String) -> F,
+    mut draw: impl FnMut(u64, T),
+) {
+    while let Some((row, item)) = next() {
+        if let Some(picture) = read(item).await {
+            draw(row, picture);
+        }
+    }
 }
 
 /// What stands at the end of a row.
@@ -315,7 +351,15 @@ pub fn background_line(state: &UploadListState) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::pin::pin;
+
+    use futures_channel::oneshot;
+    use futures_util::FutureExt;
+
     use super::*;
+    use std::collections::HashSet;
+
     use hoard_core::upload_queue::{BatchProgress, Conversion};
 
     fn file(id: u64, size: u64, state: UploadRowState) -> UploadRow {
@@ -506,6 +550,79 @@ mod tests {
             head(vec![UploadRowState::AlreadyHeld { item: None }, refused()]),
             "1 File Added, 1 Failed"
         );
+    }
+
+    fn added(item: &str) -> UploadRowState {
+        UploadRowState::Added {
+            item: Some(item.to_owned()),
+        }
+    }
+
+    #[test]
+    fn a_row_of_a_known_item_that_is_ready_wants_a_thumbnail() {
+        let wants = |state| wants_thumbnail(&file(1, 1, state)).map(str::to_owned);
+        assert_eq!(wants(added("a")).as_deref(), Some("a"));
+        let held = UploadRowState::AlreadyHeld {
+            item: Some("b".to_owned()),
+        };
+        assert_eq!(wants(held).as_deref(), Some("b"));
+        for state in [
+            UploadRowState::Waiting,
+            UploadRowState::Uploading { sent: 1 },
+            UploadRowState::Processing { conversion: None },
+            UploadRowState::Added { item: None },
+            UploadRowState::AlreadyHeld { item: None },
+            failed(true, UploadFailure::NoAnswer),
+        ] {
+            assert_eq!(wants(state.clone()), None, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn thumbnails_are_read_one_at_a_time_in_the_lists_order() {
+        let rows = RefCell::new(vec![
+            file(1, 1, added("a")),
+            file(2, 1, UploadRowState::Waiting),
+            file(3, 1, added("c")),
+            file(4, 1, added("d")),
+        ]);
+        let tried = RefCell::new(HashSet::new());
+        // A scripted reader: each read waits until the test answers it.
+        let reads = RefCell::new(Vec::new());
+        let answers = RefCell::new(Vec::<oneshot::Sender<Option<char>>>::new());
+        let drawn = RefCell::new(Vec::new());
+        let answer = |with| answers.borrow_mut().pop().unwrap().send(with).unwrap();
+        let mut task = pin!(draw_thumbnails(
+            || next_thumbnail(&rows.borrow(), &mut tried.borrow_mut()),
+            |item: String| {
+                let (send, answered) = oneshot::channel();
+                reads.borrow_mut().push(item);
+                answers.borrow_mut().push(send);
+                async { answered.await.ok().flatten() }
+            },
+            |row, picture| drawn.borrow_mut().push((row, picture)),
+        ));
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a"]);
+        // Until the first is answered nothing else is read.
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a"]);
+        answer(Some('A'));
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a", "c"]);
+        // A row that became ready meanwhile is taken in its place in the list, and one
+        // with no picture draws nothing.
+        rows.borrow_mut()[1].state = added("b");
+        answer(None);
+        assert!(task.as_mut().now_or_never().is_none());
+        assert_eq!(*reads.borrow(), ["a", "c", "b"]);
+        answer(Some('B'));
+        assert!(task.as_mut().now_or_never().is_none());
+        answer(Some('D'));
+        // Each was tried once, so the task ends.
+        assert!(task.as_mut().now_or_never().is_some());
+        assert_eq!(*reads.borrow(), ["a", "c", "b", "d"]);
+        assert_eq!(*drawn.borrow(), [(1, 'A'), (2, 'B'), (4, 'D')]);
     }
 
     #[test]

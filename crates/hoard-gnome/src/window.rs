@@ -2535,6 +2535,7 @@ impl Window {
                 return;
             }
         };
+        self.progress.set_pictures(core.clone(), loader.clone());
         let originals = Originals::new(originals::root(), loader.clone());
         *self.content.actions.borrow_mut() = Some(ItemActions::new(
             core.clone(),

@@ -347,6 +347,7 @@ count is at the row's start ([The Trash](#its-grid)).
 | Paste files or a picture | Ctrl+V |
 | Move the focused tile along a collection's order; rename or delete the focused collection (M3, [Collections](#collections)) | Ctrl+Shift with Left, Right, Home or End; F2; Delete |
 | Rename or delete the focused tag, for someone who may manage tags (M3, [Tags](#tags)); in the tag manager, a new tag and a search of tags | F2; Delete; Ctrl+N; Ctrl+F |
+| Play, rename or delete the focused slideshow in the sidebar, the last two for someone who may manage slideshows; on a slideshow's page, play and rename it (M3, [Saved slideshows](#saved-slideshows)) | F5; F2; Delete; F5; F2 |
 
 - Focus is a ring around the tile ([tile-menu](mockups/gnome/tile-menu.png) (1)), shown
   when the keyboard is used. Tab moves between the sidebar, the header and the grid,
@@ -3149,8 +3150,8 @@ Pictures: [slideshow-start](mockups/gnome/slideshow-start.png),
 ([interaction.md](interaction.md#a-slideshow), decisions
 [0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
 [0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)). This is
-an unsaved slideshow of one view. Saving one, and a layout of several views, are the
-later slices of the track `design-gnome-slideshows`.
+an unsaved slideshow of one view. [Saved slideshows](#saved-slideshows) follow; a
+layout of several views is `design-gnome-slideshow-layouts`'s.
 
 ### Starting one
 
@@ -3331,7 +3332,9 @@ on behind it.
 - For someone who may manage slideshows it ends with "Save Slideshow…"
   ([Saving a show](#saving-a-show)).
 - When [a saved slideshow](#a-slideshows-page) plays, the rows start from its values,
-  and what is changed lasts for that playing alone and is not kept.
+  its transition and its soundtrack among them, and what is changed lasts for that
+  playing alone and is not kept. A saved soundtrack that holds no sounds plays none,
+  with the toast, and the slideshow is not altered.
 
 ### The soundtrack's chooser
 
@@ -3482,7 +3485,8 @@ A third section of the sidebar, "Slideshows", after Collections
   as a visit, and the row is selected while that page is shown.
 - **A double-click plays it at once**
   ([decision 0197](../decisions/0197-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)),
-  as its page's Play does. The first click has already shown the page, so leaving the
+  as its page's Play does; one with nothing to play shows
+  [Nothing to Play](#states-of-a-slideshow). The first click has already shown the page, so leaving the
   show returns there. **F5** with the focus on a row plays that row's slideshow.
 - **A row's menu** (2), on a right-click, a long press, Shift+F10 or the Menu key:
 
@@ -3520,7 +3524,11 @@ the page; the show pauses while the dialog is open, as under any dialog.
   into it in the selection's order and saves the slideshow. For someone who may not
   make a collection or file into one, Save Slideshow… is unavailable while a
   selection plays, with the tooltip "Saving a selection makes a collection, which you
-  can't do in this library".
+  can't do in this library"; and while more are selected than can be filed at once
+  ([Filing items without a drag](#filing-items-without-a-drag)), with "Too many
+  items are selected to put in a collection". The name is checked against the
+  slideshows there are before the collection is made. A collection made by a save
+  that then failed keeps its name when the slideshow is saved under another.
 - **A name a slideshow already has** is refused (5): a line in the error colour
   under the entry says "There is already a slideshow called “Evening wall”", the
   entry takes the `error` style until it is edited, and the dialog stays. Nothing
@@ -3563,7 +3571,8 @@ Forward, and is where the app reopens when it was left there.
 
 There is no Add button, search entry, Select Items or View Options. Files are still
 added by Ctrl+O, a drop and a paste, and go where they go from All. Typing and
-Ctrl+F do nothing here; Shift+Ctrl+F searches everywhere, as from any place.
+Ctrl+F and Shift+Ctrl+F do nothing here, as in the tag manager. F2 renames the
+slideshow, for someone who may manage slideshows.
 
 **The body** is an `AdwPreferencesPage` in the content, its groups clamped to 560 sp:
 
@@ -3573,7 +3582,8 @@ Ctrl+F do nothing here; Shift+Ctrl+F searches everywhere, as from any place.
   search's query), and under it what it is and how many items it has now: "Collection
   · 1204 items", "Tag · 86 items", "Search in All · 312 items", "Inbox · 12 items".
   Under the row, in the same card, a strip of the first seven items' thumbnails in
-  the order it will play (4), or as many as there are. The row and the strip go to
+  the order it will play, a shuffled one's in its source's own (4), or as many as
+  there are. The row and the strip go to
   the source's own place, as a visit; a search's goes to that search.
   For someone who may manage slideshows the row ends with a flat button, "Change…"
   (7), which opens [the chooser of what it plays](#choosing-what-a-slideshow-plays).
@@ -3641,8 +3651,7 @@ its start; the row of the present source is picked when it opens:
   its strip. A refusal shows in a line at the foot of the page and the dialog stays:
   "The tag was deleted", "The collection was deleted", "Couldn't change the
   slideshow. The library didn't answer".
-- **The order is kept.** Sorted by a field the new source cannot be sorted by, it
-  becomes As in Its Source, and the page shows that.
+- **The order is kept.**
 - A search with another scope than All is made by saving a show of that search; here
   a new search is in All.
 - In a narrow window the dialog is a sheet from the bottom.
@@ -3660,8 +3669,9 @@ its start; the row of the present source is picked when it opens:
   slideshow is deleted. What it plays stays in the library. This can't be undone.",
   with "Cancel", the default and Escape's, and "Delete" in the `destructive` style,
   its keys guarded as [Delete Permanently](#delete-permanently)'s are. No toast
-  follows. When its page was shown, the app shows All, as a visit; places of it left
-  in Back are skipped.
+  follows. When its page was shown, the app shows All, as a visit. Its page left in
+  Back or Forward shows "This Slideshow No Longer Exists" when it is gone back to,
+  as a collection's does.
 - A failure of either says so in a toast for five seconds, with the reason:
   "Couldn't rename the slideshow", "Couldn't delete the slideshow".
 
@@ -3673,8 +3683,9 @@ its start; the row of the present source is picked when it opens:
 |---|---|
 | Loading, for more than a second | An `AdwSpinner` in the body's place |
 | It cannot be read | An `AdwStatusPage`, `dialog-warning-symbolic`, "Couldn't Load the Slideshow", the reason, and "Try Again" |
-| Its source is gone (1) | The source's row holds `dialog-warning-symbolic` and "Nothing to play", with "The collection it played was deleted" or "The tag it played was deleted" under it, and no strip. Play is unavailable. The other rows work, and Change… gives it a source again |
-| Its search has mistakes now (2) | The row holds the query, with "This search no longer works" under it, and no strip; the row still goes to the search, which says what is wrong. Play is unavailable |
+| It was deleted, and is gone back to | An `AdwStatusPage`, `slideshow-symbolic`, "This Slideshow No Longer Exists"; the header has no Play and no menu |
+| Its source is gone (1) | The source's row holds `dialog-warning-symbolic` and "Nothing to play", with "The collection it played was deleted" or "The tag it played was deleted" under it, and no strip. Play is unavailable. The other rows work, and Change… gives it a source again. A search whose scope was deleted keeps its query in the row, with "The place it searched in was deleted" |
+| Its search has mistakes now (2) | The row holds the query, with "This search no longer works" under it, and no strip; the row still goes to the search, which says what is wrong. Play is unavailable. A smart collection whose query has mistakes shows its name with "This collection's search no longer works", and its row goes to the collection |
 | Its source has no items (3) | The row as always, "Collection · No items", and in the strip's place the dimmed line "Nothing to play yet". Play is unavailable |
 | The count is not yet known | The row's second line ends "· …" |
 
@@ -3707,7 +3718,9 @@ slideshow. The library didn't answer", "Couldn't change the slideshow", "Rename 
 library. This can't be undone.", "Delete", "Couldn't rename the slideshow",
 "Couldn't delete the slideshow", "Couldn't Load the Slideshow", "Try Again",
 "Nothing to play", "The collection it played was deleted", "The tag it played was
-deleted", "This search no longer works", "Collection · No items", "Nothing to play
+deleted", "This search no longer works", "This collection's search no longer works", "The
+place it searched in was deleted", "This Slideshow No Longer Exists", "Too many
+items are selected to put in a collection", "Collection · No items", "Nothing to play
 yet".
 
 ## The Trash

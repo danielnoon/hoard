@@ -64,7 +64,7 @@ asks of the library and the core; and the roadmap holds the slices that build it
 - Several sources in one view: not designed (answer 4).
 - A slideshow that is one person's alone: not designed (answer 1).
 - Saved slideshows on Android and Windows: M4's design slices.
-- Export and import of slideshows: an issue filed at close, for `export`.
+- Export and import of slideshows: issue #427.
 - Any code.
 
 ## Plan
@@ -137,13 +137,17 @@ nothing replaces a slideshow. The other choices above stay.
 The chooser (`slideshows-source`) was drawn after that answer and sent to the
 owner; it has not been approved on its own.
 
+The owner's answers at the review, 2026-12-29: a tag merged into another is
+followed by the slideshows that name it (recommended; over losing the source), and
+the chooser as drawn is approved.
+
 ## State
 
-Approved by the owner, 2026-12-29. Drafted from the owner's eight answers of that
-day; the options of plan step 1 were drawn, answered (5) and deleted. Steps 2 to 6
-are drafted: the documents, five mockups, decisions 0195 to 0198 and the roadmap's
-build slices. Not yet approved as a design or reviewed.
+Approved by the owner as a design, 2026-12-29, the chooser included. Six mockups,
+decisions 0195 to 0198, the roadmap's build slices. Reviewed independently on the
+extra-large model; its findings are fixed in the slice's documents, and the fixes
+were not reviewed again.
 
 ## Next step
 
-Step 8 of the plan: `finish-slice`.
+Close the slice once CI is green on the head commit.

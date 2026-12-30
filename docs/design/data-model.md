@@ -319,9 +319,12 @@ Designed by `design-gnome-saved-slideshows` on 2026-12-29 and not built
   sees it.
 - A tag and a collection are named by ID, so renaming or moving one changes nothing.
   A search's text follows the names in it as a smart collection's query does, and so
-  does a sort's key. When the tag or the collection is deleted, as a source or as a
+  does a sort's key. A tag merged into another is followed: the slideshow
+  plays, or searches within, the tag it was merged into (owner, 2026-12-29). When
+  the tag or the collection is deleted, as a source or as a
   search's scope, the slideshow stays and has no source: it plays nothing until it
-  is given another source. A search whose query has mistakes now plays nothing until the
+  is given another source. A sort by a field that is deleted becomes the source's
+  own order. A search whose query has mistakes now plays nothing until the
   query is mended.
 - **The order** is the source's own (a place's and a tag's newest first, a regular
   collection's own order, a smart collection's saved sort, a search's default),

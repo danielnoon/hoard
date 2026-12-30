@@ -2175,7 +2175,8 @@ impl SlideshowModel {
     pub fn shown(&self) -> Option<SlideshowPlace>;
     pub fn track_finished(&self, serial: u64);
     pub fn track_failed(&self, serial: u64);
-    /// Chooses the library's soundtrack, or none, and keeps the choice.
+    /// Chooses the library's soundtrack, or none, and keeps the choice. In a show
+    /// of a saved slideshow it is that show's alone and nothing is kept.
     pub fn set_soundtrack(&self, collection: Option<i64>);
 }
 
@@ -2315,10 +2316,10 @@ pub enum SavedSource {
     Tag { id: i64, name: String, path: Vec<String> },
     Collection { id: i64, name: String, path: Vec<String>, smart: bool, broken: bool },
     Search { text: String, scope: Place, scope_name: Option<String>, broken: bool },
-    /// What it named was deleted.
-    Gone { was: GoneSource },
+    /// What it named was deleted. `SearchScope`: a search's scope, its text kept.
+    Gone { was: GoneSource, text: Option<String> },
 }
-pub enum GoneSource { Tag, Collection }
+pub enum GoneSource { Tag, Collection, SearchScope }
 
 #[uniffi::export]
 impl ShellModel {
@@ -2362,14 +2363,15 @@ pub enum Saveable {
     /// A reference: the source and the order as they would be saved.
     Source { source: SavedSource, order: SlideshowOrder },
     /// A selection of this many items: saved through a new collection.
-    Selection { count: u64, allowed: bool },
+    Selection { count: u64, allowed: bool, too_many: bool },
 }
 
 #[uniffi::export]
 impl SlideshowModel {
     pub fn saveable(&self) -> Saveable;
-    /// The saved slideshow this show plays, or was last saved as.
-    pub fn saved(&self) -> Option<SlideshowEntry>;
+    /// The saved slideshow this show was made from, for its name and transition.
+    /// `None` for any other show, also after `save`.
+    pub fn saved(&self) -> Option<SavedSlideshow>;
     /// Saves the show under `name`, with the settings it has now. A selection is
     /// filed into a new top-level collection of that name first.
     pub async fn save(&self, name: String, transition: Transition)
@@ -2391,6 +2393,9 @@ pub enum SlideshowError {
     CollectionMade { then: Box<SlideshowError> },
     /// The slideshow, or what it would name, is gone.
     Gone,
+    /// The selection changed or is too large to file (`FilingError`).
+    SelectionChanged,
+    TooManyItems,
     TooMany,
     Refused,
 }
@@ -2398,8 +2403,9 @@ pub enum SlideshowError {
 
 - **The list** is read with the shell and again at each `slideshows_changed`, and at
   `reset`. `Place::Slideshow` is a place for `keep_last_shown` and for an app's
-  history; it has no grid of its own.
-- **`SavedSlideshowModel`** reads its slideshow and follows `slideshows_changed`;
+  history; it has no grid of its own, and `grid` and its like refuse it.
+- **`SavedSlideshowModel`** reads its slideshow and follows `slideshows_changed`,
+  and `tags_changed` and `collections_changed` for the names it shows;
   one deleted is `Gone`. A change is shown at once and put back when it fails, as
   [an item's edit](#editing-an-item) is; changes are sent in the order made.
   `plays()` is an ordinary grid model of the source, which follows the library as
@@ -2410,15 +2416,20 @@ pub enum SlideshowError {
   `settings` start as the saved ones, and `set_settings` changes that show alone
   ([decision
   0198](../decisions/0198-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
-  A source that is gone or broken is `Empty`. An app does not write that show's
-  settings to its own.
+  It starts with the saved soundtrack, and `set_soundtrack` on it keeps nothing; a
+  saved soundtrack with no sounds is `no_sounds` and alters nothing. Its transition
+  is `saved()`'s. A source that is gone or broken is `Empty`. An app does not write
+  that show's settings to its own.
 - **`saveable` and `save`.** A show of a grid, a viewer's grid or a collection knows
   its place or search and the sort it was read with: the order is `Shuffled` while
   `shuffle` is on, `Sorted` when that sort is not the place's default, and `Source`
   otherwise. A show of a selection files what it named
   ([Collections](#collections), `file`) into the collection it makes, and is then a
   show of that collection as far as saving goes: saved again, it is a reference.
-  `allowed` is whether the person may make a collection and file into it.
+  `allowed` is whether the person may make a collection and file into it, and
+  `too_many` whether the selection is past what filing takes. `save` checks the name
+  and the count against the shell's list before it makes the collection. A show
+  that was saved stays the show it was: its settings are the device's still.
 - **In the developer client:** `hoard-dev slideshows`, `slideshow <id>`,
   `slideshow-save` (its body as JSON), `slideshow-change <id>` (JSON) and
   `slideshow-delete <id>`.

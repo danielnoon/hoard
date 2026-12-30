@@ -915,8 +915,8 @@ The rules every app shares for playing items one after another by themselves (ow
 [0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
 [0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)). Designed
 by `design-gnome-slideshow-playing` and not built. This is an **unsaved slideshow** of
-one view; saving one and a layout of several views are the later slices of the track
-`design-gnome-slideshows` ([the roadmap](../ROADMAP.md)). GNOME's screens are in
+one view; [a saved one](#a-saved-slideshow) follows, and a layout of several views is
+`design-gnome-slideshow-layouts`'s ([the roadmap](../ROADMAP.md)). GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#a-slideshow); what it asks of the core is in
 [core.md](core.md#a-slideshow), and of the library nothing new
 ([server.md](server.md#grids)).

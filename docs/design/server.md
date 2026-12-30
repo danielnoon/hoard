@@ -2611,7 +2611,7 @@ Playing one asks nothing more: its source is read as a grid or a search is
 | `GET /api/slideshows` | `view` | Every slideshow, as `Slideshow`s, in order of name (`hoard_sort_key`, ties by ID). The list is whole: a library holds at most `hoard_api::SLIDESHOWS` (500) |
 | `POST /api/slideshows` | `manage_slideshows` | 201 with the `Slideshow` made from `name`, `source`, and `order`, `playing` and `soundtrack` where given (their defaults otherwise) |
 | `GET /api/slideshows/{id}` | `view` | The `Slideshow` |
-| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `source`, `order`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow`. A `source` given with no `order` keeps the order, but that an order by a field the new source does not sort by becomes `"source"` |
+| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `source`, `order`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow`. A `source` given with no `order` keeps the order |
 | `DELETE /api/slideshows/{id}` | `manage_slideshows` | 204; the slideshow alone is deleted |
 
 **A `Slideshow`** is its `id` (an integer, never given again), `name`, `source`,
@@ -2619,8 +2619,9 @@ Playing one asks nothing more: its source is read as a grid or a search is
 
 | Member | Is |
 |---|---|
-| `source` | `{"place": "all"}` or `"inbox"`; `{"tag": id}`; `{"collection": id}`; `{"search": {"q": …, "scope": …}}`, the scope as [Search](#search) takes it but `trash`; or null when the tag or the collection it named is deleted |
+| `source` | `{"place": "all"}` or `"inbox"`; `{"tag": id}`; `{"collection": id}`; `{"search": {"q": …, "scope": …}}`, the scope as [Search](#search) takes it but `trash`; or null when the tag or the collection it named is deleted. A search whose scope was deleted keeps its `q`, with `scope` null |
 | `source_name` | In an answer only: a tag's or a collection's name and its `path` from the top level, a collection's `kind`; for a search with a tag's or a collection's scope, that scope's name. Null with a null source |
+| `source_gone` | In an answer only: null, or what was deleted: `"tag"`, `"collection"`, or `"scope"` for a search's scope. A slideshow with one plays nothing |
 | `source_broken` | In an answer only: true when the source is a search, or a smart collection, whose query has mistakes now |
 | `order` | `"source"`, `"shuffled"`, or a sort as `hoard_api::Sort` writes it, which may not be `random`, `collection` or `trashed` |
 | `playing` | `interval` in seconds, 1 to 600 (default 5); `repeat` (true); `transition`, `none`, `crossfade` or `slide` (`crossfade`); `item_sound` (true); `longest` in seconds, 0 for no limit, 30, 60 or 300 (0) |
@@ -2629,7 +2630,8 @@ Playing one asks nothing more: its source is read as a grid or a search is
 - **Names.** Unique among slideshows as `names::fold` compares them, trimmed, not
   empty, at most 128 characters, no control characters; `/` is allowed, since no
   query names a slideshow. A name another slideshow has is `name_taken`.
-- **What is checked when it is given.** A tag or a collection that is not there, the
+- **What is checked when it is given.** A tag or a collection that is not there, as
+  a source, a scope or a soundtrack, is `not_found`. The
   Trash as a place or a scope, a sort refused as a smart collection's is, a value of
   `playing` out of its range, and a body that does not parse are `invalid_request`.
   A search's query is checked as a smart collection's is: `invalid_query` with its
@@ -2637,31 +2639,39 @@ Playing one asks nothing more: its source is read as a grid or a search is
   collection is `invalid_request`. `POST` in a library that holds
   `hoard_api::SLIDESHOWS` is `too_many_slideshows` (409), a new code.
 - **The table** is `slideshows`: the name and its folded key (unique), the source as
-  a kind with a tag's ID, a collection's ID, a place, and a query with its scope,
+  a kind, which stays when what it named goes, with a tag's ID, a collection's ID, a place, and a query with its scope,
   the order, the five values of `playing`, the soundtrack's collection, and who
   saved and last changed it and when. A tag's and a collection's ID are foreign keys
   that go null when their row is deleted (`ON DELETE SET NULL`), the source's, a
   search's scope's and the soundtrack's alike; a source whose key went null answers
-  `source: null`. A collection is deleted with its subtree row by row
+  `source: null` and its kind as `source_gone`. A collection is deleted with its subtree row by row
   ([Collections](#collections)), so every slideshow naming one of them loses it.
 - **A stored query and a stored sort follow what they name**, by the code and the
   rules that keep a smart collection's ([Collections](#collections),
   `search::names`): a rename, a move and a changed key rewrite the text in the same
   write; what was deleted stays, a mistake.
+- **A merged tag is followed.** `POST /api/tags/merge` gives each slideshow that
+  names a merged tag, as its source or as a search's scope, the tag merged into, in
+  the merge's write (owner, 2026-12-29).
+- **A deleted field.** A slideshow sorted by a custom field that is deleted gets
+  `order: "source"` in that write.
 - **`order: "source"`** is read by the client as the source's default: it asks the
   source's range with no `sort`.
 - **The notice.** `slideshows_changed`, with `device`, when a slideshow is saved,
-  changed, renamed or deleted, and when a deletion or a rename elsewhere changed one
-  (a tag or a collection it names deleted, a query or a sort rewritten). It goes to
+  changed, renamed or deleted, and when a write elsewhere changed one
+  (a tag or a collection it names deleted or merged, a query or a sort rewritten,
+  a field it is sorted by deleted). A rename or a move of what it names sends the
+  tag's or the collection's own notice alone: `source_name` is read again at those. It goes to
   every stream. A client reads the list again.
 - **The capability** `manage_slideshows` is in the bundles of editors and admins
   ([auth.md](auth.md#users-and-roles)) and in `GET /api/me`'s capabilities.
 - **Saving a selection** is three requests of the client's: `POST /api/collections`,
   the filing of [Arranging, and filing many](#arranging-and-filing-many), then
   `POST /api/slideshows`. They are not one write: a failure after the first leaves
-  the collection.
-- **Export and import** do not carry slideshows until `export` is given them (an
-  issue).
+  the collection. The client checks the name and the count against its list before
+  the first.
+- **Export and import** do not carry slideshows until `export` is given them (issue
+  #427).
 
 ### Search
 

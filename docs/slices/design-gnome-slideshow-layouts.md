@@ -110,8 +110,8 @@ The owner's answers of 2026-12-29, before the plan:
 
 ## State
 
-Drafted from the owner's ten answers of 2026-12-29. Not yet approved.
+Approved by the owner, 2026-12-29. Drafted from the owner's ten answers of that day.
 
 ## Next step
 
-The owner's approval of this plan.
+Step 1 of the plan.

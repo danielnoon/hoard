@@ -107,8 +107,9 @@ The owner's answers of 2026-12-29, before the plan:
    is saved by first filing it into a new collection, which the dialog offers
    (recommended; over a list of items of the slideshow's own).
 4. A view plays one source (recommended; over a list of sources).
-5. What choosing a slideshow in the sidebar does is not decided: "let's design the
-   page and see if it seems useful". Options are drawn first (plan step 1).
+5. Choosing a slideshow in the sidebar opens its page, and a double-click plays it
+   at once (the owner's choice, from the two options drawn; the recommendation was
+   the page alone, over playing at once with a dialog to change it).
 6. An unsaved slideshow is saved from the page it plays on, by Save Slideshow… in
    Slideshow Options (recommended; over the grid as well, and over a form from the
    sidebar).
@@ -119,8 +120,9 @@ The owner's answers of 2026-12-29, before the plan:
 
 ## State
 
-Drafted from the owner's eight answers of 2026-12-29. Not yet approved.
+Approved by the owner, 2026-12-29. Drafted from the owner's eight answers of that
+day; the options of plan step 1 were drawn, answered (5) and deleted.
 
 ## Next step
 
-The owner approves this plan, and answers question 5 from the options drawn.
+Step 2 of the plan.

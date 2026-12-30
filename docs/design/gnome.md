@@ -747,6 +747,12 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   eviction or a refresh would otherwise fetch every failure again. Served in no
   particular order, the spike's visible tiles filled in 0.5–1.9 s while all bound tiles
   took 1.9 s; that is why the shown ones go first.
+  The [list of files being added](gnome-screens.md#progress) uses the loader too, for
+  the small thumbnail of each row's item. It asks with no position in the grid, so the
+  tiles on screen go first, and it asks again for a failure the loader remembers, which it
+  does once each time the list is opened. A row keeps a copy of its own, no larger than
+  it shows (32 px times the widget's scale factor, cropped to fill), and lets it go with
+  the row.
 - **Decoding.** A thumbnail's bytes (AVIF) become a texture through
   `gdk::Texture::from_bytes` on a worker thread: in GNOME 51, gdk-pixbuf 2.44 has no
   loader modules and hands AVIF to glycin's sandboxed `glycin-heif` loader. Measured in

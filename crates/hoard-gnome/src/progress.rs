@@ -149,6 +149,41 @@ pub fn next_thumbnail(rows: &[UploadRow], tried: &mut HashSet<u64>) -> Option<(u
     Some((id, item))
 }
 
+/// The side of a row's picture, in pixels before the screen's scale.
+pub const ROW_PICTURE: i32 = 32;
+
+/// The square a row keeps of its thumbnail, and how the thumbnail is drawn into it: scaled
+/// and then moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowPicture {
+    pub side: i32,
+    pub scale: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+}
+
+/// What a row keeps of a `width` × `height` thumbnail where it shows [`ROW_PICTURE`] at
+/// `scale_factor`.
+pub fn row_picture(width: i32, height: i32, scale_factor: i32) -> RowPicture {
+    let shorter = width.min(height);
+    let side = (ROW_PICTURE * scale_factor).min(shorter);
+    let scale = f64::from(side) / f64::from(shorter);
+    // The middle of the longer side.
+    let offset = |length: i32| (f64::from(side) - f64::from(length) * scale) / 2.0;
+    RowPicture {
+        side,
+        scale,
+        offset_x: offset(width),
+        offset_y: offset(height),
+    }
+}
+
+/// Keeps of `tried`, as the list closes, the files whose row is `drawn`: the others are
+/// asked for again at the next opening.
+pub fn keep_drawn(tried: &mut HashSet<u64>, drawn: impl Fn(u64) -> bool) {
+    tried.retain(|id| drawn(*id));
+}
+
 /// Reads the thumbnails of the rows `next` gives, one at a time, until it gives none, and
 /// draws those there are.
 pub async fn draw_thumbnails<T, F: Future<Output = Option<T>>>(
@@ -623,6 +658,34 @@ mod tests {
         assert!(task.as_mut().now_or_never().is_some());
         assert_eq!(*reads.borrow(), ["a", "c", "b", "d"]);
         assert_eq!(*drawn.borrow(), [(1, 'A'), (2, 'B'), (4, 'D')]);
+    }
+
+    #[test]
+    fn a_row_keeps_no_more_of_a_thumbnail_than_it_shows_cropped_to_fill() {
+        let kept = |side, scale, offset_x, offset_y| RowPicture {
+            side,
+            scale,
+            offset_x,
+            offset_y,
+        };
+        // Wide, tall and square, the middle of the longer side.
+        assert_eq!(row_picture(256, 128, 1), kept(32, 0.25, -16.0, 0.0));
+        assert_eq!(row_picture(128, 256, 1), kept(32, 0.25, 0.0, -16.0));
+        assert_eq!(row_picture(256, 256, 2), kept(64, 0.25, 0.0, 0.0));
+        // One smaller than the row shows is not scaled up: the row does that.
+        assert_eq!(row_picture(48, 16, 1), kept(16, 1.0, -16.0, 0.0));
+        assert_eq!(row_picture(20, 40, 2), kept(20, 1.0, 0.0, -10.0));
+    }
+
+    #[test]
+    fn what_has_no_picture_is_tried_again_and_a_drawn_row_is_not() {
+        let rows = [file(1, 1, added("a")), file(2, 1, added("b"))];
+        let mut tried = HashSet::new();
+        while next_thumbnail(&rows, &mut tried).is_some() {}
+        // The first was drawn, the second's could not be had.
+        keep_drawn(&mut tried, |id| id == 1);
+        assert_eq!(next_thumbnail(&rows, &mut tried), Some((2, "b".to_owned())));
+        assert_eq!(next_thumbnail(&rows, &mut tried), None);
     }
 
     #[test]

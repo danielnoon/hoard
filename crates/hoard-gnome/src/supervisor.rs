@@ -788,10 +788,17 @@ mod tests {
 
         let (mut supervisor, generation) = started();
         supervisor.handle(Event::Quit);
-        assert!(
-            supervisor
-                .handle(Event::UpgradeEnded { generation })
-                .is_empty()
+        for event in [
+            Event::UpgradeBegan { generation },
+            Event::UpgradeEnded { generation },
+        ] {
+            assert!(supervisor.handle(event).is_empty());
+        }
+        // The server still has only its time to stop.
+        assert_eq!(*supervisor.state(), LibraryState::Quitting);
+        assert_eq!(
+            supervisor.handle(Event::QuitDeadline),
+            vec![Action::Kill, Action::Exit]
         );
     }
 

@@ -179,7 +179,7 @@ Built from `design-gnome-selection`
   answers a range's IDs alone ([server.md](design/server.md#many-items-at-once)). The
   library's owner is granted sensitive items from the start
   ([auth.md](design/auth.md#sensitive-items)).
-- [ ] `change-items` (large; after `grid-answers`): `PATCH /api/items`, one write over a
+- [x] `change-items` (large; after `grid-answers`): `PATCH /api/items`, one write over a
   selection named by its items or as everything in a result, with the limit on IDs and
   the answer beyond it, the notice for many items, and a smart collection whose query
   changed, measured at 100,000 items against a budget it sets. Large for one write over

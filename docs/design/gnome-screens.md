@@ -3634,7 +3634,7 @@ its start; the row of the present source is picked when it opens:
 | Inbox | |
 | Tag (2) | Its second line is the tag picked, with its path, or "None chosen". Picking the row, and pressing it again, pushes the page that picks one |
 | Collection | The same, for a collection |
-| Search (3) | While picked, an `AdwEntryRow` "Search" follows it in the list, with the query, checked as it is typed and completed as [the search entry](#the-search-entry) completes one. Under the list, dimmed: "Searches in All", or "Searches in “Reference”" when the slideshow's search has that scope, which is kept |
+| Search (3) | While picked, an `AdwEntryRow` "Search" follows it in the list, with the query, checked as it is typed and completed as [the search entry](#search) completes one. Under the list, dimmed: "Searches in All", or "Searches in “Reference”" when the slideshow's search has that scope, which is kept |
 
 - **The page that picks a tag** (4) has a back button, the title "Tag", a
   `GtkSearchEntry` ("Search tags") where the focus starts, and the tree of tags as

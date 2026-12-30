@@ -254,6 +254,9 @@ pub struct ViewerPage {
     /// The tinted square of a sound's page, and the cover shown in its place.
     sound_art: gtk::Box,
     sound_cover: gtk::Picture,
+    /// Around the cover, at its width: in the box alone, a picture grows with the height
+    /// there is for it.
+    cover_clamp: adw::Clamp,
     /// The fetch of the item's cover, kept once it was asked for.
     cover: RefCell<Option<glib::JoinHandle<()>>>,
     controls: Rc<Controls>,
@@ -424,10 +427,14 @@ impl ViewerPage {
             .overflow(gtk::Overflow::Hidden)
             .can_shrink(false)
             .halign(gtk::Align::Center)
+            .build();
+        let cover_clamp = adw::Clamp::builder()
+            .unit(adw::LengthUnit::Px)
+            .child(&sound_cover)
             .visible(false)
             .build();
         sound_box.append(&sound_art);
-        sound_box.append(&sound_cover);
+        sound_box.append(&cover_clamp);
         sound_title.set_margin_top(18);
         sound_box.append(&sound_title);
         sound_box.append(&sound_description);
@@ -762,6 +769,7 @@ impl ViewerPage {
             sound_description,
             sound_art,
             sound_cover,
+            cover_clamp,
             cover: RefCell::new(None),
             controls,
             icon,
@@ -2060,6 +2068,8 @@ impl ViewerPage {
 
     fn show_cover(&self, texture: &gdk::Texture) {
         let (width, height) = shown::cover_size(texture.width(), texture.height());
+        self.cover_clamp.set_maximum_size(width);
+        self.cover_clamp.set_tightening_threshold(width);
         let (width, height) = (width as f32, height as f32);
         // A paintable of the size shown, which a picture takes as its natural size.
         let snapshot = gtk::Snapshot::new();
@@ -2071,7 +2081,7 @@ impl ViewerPage {
         let size = gtk::graphene::Size::new(width, height);
         self.sound_cover
             .set_paintable(snapshot.to_paintable(Some(&size)).as_ref());
-        self.sound_cover.set_visible(true);
+        self.cover_clamp.set_visible(true);
         self.sound_art.set_visible(false);
     }
 
@@ -2081,7 +2091,7 @@ impl ViewerPage {
             fetch.abort();
         }
         self.sound_cover.set_paintable(None::<&gdk::Paintable>);
-        self.sound_cover.set_visible(false);
+        self.cover_clamp.set_visible(false);
         self.sound_art.set_visible(true);
     }
 

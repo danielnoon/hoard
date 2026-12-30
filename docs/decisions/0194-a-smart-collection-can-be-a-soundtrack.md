@@ -15,5 +15,5 @@ The owner chose smart collections too. A soundtrack is one collection, regular o
 
 - A saved search such as the calm sounds of the library is a soundtrack that keeps itself as sounds are added and tagged.
 - The chooser of collections lists smart collections when it chooses a soundtrack, and nowhere else.
-- A smart collection has no manual order: its playlist is ordered by its saved sort, which may be random.
+- A smart collection has no manual order: its playlist is ordered by its saved sort.
 - A smart collection whose query has mistakes plays nothing until it is mended.

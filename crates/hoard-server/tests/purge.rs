@@ -1263,3 +1263,25 @@ async fn a_body_of_as_many_ids_as_a_selection_names_is_taken() {
     assert!(left(&server).await.is_empty());
     nothing_kept(&server).await;
 }
+
+#[tokio::test]
+async fn deleting_all_of_the_trash_leaves_processing_items_and_takes_sensitive_ones_seen() {
+    let server = TestServer::start().await;
+    let admin = server.pair("Ann", Role::Admin).await;
+    let_see_sensitive(&server, &admin).await;
+    server.add_item(ItemSpec::default().trashed_at(1)).await;
+    server
+        .add_item(ItemSpec::default().sensitive().trashed_at(2))
+        .await;
+    let processing = server
+        .add_item(ItemSpec::default().processing().trashed_at(3))
+        .await;
+    let mut hub = server.hub().subscribe(None);
+
+    let of = json!({"all": {"in": {"place": "trash"}, "until": i64::MAX}});
+    let job = delete_selection(&server, &admin, of).await;
+    until_done(&mut hub, job).await;
+
+    assert_eq!(left(&server).await, [processing].into());
+    nothing_kept(&server).await;
+}

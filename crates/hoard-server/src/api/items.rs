@@ -777,9 +777,9 @@ pub async fn change(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The largest body [`change_items`] takes: [`SELECTION_IDS`] IDs as JSON, each 39 bytes
-/// with its quotes and comma, with room for a client that puts space between them and for
-/// the rest of the body.
+/// The largest body [`change_items`] and `trash::delete_items` take: [`SELECTION_IDS`] IDs
+/// as JSON, each 39 bytes with its quotes and comma, with room for a client that puts space
+/// between them and for the rest of the body.
 pub(super) const SELECTION_BODY: usize = SELECTION_IDS * 64 + 64 * 1024;
 
 /// Changes one thing for every item of a selection, in one write, all or none: puts them

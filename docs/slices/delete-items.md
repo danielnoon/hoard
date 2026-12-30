@@ -83,26 +83,14 @@ Built, 2026-12-29 (14272c5d, e98e5a15, 2694c7a9). finish-slice, 2026-12-29:
   `hoard-dev trash-delete` are the implementer's observation.
 - Steps 3 and 4 done but for the points below: every changed file is the plan's, core.md
   beside it for the client's new call.
-- Step 5: the review ran on 2694c7a9 and found no wrong behaviour. Its points are the round
-  under Next step. Dropped: rows of restored items are stepped over again in each batch
+- Step 5: the review ran on 2694c7a9 and found no wrong behaviour. Its points are made in
+  "Make the fixes of delete-items' review". Dropped: rows of restored items are stepped over again in each batch
   (30 ms for 100,000 of them, in a write that takes longer; nothing is wrong by it);
   comparing each item's own trashed date in place of `until` (the clock's edge is the one
   an emptying has and accepts; it is documented instead).
-- Step 2 (CI) waits for the round.
+- Step 2 (CI) is still to do.
 
 ## Next step
 
-One round:
-
-1. server.md, "The limit on IDs": `PATCH /api/items` and `POST /api/trash/delete` both take
-   the larger body. The doc comment of `SELECTION_BODY` in `api/items.rs` too.
-2. server.md, Trash: the exception an emptying has, for an item trashed again in the
-   request's own millisecond or under a clock stepped back; and that `all` names ready
-   items only, as the Trash's grid holds, so that a processing item stays, unlike in an
-   emptying.
-3. `tests/purge.rs`: `all` with a processing item in the Trash, which stays; `all` by a
-   caller who sees sensitive items, whose sensitive items go.
-4. `tests/selection_at_scale.rs`: the wait for the job ends with a panic when the job fails,
-   and has a bound as the other tests' waits have.
-5. Wrap the edited comment lines of `purge.rs` (the module's, `remaining`'s) and the `purge`
-   bullet of server.md.
+The review's round is made (2026-12-29, "Make the fixes of delete-items' review"). Next:
+finish-slice's step 2 (CI).

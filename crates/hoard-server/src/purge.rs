@@ -4,12 +4,12 @@
 //! `POST /api/trash/empty` enqueues a [`Purge`] with the request's time as its cutoff, and
 //! `POST /api/trash/delete` a named one, whose items are in `purge_items`. The job
 //! deletes the items (every one of the Trash, or the ones it names) trashed at or before
-//! the cutoff, in batches of at most [`BATCH`], each one database write that also deletes the `blobs` rows nothing refers to any more; then
-//! it removes those blobs' files and thumbnails. `DELETE /api/items/{id}` deletes [`one`]
-//! item as a batch of its own. Both go through [`delete_for_good`], which holds the blob
-//! store's [`Removal`] from before the write until the files are gone, so that a commit
-//! adopting the same bytes, which pins the store until its own write has committed, never
-//! has its blob removed under it.
+//! the cutoff, in batches of at most [`BATCH`], each one database write that also deletes
+//! the `blobs` rows nothing refers to any more; then it removes those blobs' files and
+//! thumbnails. `DELETE /api/items/{id}` deletes [`one`] item as a batch of its own. Both go
+//! through [`delete_for_good`], which holds the blob store's [`Removal`] from before the
+//! write until the files are gone, so that a commit adopting the same bytes, which pins the
+//! store until its own write has committed, never has its blob removed under it.
 
 use std::collections::BTreeSet;
 
@@ -199,8 +199,9 @@ pub(crate) fn delete_items(tx: &Transaction, items: &[ItemId]) -> Result<Vec<Blo
 }
 
 /// How many ready items that are not sensitive are in the Trash trashed at or before
-/// `until`, of those named for the job when it is `named`: the job's progress counts those only, so that it betrays no sensitive or
-/// processing item to those who do not see them (owner's choice, 2026-12-09).
+/// `until`, of those named for the job when it is `named`: the job's progress counts those
+/// only, so that it betrays no sensitive or processing item to those who do not see them
+/// (owner's choice, 2026-12-09).
 pub fn remaining(
     connection: &Connection,
     named: Option<JobId>,

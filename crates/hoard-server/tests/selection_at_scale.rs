@@ -20,7 +20,7 @@ use hoard_api::ItemId;
 use hoard_server::events::Next;
 use hyper::Method;
 use serde_json::{Value, json};
-use support::TestServer;
+use support::{HANG, TestServer};
 
 const ITEMS: i64 = 1_000_000;
 const CHANGED: usize = 100_000;
@@ -203,20 +203,27 @@ async fn a_deletion_of_100_000_of_a_million_items() {
     let mut events = server.hub().subscribe(None);
     let started = Instant::now();
     drop(pin);
-    loop {
-        let published = match events.next().await {
-            Some(Next::Event(published)) => published,
-            Some(Next::AccountsChanged) => continue,
-            None => panic!("the hub ended before the job succeeded"),
-        };
-        let event = serde_json::to_value(&published.event).unwrap();
-        if event["type"] == "job"
-            && event["job"] == job
-            && event["happened"]["state"] == "succeeded"
-        {
-            break;
+    let waiting = async {
+        loop {
+            let published = match events.next().await {
+                Some(Next::Event(published)) => published,
+                Some(Next::AccountsChanged) => continue,
+                None => panic!("the hub ended before the job succeeded"),
+            };
+            let event = serde_json::to_value(&published.event).unwrap();
+            if event["type"] == "job" && event["job"] == job {
+                let state = &event["happened"]["state"];
+                assert_ne!(state, "failed", "{event}");
+                if state == "succeeded" {
+                    return;
+                }
+            }
         }
-    }
+    };
+    // The job takes about half of one `HANG` on the owner's desktop.
+    tokio::time::timeout(HANG * 10, waiting)
+        .await
+        .expect("the job succeeded");
     println!("the job over {CHANGED} items: {:?}", started.elapsed());
     assert_eq!(
         server.sql_integer("SELECT count(*) FROM items").await,

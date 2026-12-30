@@ -442,46 +442,47 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   (re)connection, and an upload waiting for a refused item reads its 410 then.
 - **`purge`** (`hoard_server::purge::Purge`): emptying the Trash or deleting a selection
   of it, payload `{until, device, named}`, `named` false when absent (so a job an older
-  server enqueued empties the Trash); concurrency 1, the other settings the defaults. `POST
-  /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its write as
-  `until` and the asking device (owner's choice, 2026-12-09, over deleting every trashed
-  item in the request's own write, which would hold every other write for seconds in a
-  large Trash). `POST /api/trash/delete` enqueues it `named`, with the items it may delete
-  in `purge_items` (migration `0022-purge-items`: `job_id` and `item_id`, the primary key,
-  each a foreign key that deletes its row with its job or item, and an index on `item_id`
-  for the items' cascade). They are a table and not a list in the payload, since a
-  selection of everything can name a whole library and the payload is read whole at every
-  attempt. A named job takes its batches from its rows alone: the next 500 whose item is
-  in the Trash, trashed at or before `until`, ready ones before processing ones, by item
-  ID. A row whose item was restored, or restored and trashed again since, is left alone and
-  goes with the job when it succeeds; nothing else of the job differs. It counts the ready items trashed at or before `until` that are not
-  sensitive (the total), then works in batches of at most 500 (`purge::BATCH`), each a
-  step (`Context::step`), so that a job dropped at the stop deadline still finishes the batch it began: take the store's
+  server enqueued empties the Trash); concurrency 1, the other settings the defaults.
+  `POST /api/trash/empty` ([Trash](#trash)) enqueues it, with the time read inside its
+  write as `until` and the asking device (owner's choice, 2026-12-09, over deleting every
+  trashed item in the request's own write, which would hold every other write for seconds
+  in a large Trash). `POST /api/trash/delete` enqueues it `named`, with the items it may
+  delete in `purge_items` (migration `0022-purge-items`: `job_id` and `item_id`, the
+  primary key, each a foreign key that deletes its row with its job or item, and an index
+  on `item_id` for the items' cascade). They are a table and not a list in the payload,
+  since a selection of everything can name a whole library and the payload is read whole
+  at every attempt. A named job takes its batches from its rows alone: the next 500 whose
+  item is in the Trash, trashed at or before `until`, ready ones before processing ones,
+  by item ID. A row whose item was restored, or restored and trashed again since, is left
+  alone and goes with the job when it succeeds; nothing else of the job differs. It counts
+  the ready items trashed at or before `until` that are not sensitive (the total), then
+  works in batches of at most 500 (`purge::BATCH`), each a step (`Context::step`), so that
+  a job dropped at the stop deadline still finishes the batch it began: take the store's
   `Removal`; in one write, `purge::batch` deletes the oldest 500 such items (by
   `trashed_at`, then ID, read from the Trash's index, which holds ready items only; once
-  the ready ones run short, the batch is filled with processing ones, read from their
-  own partial index), which cascades to their pages,
-  versions, attachments, tags, collection memberships and field values, then deletes
-  each `blobs` row they referred to that no version, attachment or [upload](#uploads)
-  refers to; remove those blobs' files and both thumbnails; drop the guard; publish
-  `items_changed` with the batch's ready items, places `trash` and the asking device, the
-  sensitive ones in a notice of their own with `hidden`. `purge::delete_for_good` holds
-  this order, for this job and for deleting [one item](#trash). Its processing items are
-  named in those notices too, after the ready ones (`purge::Batch::processing`, with
-  each one's sensitivity), so that an
-  upload waiting for one reads it at once and finds it gone (owner's choice,
-  2026-12-17, issue #198); an item hidden while processing from an uploader who does
-  not see sensitive items still leaves that upload waiting until its stream next
-  connects, which is accepted, since only another device can mark a processing item
-  sensitive. It reports `progress(done, total)` after each batch, counting only the ready
-  items that are not sensitive, so that the job events every stream carries betray no sensitive item
-  (owner's choice, 2026-12-09); sensitive items are purged all the same. It gives up with
+  the ready ones run short, the batch is filled with processing ones, read from their own
+  partial index), which cascades to their pages, versions, attachments, tags, collection
+  memberships and field values, then deletes each `blobs` row they referred to that no
+  version, attachment or [upload](#uploads) refers to; remove those blobs' files and both
+  thumbnails; drop the guard; publish `items_changed` with the batch's ready items, places
+  `trash` and the asking device, the sensitive ones in a notice of their own with
+  `hidden`. `purge::delete_for_good` holds this order, for this job and for deleting
+  [one item](#trash). Its processing items are named in those notices too, after the ready
+  ones (`purge::Batch::processing`, with each one's sensitivity), so that an upload
+  waiting for one reads it at once and finds it gone (owner's choice, 2026-12-17, issue
+  #198); an item hidden while processing from an uploader who does not see sensitive items
+  still leaves that upload waiting until its stream next connects, which is accepted,
+  since only another device can mark a processing item sensitive. It reports
+  `progress(done, total)` after each batch, counting only the ready items that are not
+  sensitive, so that the job events every stream carries betray no sensitive item (owner's
+  choice, 2026-12-09); sensitive items are purged all the same. It gives up with
   `Failure::stopped` between batches when the server is stopping. An item restored before
   its batch is reached is kept; one trashed after the request's millisecond has a later
   `trashed_at` and is kept, but one trashed later in that same millisecond, or under a
-  wall clock stepped back, is purged. Running it again deletes what is left. A file that cannot be removed is logged and the job
-  retried; a crash between a batch's write and its removals leaves files no row names,
-  which reconcile moves to `held/` and deletes 30 days later. Each request enqueues its own job; a second finds less to do.
+  wall clock stepped back, is purged. Running it again deletes what is left. A file that
+  cannot be removed is logged and the job retried; a crash between a batch's write and its
+  removals leaves files no row names, which reconcile moves to `held/` and deletes 30 days
+  later. Each request enqueues its own job; a second finds less to do.
 - **`reconcile`** (`hoard_server::reconcile::Reconcile`): payload `null`;
   concurrency 1, the other settings the defaults. For each of the store's 256 folders in
   turn, under the store's `Removal`: list the folder's blobs (`BlobStore::list`) and
@@ -1757,13 +1758,13 @@ resolves it), is one of:
 - A tag or a collection that is not there is `not_found`; a query with mistakes is
   `invalid_query`; `all` with no `until`, and either form with an unknown field, is
   `invalid_request`.
-- **The limit on IDs.** `items` and `except` each take at most
-  `hoard_api::SELECTION_IDS` IDs, 100,000; more is `invalid_request`. The operation's
-  route alone takes a body larger than axum's default of 2 MB, which every other JSON
-  body keeps: 64 bytes for each of that many IDs and 64 KiB beside
+- **The limit on IDs.** `items` and `except` each take at most `hoard_api::SELECTION_IDS`
+  IDs, 100,000; more is `invalid_request`. The routes of `PATCH /api/items` and
+  `POST /api/trash/delete` alone take a body larger than axum's default of 2 MB, which
+  every other JSON body keeps: 64 bytes for each of that many IDs and 64 KiB beside
   (`api::items::SELECTION_BODY`). `all` has no limit on how many items it names. A client
-  knows the constant, so it never sends more: what it does with a selection above it
-  is [core.md](core.md#a-selection)'s.
+  knows the constant, so it never sends more: what it does with a selection above it is
+  [core.md](core.md#a-selection)'s.
 
 **`PATCH /api/items`** (operation `change_items`) changes one thing for every item of
 a selection ([decision
@@ -2794,20 +2795,23 @@ and leaves it out of its progress.
 `delete-items`) deletes a [selection](#many-items-at-once) for good. Its body is
 `hoard_api::ItemsDeletion`, `of`, a selection, with no other field; `all` is taken only
 with `in` the Trash (`{"place": "trash"}`), and anything else is `invalid_request`, as are
-the refusals of a selection by `PATCH /api/items`, and nothing is enqueued. The route takes
-a selection's larger body. In one write it enqueues a named [`purge`](#jobs) job, with the
-time read inside the write as `until` and the asking device, resolves the selection
-(`selection::resolve`) and names for the job, in `purge_items`, the items of it that are in
-the Trash and that the caller sees. It answers 202 `{"job": <id>}`, as
+the refusals of a selection by `PATCH /api/items`, and nothing is enqueued. The route
+takes a selection's larger body. In one write it enqueues a named [`purge`](#jobs) job,
+with the time read inside the write as `until` and the asking device, resolves the
+selection (`selection::resolve`) and names for the job, in `purge_items`, the items of it
+that are in the Trash and that the caller sees. It answers 202 `{"job": <id>}`, as
 `POST /api/trash/empty` does, whose answer says nothing of an item that was passed over. A
 selection that names none of them still enqueues a job, which ends at once. The job
 deletes them as it empties the Trash: in batches, each announced, an item restored before
-its batch kept, one restored and trashed again after the request kept too, and its progress
-counting only what every user may know of. Unlike an emptying it deletes nothing the
-caller does not see: "everything in the Trash" less some is the caller's Trash. Its
-progress therefore has no figures when every item it deletes is sensitive, and counts
-only the others when some are. The job is of the kind `purge`, so a client that follows an
-emptying follows this the same way, and cannot tell the two apart.
+its batch kept, one restored and trashed again after the request kept too (with an
+emptying's exception: one trashed again later in the request's own millisecond, or under a
+wall clock stepped back, is deleted), and its progress counting only what every user may
+know of. `all` names [ready](#items) items only, as the Trash's grid holds, so a
+processing item in the Trash stays, unlike in an emptying; `items` reaches one. Unlike an
+emptying it deletes nothing the caller does not see: "everything in the Trash" less some
+is the caller's Trash. Its progress therefore has no figures when every item it deletes is
+sensitive, and counts only the others when some are. The job is of the kind `purge`, so a
+client that follows an emptying follows this the same way, and cannot tell the two apart.
 
 `POST /api/trash/empty` (`empty_trash`, which only an admin has; operation
 `empty_trash`) takes no body and, in one write, enqueues a [`purge`](#jobs) job for the

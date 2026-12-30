@@ -3489,7 +3489,7 @@ picture is named.
   2026-12-18, with `vm-formats`). Under it a scrolling list, a row per file: its kind's icon, name,
   a second line, and what can be done. Once a file's item is ready, its row, Added or
   Already in the library, shows the item's thumbnail in the icon's place (owner,
-  2026-12-29): 32 sp square, cropped to fill, corners of 5 px. Items are read only while
+  2026-12-29): 32 px square, cropped to fill, corners of 5 px. Items are read only while
   the list is open, one at a time, in the list's order. The icon stays when the item has
   no thumbnail or it cannot be fetched, which is tried again the next time the list opens.
   (Before the item is ready there is no thumbnail: it would need the file's path, which

@@ -107,6 +107,21 @@ Choices made while building:
 - A row's picture has corners of 5 px, as `.thumb` in the mockups has; its kind's icon
   takes the same 32 px of width, so that names line up.
 
+Finishing (`finish-slice`), on f867c669:
+
+- Step 1, the orchestrator's own: hoard-gnome 650, hoard-api 34 and hoard-server's `db::` 62
+  passed; the built server, on a scratch library set back one version, logged both lines
+  around the migration, and neither for a new or an up-to-date library. The Weston
+  observations are the implementer's.
+- Step 3: every changed file is the plan's (`strings.xml` is generated).
+- Step 4: gnome-screens.md, gnome.md and server.md match the code (32 px corrected).
+- Step 5: the review is running.
+- For "Not verified": the app was not run through an upgrade, nor a wait of five minutes
+  seen; "2 Files Couldn't Be Added" was not seen on screen; dark style, the Flatpak and a
+  real session were not tried.
+- To file: in the narrow question a Tab stop shows no focus, and Enter there does nothing
+  (seems `AdwAlertDialog`'s own).
+
 ## Next step
 
-The orchestrator's: push, check CI, review and close the slice.
+The review's findings, then CI, then the close-out.

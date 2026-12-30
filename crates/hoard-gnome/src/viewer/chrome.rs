@@ -6,7 +6,7 @@
 //! focus is on one of them. The page keeps the time of the last movement or key and
 //! asks here; its timer is a GLib timeout set for the time [`recheck_in`] gives.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long they stay once nothing has moved.
 pub const HIDE_AFTER: Duration = Duration::from_secs(3);
@@ -14,6 +14,28 @@ pub const HIDE_AFTER: Duration = Duration::from_secs(3);
 /// Whether they are shown, `idle` after the last movement or key.
 pub fn shown(idle: Duration, over_control: bool, focus_in_control: bool) -> bool {
     over_control || focus_in_control || idle < HIDE_AFTER
+}
+
+/// Whether a control takes the pointer: while `shown`, unless a press on the media
+/// revealed it less than `double_click` ago (`revealed_by_press` is how long ago), so
+/// that the second press of a double-click reaches the media too.
+pub fn takes_pointer(
+    shown: bool,
+    revealed_by_press: Option<Duration>,
+    double_click: Duration,
+) -> bool {
+    shown && revealed_by_press.is_none_or(|since| since >= double_click)
+}
+
+/// The press that revealed the controls, after a press on the media `now`, the controls
+/// being `shown` as it lands: this one if they were hidden, else as it was, so that a
+/// press within the wait does not start it anew.
+pub fn revealed_by(
+    shown: bool,
+    revealed_by_press: Option<Instant>,
+    now: Instant,
+) -> Option<Instant> {
+    if shown { revealed_by_press } else { Some(now) }
 }
 
 /// When to ask again if nothing happens in between: the time left until they hide.
@@ -38,6 +60,48 @@ mod tests {
         assert!(shown(2 * SECOND, false, false));
         assert!(!shown(3 * SECOND, false, false));
         assert!(!shown(60 * SECOND, false, false));
+    }
+
+    #[test]
+    fn a_control_a_press_revealed_takes_no_pointer_for_the_double_click_time() {
+        let double_click = Duration::from_millis(400);
+        let after = |millis| Some(Duration::from_millis(millis));
+        assert!(!takes_pointer(true, after(0), double_click));
+        assert!(!takes_pointer(true, after(399), double_click));
+        assert!(takes_pointer(true, after(400), double_click));
+        assert!(takes_pointer(true, after(5000), double_click));
+    }
+
+    #[test]
+    fn a_second_press_within_the_wait_leaves_the_wait_as_it_was() {
+        let double_click = Duration::from_millis(400);
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        // Hidden controls, a press: it reveals them.
+        let revealed = revealed_by(false, None, at(0));
+        assert_eq!(revealed, Some(at(0)));
+        // Shown and waiting, another press.
+        let revealed = revealed_by(true, revealed, at(300));
+        assert_eq!(revealed, Some(at(0)));
+        let since = |millis| revealed.map(|press| at(millis) - press);
+        assert!(!takes_pointer(true, since(399), double_click));
+        assert!(takes_pointer(true, since(400), double_click));
+    }
+
+    #[test]
+    fn a_press_while_the_controls_are_hidden_starts_the_wait_and_one_while_shown_none() {
+        let start = Instant::now();
+        let later = start + 10 * SECOND;
+        assert_eq!(revealed_by(false, Some(start), later), Some(later));
+        assert_eq!(revealed_by(true, None, later), None);
+    }
+
+    #[test]
+    fn a_control_takes_the_pointer_while_it_is_shown() {
+        let double_click = Duration::from_millis(400);
+        assert!(takes_pointer(true, None, double_click));
+        assert!(!takes_pointer(false, None, double_click));
+        assert!(!takes_pointer(false, Some(SECOND), double_click));
     }
 
     #[test]

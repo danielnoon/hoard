@@ -25,7 +25,7 @@ use crate::grid::thumbnails::Thumbnails;
 use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::item_actions::{ItemActions, Target, Verb};
-use crate::item_states::{Change, Command, ItemStates, Repeats, Stage, Subject, Undone};
+use crate::item_states::{Change, Command, ItemStates, Leaving, Repeats, Stage, Subject, Undone};
 use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
@@ -165,6 +165,8 @@ struct Content {
     actions: RefCell<Option<Rc<ItemActions>>>,
     /// Move to Trash and Mark as Triaged, once the core is made.
     states: RefCell<Option<Rc<ItemStates>>>,
+    /// The commands sent and not yet answered, which a page made meanwhile starts with.
+    on_the_way: RefCell<Leaving>,
     /// Whether the key being pressed repeats.
     repeats: Rc<Repeats>,
     /// What editing the viewer's details needs, once the core is made.
@@ -234,6 +236,8 @@ struct Content {
     scope: adw::ToggleGroup,
     /// The scope's first toggle: the name of the place the search started in.
     scope_label: gtk::Label,
+    /// The content's header, whose title is the search or, under 500 sp, the place's name.
+    header: adw::HeaderBar,
     /// The header's title widget over 500 sp.
     search_box: gtk::Box,
     /// Holds the switch at the header's start over 700 sp, and fades it in.
@@ -396,6 +400,7 @@ impl Content {
             self.tile_size.get(),
             self.width.get(),
             width,
+            self.on_the_way.borrow().clone(),
             events,
         );
         page.set_abilities(self.abilities.get());
@@ -441,11 +446,15 @@ impl Content {
         }
     }
 
-    /// A command got to `stage`: the grid and the viewer are told.
+    /// A command got to `stage`: the grid, that of a search just begun, and the viewer
+    /// are told.
     fn state_stage(&self, command: &Command, stage: Stage) {
-        let grid = self.grid.borrow().clone();
-        if let Some(grid) = grid {
-            grid.stage(command, stage);
+        self.on_the_way.borrow_mut().on_the_way(command, stage);
+        for page in [&self.grid, &self.waiting] {
+            let page = page.borrow().clone();
+            if let Some(page) = page {
+                page.stage(command, stage);
+            }
         }
         let viewer = self.viewer.borrow().clone();
         if let Some(viewer) = viewer {
@@ -1027,6 +1036,15 @@ impl Content {
         let scope: &gtk::Widget = self.scope.upcast_ref();
         detach(entry);
         detach(scope);
+        // Here, not a setter of the breakpoint: that would take the entry out of the header
+        // before the width is known to have changed, so before it can be seen to have the
+        // focus, which GTK then gives to a button of the header.
+        let narrow = self.width.get() == Width::Narrow;
+        self.header.set_title_widget(Some(if narrow {
+            self.title.upcast_ref::<gtk::Widget>()
+        } else {
+            self.search_box.upcast_ref()
+        }));
         self.entry.set_hexpand(true);
         self.entry.set_width_chars(10);
         // Over 700 sp the entry is centred, as wide as its natural width of about 440 sp;
@@ -1810,6 +1828,7 @@ impl Window {
             emptying: Cell::new(TrashEmptying::No),
             actions: RefCell::new(None),
             states: RefCell::new(None),
+            on_the_way: RefCell::default(),
             repeats: Rc::default(),
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
@@ -1842,6 +1861,7 @@ impl Window {
             suggestions: OnceCell::new(),
             scope: scope.clone(),
             scope_label,
+            header: content_header.clone(),
             search_box,
             scope_reveal,
             search_bar: search_bar.clone(),
@@ -1998,11 +2018,6 @@ impl Window {
         narrowest.add_setter(&split, "collapsed", Some(&true.to_value()));
         narrowest.add_setter(&split, "show-sidebar", Some(&false.to_value()));
         narrowest.add_setter(&sidebar_button, "visible", Some(&true.to_value()));
-        narrowest.add_setter(
-            &content_header,
-            "title-widget",
-            Some(&content.title.to_value()),
-        );
         narrowest.add_setter(&search_button, "visible", Some(&true.to_value()));
         // The count above a grid is shorter under 700 sp, and the search moves with the
         // width.
@@ -2520,6 +2535,7 @@ impl Window {
                 return;
             }
         };
+        self.progress.set_pictures(core.clone(), loader.clone());
         let originals = Originals::new(originals::root(), loader.clone());
         *self.content.actions.borrow_mut() = Some(ItemActions::new(
             core.clone(),

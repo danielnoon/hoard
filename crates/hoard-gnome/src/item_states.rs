@@ -243,6 +243,53 @@ impl QuestionKeys {
     }
 }
 
+/// Keeps a question's Enter and Space from the destructive button until the person has
+/// moved the focus, and the focus ring on Cancel: `dialog`'s default response. Gives the
+/// handler on `window`, the one the dialog is presented on, to be let go when the question
+/// closes.
+pub fn guard_focus(dialog: &adw::AlertDialog, window: &gtk::Window) -> glib::SignalHandlerId {
+    let keys = Rc::new(RefCell::new(QuestionKeys::default()));
+    let controller = gtk::EventControllerKey::new();
+    controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+    controller.connect_key_pressed({
+        let (keys, dialog) = (keys.clone(), dialog.downgrade());
+        move |_, key, _, _| {
+            let cancels = keys.borrow_mut().cancels(key);
+            if !cancels {
+                return glib::Propagation::Proceed;
+            }
+            if let Some(dialog) = dialog.upgrade() {
+                // Closing gives the close response.
+                dialog.close();
+            }
+            glib::Propagation::Stop
+        }
+    });
+    dialog.add_controller(controller);
+    let dialog = dialog.downgrade();
+    window.connect_focus_widget_notify(move |window| {
+        let Some(dialog) = dialog.upgrade() else {
+            return;
+        };
+        let other_button = gtk::prelude::GtkWindowExt::focus(window).is_some_and(|focus| {
+            focus.is::<gtk::Button>()
+                && focus.is_ancestor(&dialog)
+                && dialog
+                    .default_widget()
+                    .is_some_and(|cancel| cancel != focus)
+        });
+        if other_button && !keys.borrow().moved() {
+            // Not from inside the change of focus.
+            let dialog = dialog.downgrade();
+            glib::idle_add_local_once(move || {
+                if let Some(cancel) = dialog.upgrade().and_then(|d| d.default_widget()) {
+                    cancel.grab_focus();
+                }
+            });
+        }
+    })
+}
+
 /// What a failure's toast said could not be done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -393,6 +440,16 @@ impl Leaving {
         }
     }
 
+    /// Keeps the commands on their way alone: one answered, well or not, is taken out.
+    /// For the pages made meanwhile to start from.
+    pub fn on_the_way(&mut self, command: &Command, stage: Stage) {
+        match stage {
+            Stage::Begun => self.stage(command, stage),
+            // Taken out as a failed one is.
+            Stage::Done | Stage::Failed => self.stage(command, Stage::Failed),
+        }
+    }
+
     /// Whether the item `id` has left `run`, or is on its way out.
     pub fn out(&self, run: Run, id: &str) -> bool {
         let Some(commands) = self.0.get(id) else {
@@ -449,9 +506,24 @@ impl Leaving {
 pub struct Dimming {
     pub run: Cell<Run>,
     pub leaving: RefCell<Leaving>,
+    /// Whether the page has shown an item's tile.
+    read: Cell<bool>,
 }
 
 impl Dimming {
+    /// Forgets the answered ids that no tile shows any more (`Leaving::prune`), once the
+    /// page has shown an item's tile: until then its first read, which may be from before
+    /// the change, is still to come.
+    pub fn prune(&self, shows_item: impl Fn() -> bool, still_shown: impl Fn(&str) -> bool) {
+        if !self.read.get() {
+            self.read.set(shows_item());
+        }
+        // With none on its way, the tiles are not looked through.
+        if self.read.get() && !self.leaving.borrow().is_empty() {
+            self.leaving.borrow_mut().prune(still_shown);
+        }
+    }
+
     pub fn dims(&self, id: &str) -> bool {
         self.leaving.borrow().out(self.run.get(), id)
     }
@@ -691,13 +763,17 @@ impl ItemStates {
                 }
             }
         });
-        let keys = self.guard_focus(&dialog);
+        let keys = self
+            .toasts
+            .root()
+            .and_downcast::<gtk::Window>()
+            .map(|window| (guard_focus(&dialog, &window), window));
         // However it goes, the question is over.
         dialog.connect_closed({
             let this = Rc::downgrade(self);
             let watched = Cell::new(keys);
             move |_| {
-                if let Some((window, handler)) = watched.take() {
+                if let Some((handler, window)) = watched.take() {
                     window.disconnect(handler);
                 }
                 if let Some(this) = this.upgrade() {
@@ -708,57 +784,6 @@ impl ItemStates {
             }
         });
         dialog.present(Some(&self.toasts));
-    }
-
-    /// Keeps a question's Enter and Space from the destructive button until the person
-    /// has moved the focus, and the focus ring on Cancel. What it watches of the window,
-    /// to be let go when the question closes.
-    fn guard_focus(
-        &self,
-        dialog: &adw::AlertDialog,
-    ) -> Option<(gtk::Window, glib::SignalHandlerId)> {
-        let keys = Rc::new(RefCell::new(QuestionKeys::default()));
-        let controller = gtk::EventControllerKey::new();
-        controller.set_propagation_phase(gtk::PropagationPhase::Capture);
-        controller.connect_key_pressed({
-            let (keys, dialog) = (keys.clone(), dialog.downgrade());
-            move |_, key, _, _| {
-                let cancels = keys.borrow_mut().cancels(key);
-                if !cancels {
-                    return glib::Propagation::Proceed;
-                }
-                if let Some(dialog) = dialog.upgrade() {
-                    // Closing gives the close response.
-                    dialog.close();
-                }
-                glib::Propagation::Stop
-            }
-        });
-        dialog.add_controller(controller);
-        let window = self.toasts.root().and_downcast::<gtk::Window>()?;
-        let dialog = dialog.downgrade();
-        let handler = window.connect_focus_widget_notify(move |window| {
-            let Some(dialog) = dialog.upgrade() else {
-                return;
-            };
-            let other_button = gtk::prelude::GtkWindowExt::focus(window).is_some_and(|focus| {
-                focus.is::<gtk::Button>()
-                    && focus.is_ancestor(&dialog)
-                    && dialog
-                        .default_widget()
-                        .is_some_and(|cancel| cancel != focus)
-            });
-            if other_button && !keys.borrow().moved() {
-                // Not from inside the change of focus.
-                let dialog = dialog.downgrade();
-                glib::idle_add_local_once(move || {
-                    if let Some(cancel) = dialog.upgrade().and_then(|d| d.default_widget()) {
-                        cancel.grab_focus();
-                    }
-                });
-            }
-        });
-        Some((window, handler))
     }
 
     /// Asks the library to empty the Trash, counted for quitting until it has taken the
@@ -1393,6 +1418,38 @@ mod tests {
         assert!(leaving.out(Run::Inbox, "a"));
         leaving.prune(|_| false);
         assert!(leaving.is_empty());
+    }
+
+    #[test]
+    fn the_commands_on_their_way_are_those_not_answered() {
+        for answer in [Done, Failed] {
+            let mut leaving = Leaving::default();
+            leaving.on_the_way(&command(1, Trash), Begun);
+            leaving.on_the_way(&command(2, Triage), Begun);
+            assert!(leaving.out(Run::Elsewhere, "a"));
+            leaving.on_the_way(&command(1, Trash), answer);
+            assert!(!leaving.out(Run::Elsewhere, "a"));
+            assert!(leaving.out(Run::Inbox, "a"));
+            leaving.on_the_way(&command(2, Triage), answer);
+            assert!(leaving.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_answer_before_the_first_read_is_kept_for_it() {
+        let mut record = Leaving::default();
+        record.on_the_way(&command(1, Trash), Begun);
+        let page = Dimming::default();
+        page.leaving.replace(record.clone());
+        page.leaving.borrow_mut().stage(&command(1, Trash), Done);
+        // Nothing read: the first read may be from before the change.
+        page.prune(|| false, |_| false);
+        assert!(page.dims("a"));
+        page.prune(|| true, |id| id == "a");
+        assert!(page.dims("a"));
+        // Once it has shown an item, though it shows none now.
+        page.prune(|| false, |_| false);
+        assert!(!page.dims("a"));
     }
 
     #[test]

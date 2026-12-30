@@ -565,6 +565,8 @@ mod tests {
     use hoard_core::runtime::Core;
 
     use super::*;
+    use futures_util::future::{Either, select};
+    use std::pin::pin;
 
     /// A bound that turns a hang into a failure.
     const LIMIT: Duration = hoard_core::http::testing::HANG;
@@ -987,13 +989,42 @@ mod tests {
     }
 
     impl Fixture {
-        fn wait_for_gate(&self) {
+        /// Waits until the server reaches gate 1, while `fetch` waits to hear how the
+        /// fetch ended. A fetch that ends first never reaches the gate: the wait fails
+        /// with its outcome, and the fetch's own error is on standard error.
+        fn wait_for_gate(
+            &self,
+            context: &glib::MainContext,
+            fetch: &mut (impl Future<Output = Outcome> + Unpin),
+        ) {
             let server = self.server.clone();
-            self.core
-                .block_on(async move { server.wait_for_gate(1, LIMIT).await })
-                .unwrap()
-                .unwrap();
+            let reached = self
+                .core
+                .run(async move { server.wait_for_gate(1, LIMIT).await });
+            match on_context(context, select(pin!(reached), fetch)) {
+                Either::Left((reached, _)) => reached.unwrap().unwrap(),
+                Either::Right((outcome, _)) => {
+                    panic!("the fetch ended before the gate: {outcome:?}")
+                }
+            }
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "the fetch ended before the gate: Failed")]
+    fn a_wait_for_the_gate_ends_when_the_fetch_does() {
+        let fixture = fixture(Route::new("/file").sized(404, 0).finish());
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let mut fetch = Box::pin(fixture.originals.get(
+                    "7",
+                    Which::Shown,
+                    (&fixture.file).into(),
+                ));
+                fixture.wait_for_gate(&context, &mut fetch);
+            })
+            .unwrap();
     }
 
     #[test]
@@ -1009,13 +1040,15 @@ mod tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                let first = fixture
-                    .originals
-                    .get("7", Which::Shown, (&fixture.file).into());
+                let mut first = Box::pin(fixture.originals.get(
+                    "7",
+                    Which::Shown,
+                    (&fixture.file).into(),
+                ));
                 let second = fixture
                     .originals
                     .get("7", Which::Shown, (&fixture.file).into());
-                fixture.wait_for_gate();
+                fixture.wait_for_gate(&context, &mut first);
                 fixture.server.open_gate(1);
                 let (first, second) = on_context(&context, async {
                     futures_util::future::join(first, second).await
@@ -1048,13 +1081,15 @@ mod tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                let first = fixture
-                    .originals
-                    .get("7", Which::Shown, (&fixture.file).into());
+                let mut first = Box::pin(fixture.originals.get(
+                    "7",
+                    Which::Shown,
+                    (&fixture.file).into(),
+                ));
                 let second = fixture
                     .originals
                     .get("7", Which::Shown, (&fixture.file).into());
-                fixture.wait_for_gate();
+                fixture.wait_for_gate(&context, &mut first);
                 let connection = fixture.server.requests()[0].connection;
                 fixture.originals.cancel("7", Which::Shown);
                 let (first, second) = on_context(&context, async {
@@ -1182,10 +1217,12 @@ mod tests {
         let context = glib::MainContext::new();
         context
             .with_thread_default(|| {
-                let waiting = fixture
-                    .originals
-                    .get("7", Which::Shown, (&fixture.file).into());
-                fixture.wait_for_gate();
+                let mut waiting = Box::pin(fixture.originals.get(
+                    "7",
+                    Which::Shown,
+                    (&fixture.file).into(),
+                ));
+                fixture.wait_for_gate(&context, &mut waiting);
                 let connection = fixture.server.requests()[0].connection;
                 let Fixture {
                     originals,

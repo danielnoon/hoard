@@ -19,6 +19,7 @@ use gstreamer_play as gst_play;
 use gtk::{gdk, gio, glib};
 
 use super::playback::Codec;
+use super::shown::FileFailure;
 use super::source::{self, Registered, Source, register};
 
 /// What the player reports to the page.
@@ -39,10 +40,11 @@ pub enum Event {
         codec: Option<Codec>,
         description: Option<String>,
     },
-    /// A failure that stops playback, and whether it was reading the file that failed.
+    /// A failure that stops playback, and why reading the file failed if that is what
+    /// did.
     Error {
         error: glib::Error,
-        read_failed: bool,
+        read_failed: Option<FileFailure>,
     },
     /// A failure it plays on through.
     Warning(glib::Error),
@@ -271,7 +273,9 @@ fn connect(adapter: &gst_play::PlaySignalAdapter, send: &UnboundedSender<Event>)
         // GstPlay passes on the details of the element's error message, not its domain.
         send(Event::Error {
             error: error.clone(),
-            read_failed: details.is_some_and(|details| details.name() == source::READ_FAILED),
+            read_failed: details
+                .filter(|details| details.name() == source::READ_FAILED)
+                .map(|details| FileFailure::of_name(details.get("reason").unwrap_or_default())),
         })
     });
     let send = sender();

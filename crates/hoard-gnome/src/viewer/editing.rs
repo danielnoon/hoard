@@ -250,7 +250,9 @@ impl Edits {
     /// dropped, when the item was left or the row went.
     pub fn dropped(&self, fields: &[String], item: &str) {
         if let Some(text) = dropped_toast(fields, item) {
-            self.toasts.add_toast(adw::Toast::new(&text));
+            let toast = adw::Toast::new(&text);
+            toast.set_use_markup(false);
+            self.toasts.add_toast(toast);
         }
     }
 
@@ -399,6 +401,7 @@ impl Edits {
         }
         let toast_text = failure_toast(error, &edit, self.make_tags.get(), left);
         let toast = adw::Toast::new(&toast_text.text);
+        toast.set_use_markup(false);
         if toast_text.retry {
             toast.set_button_label(Some(strings::try_again()));
             // Weak, so that a toast left up does not keep the edits, and through them the

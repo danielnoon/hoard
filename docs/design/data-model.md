@@ -386,7 +386,7 @@ for a picture, an animation or a video its rating and for a sound its album
 ([server.md](server.md#derivatives) names the sources). A new picture, animation or video
 it also tags by its keywords ([Tags](#tags)). It
 fills those fields only while they are empty, so a value set by hand is never
-overwritten. It saves a sound's embedded cover as the item's `cover` attachment when it
+overwritten. A file's date outside a date's range, below, is no date. It saves a sound's embedded cover as the item's `cover` attachment when it
 has none. It sets the kind, media type, width, height and duration of every version of
 every page to what the file says, replacing what the add guessed. It leaves the changed
 date and changed by alone: reading a file is not an edit. The source is never filled
@@ -418,11 +418,14 @@ at most 128 characters. A value is:
 |---|---|---|
 | text | a string of at most 10,000 characters; a string that is blank once trimmed is no value (owner's choice, 2026-12-11, issue #92) | `text_value` |
 | number | a finite decimal; an integer is accepted up to 2^53 in size, which a decimal holds exactly, and is answered as a decimal (`3` reads back as `3.0`) | `number_value` (a real) |
-| date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time | `integer_value` |
+| date | an integer of milliseconds since the Unix epoch, UTC, like every time in the API; clients show it in local time; from 0001-01-02 to 9999-12-30, UTC ([decision 0189](../decisions/0189-a-date-is-within-the-years-1-to-9999.md)) | `integer_value` |
 | URL | an absolute URL: a scheme (an ASCII letter, then letters, digits, `+`, `-` or `.`), a `:` and at least one more character, with no whitespace or control character, at most 2048 characters. Not checked beyond that | `text_value` |
 | single choice | one of the field's choices, named by its name (matched ignoring case) in the API | `choice_id` |
 | yes/no | a boolean | `integer_value`, 0 or 1 |
 
+- A date, built in or custom, outside its range is refused as `invalid_request`.
+  Migration `0021-dates-in-range` emptied the ones stored before, moving no item's changed
+  date.
 - A single-choice field always keeps at least one choice: a change that would leave none is refused.
 - An item's values are rows of `item_fields`, one per field the item has a value for; no
   row is an empty value. Exactly one value column is set, the one the type uses.
@@ -440,7 +443,7 @@ at most 128 characters. A value is:
   same way, title, description, artist, album and source by a string (one that is blank
   once trimmed clears; the source is any text, [decision
   0077](../decisions/0077-an-items-source-is-any-text.md)), `rating` by an integer from
-  1 to 5, `date` by an integer of milliseconds. A key no field has, a built-in key that
+  1 to 5, `date` by an integer of milliseconds in the range of a custom date. A key no field has, a built-in key that
   is not editable, a key given twice, and a value of the wrong type are refused, and the
   edit applies in full or not at all. An edit that changes something sets the item's
   changed date and changed by; setting the value an item has, or clearing one it lacks,

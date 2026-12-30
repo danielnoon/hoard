@@ -195,8 +195,11 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   - A server whose core is not made five minutes after it was run (`ANSWER_DEADLINE`) is
     stopped in the same way, on a first start and on a restart, and the library could not
     start with "Hoard's server could not start"; Copy Details says the server was not
-    ready. A restarted server stopped so is not an exit in a row. The time is long
-    because a database upgrade runs in it.
+    ready. A restarted server stopped so is not an exit in a row.
+  - No time limit runs while the server upgrades the library's database, which it says
+    by two lines of its log ([server.md](server.md#migrations)): the wait in progress
+    loses its deadline at the first, and five minutes run anew from the second (owner,
+    2026-12-29). An upgrade has no limit of its own; the person can quit.
   - A starting page on screen stays when the server exits and is started again.
   - Quitting sends a running server SIGTERM and quits once it has exited; one still
     running after 15 seconds (it drains for up to 10, and 3 more for a job's step) is killed and the app quits. One
@@ -521,7 +524,9 @@ The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took a
 - The viewer fetches the file with the loader's own HTTP client and runtime
   (`Thumbnails::fetch`: over the library's socket, the core's 30 s timeout, cancelled by
   dropping the task), and decodes it on `gio::spawn_blocking` (`viewer/file.rs`). An
-  answer for an item no longer shown is dropped by a counter.
+  answer for an item no longer shown is dropped by a counter. A sound's cover is fetched
+  and decoded the same way, and its task is aborted when the item is left; it is drawn
+  through a paintable of the size shown, which the `GtkPicture` takes as its own.
 - Copy and the two Open in Another App entries need the file itself, on disk:
   `originals.rs` streams the shown file to
   `<user cache dir>/hoard/originals/<item id>/<file name>`, and a converted item's
@@ -540,6 +545,11 @@ The build is cargo's `dev` profile: an incremental build of `hoard-gnome` took a
   loops says. The next frame is asked for while one is showing, and a frame's time counts
   from when it was shown, so a late one does not make those after it race. A delay of 10 ms
   or less is 100 ms, as in browsers. A new frame keeps the zoom and pan.
+- With the desktop's Reduced Motion on (`gtk-interface-reduced-motion`), the frame task
+  starts paused on the first frame. It is read when the animation is opened, not followed
+  while it is open. The play glyph over a paused animation is a `GtkImage` in the
+  media's overlay that takes no pointer
+  ([gnome-screens.md](gnome-screens.md#the-viewer)).
 - The frame task runs on the main loop and holds the page weakly. It is aborted, and the
   loader process with it, when the item is left, the viewer closed, the item trashed or the
   window hidden, and in all four a fetch still on its way is dropped; while the window is
@@ -585,7 +595,8 @@ Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
   bytes; a read behind it or further ahead drops it and opens one there. `unlock` and
   `stop` end a wait; a status other than 206 (or 200 from offset 0), a 206 whose
   `Content-Range` starts elsewhere than asked, a body that ends short or a failed read
-  is a `ResourceError::Read` with the reason, its details named `hoard-read-failed`. A
+  is a `ResourceError::Read` with the reason, its details named `hoard-read-failed`, with
+  a field `reason` naming which of the viewer's failures it is (`shown::FileFailure`). A
   response that has served reads and then fails is opened again once at the same
   offset, since a server may drop one left idle while paused; one that fails before
   serving anything is not.
@@ -797,6 +808,12 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   eviction or a refresh would otherwise fetch every failure again. Served in no
   particular order, the spike's visible tiles filled in 0.5–1.9 s while all bound tiles
   took 1.9 s; that is why the shown ones go first.
+  The [list of files being added](gnome-screens.md#progress) uses the loader too, for
+  the small thumbnail of each row's item. It asks with no position in the grid, so the
+  tiles on screen go first, and it asks again for a failure the loader remembers, which it
+  does once each time the list is opened. A row keeps a copy of its own, no larger than
+  it shows (32 px times the widget's scale factor, cropped to fill), and lets it go with
+  the row.
 - **Decoding.** A thumbnail's bytes (AVIF) become a texture through
   `gdk::Texture::from_bytes` on a worker thread: in GNOME 51, gdk-pixbuf 2.44 has no
   loader modules and hands AVIF to glycin's sandboxed `glycin-heif` loader. Measured in

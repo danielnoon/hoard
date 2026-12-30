@@ -553,6 +553,13 @@ impl GridListModel {
         }
     }
 
+    /// Whether a tile GTK holds shows an item.
+    pub fn shows_an_item(&self) -> bool {
+        let live = self.imp().positions.borrow().table().live();
+        live.iter()
+            .any(|(_, object)| matches!(object.tile(), Some(Tile::Item { .. })))
+    }
+
     /// Whether a tile GTK holds shows the item `id`.
     pub fn shows(&self, id: &str) -> bool {
         let live = self.imp().positions.borrow().table().live();

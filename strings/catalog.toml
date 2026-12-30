@@ -1591,10 +1591,9 @@ note = "GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: mov
 text = "Move focus"
 label = true
 
-[shortcut_move_focus_screen]
-note = "GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles"
-text = "Move focus by a screen"
-label = true
+[shortcut_move_focus_pages]
+note = "GNOME Keyboard Shortcuts dialog, the line under Move focus: what Page Up and Page Down do in the grid, move the focus by a screen of tiles"
+text = "Page Up and Page Down move by a screen"
 
 [shortcut_search_everywhere]
 note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library"
@@ -2216,6 +2215,14 @@ note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys of a v
 text = "Video and sound"
 label = true
 
+[shortcut_page_up]
+note = "GNOME Keyboard Shortcuts dialog, the line under Previous item: the Page Up key does it too, beside the Left key drawn in the row"
+text = "Or Page Up"
+
+[shortcut_page_down]
+note = "GNOME Keyboard Shortcuts dialog, the line under Next item: the Page Down key does it too, beside the Right key drawn in the row"
+text = "Or Page Down"
+
 [shortcut_previous]
 note = "GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item"
 text = "Previous item"
@@ -2605,6 +2612,13 @@ one = "1 file added"
 other = "{count} files added"
 label = true
 
+[added_and_failed_list_head]
+note = "GNOME list of files being added, its heading once nothing is unfinished and some files were added and some failed; the count is of the files added"
+args = { count = "number", failed = "number" }
+one = "1 file added, {failed} failed"
+other = "{count} files added, {failed} failed"
+label = true
+
 [cancel_all]
 note = "GNOME list of files being added, the button in its head that stops every file not yet added"
 text = "Cancel all"
@@ -2722,7 +2736,7 @@ note = "GNOME notification of a batch that added items, its body"
 text = "They are in the Inbox"
 
 [notification_files_not_added]
-note = "GNOME notification of a batch with files that could not be added, its title"
+note = "GNOME notification of a batch with files that could not be added, its title; GNOME list of files being added, its heading once nothing is unfinished and every file failed"
 args = { count = "number" }
 one = "1 file couldn't be added"
 other = "{count} files couldn't be added"

@@ -394,10 +394,10 @@ the title bar is hidden with the rest and comes back with them when the pointer 
   a video or a sound, a double-click on the media. It hides the window's buttons and
   keeps everything else.
 
-**Open: `spike-windows-playback`** ([viewer-video](mockups/windows/viewer-video.png)
-(7)). Which player plays the set, what it shows while it
-waits and seeks, and which of the bar's menus it can fill are the spike's
-([windows.md](windows.md#video-and-audio)).
+The player fills every part of the bar and both menus
+([windows.md](windows.md#video-and-audio)). It does not say when it waits, so the ring
+([viewer-video](mockups/windows/viewer-video.png) (7)) follows the app's own stream. A video
+that ends well before its length says that the rest could not be played (owner, 2026-12-30).
 
 ### Playing out of sight
 
@@ -662,15 +662,16 @@ look, and what its spike may find instead.
 | A tile that changes, moves or leaves is updated in place, and the "new items" pill | What the control does when its source changes under it |
 | Pictures decoded in Rust appearing as the grid scrolls | The cost, and so the size of thumbnail asked for and how far ahead it loads |
 
-**`spike-windows-playback`** ([windows.md](windows.md#video-and-audio)):
+**`spike-windows-playback`** ([windows.md](windows.md#video-and-audio)) has reported, from the
+virtual machine, 2026-12-30:
 
-| Drawn | May change |
+| Drawn | Found |
 |---|---|
-| Every format of the set plays, with seeking | The player: FFmpegInteropX under `MediaPlayerElement`, or LibVLCSharp. A format that neither plays is said as a decoder's failure is everywhere |
-| Subtitles and Audio track in the bar's menus | Whether the player lists a file's tracks: with FFmpegInteropX that needs its playback item, not its plain source |
-| Speed, and Repeat | Whether the player has each |
-| The thumbnail until the first frame, a ring while it waits or seeks | What the player reports of waiting |
-| Windows' media controls with play and pause | They come by themselves with Windows' own player. With LibVLCSharp the app would have to fill them, and the design keeps them only if that is small |
+| Every format of the set plays, with seeking | Holds, with FFmpegInteropX under `MediaPlayerElement`. AV1 needs the app to choose its decoder, or it is black |
+| Subtitles and Audio track in the bar's menus | Hold, from the playback item. Nameless subtitle tracks that appear while it plays are left out |
+| Speed, and Repeat | Hold |
+| The thumbnail until the first frame, a ring while it waits or seeks | Holds for a seek. The player says nothing of waiting: the app's stream does |
+| Windows' media controls with play and pause | Hold, by themselves; the app sets the title |
 | The app's own control bar and full screen | Nothing: they do not lean on the player |
 
 ## What this adds to what the core and the server are asked for

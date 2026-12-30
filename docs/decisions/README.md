@@ -231,3 +231,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0187](0187-the-server-alone-judges-a-names-length.md) | The server alone judges the length of a tag's or a collection's name | Accepted |
 | [0188](0188-a-saved-query-is-rewritten-when-a-name-in-it-changes.md) | A saved query is rewritten when a name in it changes | Accepted |
 | [0189](0189-a-date-is-within-the-years-1-to-9999.md) | A date is within the years 1 to 9999 | Accepted |
+| [0190](0190-the-windows-player-is-watched-by-the-app.md) | FFmpegInteropX plays on Windows, and the app watches it: waiting, breaking, ending early, AV1's decoder | Accepted |

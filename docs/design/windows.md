@@ -389,24 +389,67 @@ extensions a user can remove and CI's runners lack.
 
 ## Video and audio
 
-**Proposed, to be confirmed by `spike-windows-playback`**: FFmpegInteropX (2.1.0 seen,
-Apache-2.0, over an LGPL FFmpeg package) feeding WinUI's `MediaPlayerElement`, with
-LibVLCSharp (3.10.2 seen, LGPL-2.1 or later) the fallback (owner's choice, 2026-12-23).
-The stock player alone is not used: it does not promise the set.
+FFmpegInteropX (2.1.0, Apache-2.0, over an LGPL FFmpeg package) feeds WinUI's
+`MediaPlayerElement` (owner's choice, 2026-12-23;
+[decision 0190](../decisions/0190-the-windows-player-is-watched-by-the-app.md)). The stock
+player alone is not used: it does not promise the set.
 
 - The player reads from a stream the app supplies, which fetches by range through the
   app's HTTP client with the core's request. No player's own HTTP is used, so the token
   stays in Hoard's code and the bundled library's pipe can be read at all
   ([decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md)).
-- The spike plays one file of every video and audio format in
-  [the set](server.md#the-set), with seeking, on a clean Windows 11, and names what
-  fails. It needs no bindings: a stream over any HTTP server that serves ranges will
-  do. It also says whether the player's FFmpeg and the server's can be one copy.
-  LibVLCSharp is tried only if FFmpegInteropX fails; the virtual machine is tried first
-  and the owner's Windows machine after it (owner, 2026-12-29).
-- The player's FFmpeg is LGPL and loaded into the app, unlike the server's, which is
-  run. What the LGPL asks there (that a user can replace the library) inside a package
-  the Store signs is unexamined; VLC ships in the Store this way. The spike reads it.
+
+**What `spike-windows-playback` saw**, 2026-12-30, in the Windows virtual machine (build
+26300.10251, no graphics card, a sound card that plays to nowhere), with .NET 10 and Windows
+App SDK 2.7.2, unpackaged. One 20-second 1280x720 file for each of 27 combinations of
+[the set](server.md#the-set)'s containers, video and sound formats; the program is in this
+repository's history at 475c1cc3, in `spike/`:
+
+- Every file opened through the spike's stream, ran, and landed within 0.02 s of three
+  seeks, each in under 0.15 s. No request came from anything but that stream.
+- **AV1 is a black picture by default, reported as playing.** In its `Automatic` mode
+  FFmpegInteropX decodes AV1 with a decoder that only a graphics card can run and does not
+  fall back. With `ForceFFmpegSoftwareDecoder` AV1 shows, in 8 and 10 bits. The app picks the
+  mode for AV1 itself.
+- **FFmpegInteropX's source is asked nothing on the window's thread while it plays.** Its
+  properties wait for a lock it holds while a read waits, so one question during a stall
+  freezes the window. The app reads the names of the streams once, at opening, and closes its
+  stream before the source: a file whose server answers nothing then closes in 19 ms.
+- FFmpegInteropX blocks its thread on each read, so the app's stream must finish a read
+  without the window's thread.
+- **The player does not say that it is waiting.** While the server answers nothing its state
+  stays `Playing`. The app's stream knows a read is waiting, and the position stands still.
+- **Neither a broken stream nor a damaged file is an error to the player**: both end as
+  `MediaEnded`, at the full length. The app's stream reports the first. For the second the app
+  compares the time that really played with the file's length, and an early end says that the
+  rest could not be played (owner, 2026-12-30). Damage that does not shorten the file goes
+  unsaid. A file that is no video is refused at opening (`0x80004005`, without a message).
+- Without a sound card every file of sound alone fails with `0xC00D36FA`
+  (`SourceNotSupported`), which is not the file's fault; a video with sound plays.
+- Subtitle and sound tracks are listed with language and name from `CreateMediaPlaybackItem()`
+  and switched; Windows draws the subtitle. Once a subtitle has played the list also holds
+  nameless tracks, which the menu leaves out. Speed, repeat, playing while minimised, and play
+  and pause from Windows' media controls work.
+- **One copy of FFmpeg can serve the player and the server.** BtbN's `win64-lgpl-shared`
+  n8.1.3 in the place of the package's libraries played the same files, and has every encoder
+  the server names, which the package's own (n8.1.2, 46.7 MB, no encoders, no programs) lacks.
+  It is 167.7 MB, LGPL 3 where the package's is LGPL 2.1, and has to stay on the series
+  FFmpegInteropX is built for: 8.1, where the server's planned build is 9.1.
+
+**What the LGPL asks of a player's FFmpeg in a Store package**, a reading of 2026-12-29 and not
+legal advice:
+
+- Loading the libraries is a "work that uses the Library". LGPL 2.1 section 6 and LGPL 3
+  section 4 ask for a notice, the licence's text, terms that let a user change the library for
+  their own use and debug that by reverse engineering, and a way to run the app with a changed
+  library.
+- A user cannot swap a file in an installed Store package. What answers this is the exact source of the FFmpeg that ships beside the release, and Hoard's
+  own public source and build scripts, with which a user builds a package with a changed
+  library and sideloads it. That this suffices is an inference: no ruling was found. VLC is in the
+  Store on the same argument.
+- The Store's standard terms forbid reverse engineering (App Developer Agreement 8.11, exhibit
+  G), so the app's listing carries Hoard's own terms in their place.
+
 - A decoder that fails says so, as everywhere
   ([decision 0072](../decisions/0072-a-decoder-that-fails-on-a-file-says-so.md)).
 - What plays keeps playing while the window is minimised or behind another, and shows

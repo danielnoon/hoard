@@ -413,9 +413,10 @@ const RANGE: u32 = 500;
 fn first_range() -> GridQuery {
     GridQuery {
         offset: 0,
-        limit: RANGE,
+        limit: Some(RANGE),
         sort: None,
         until: None,
+        only: None,
     }
 }
 
@@ -423,7 +424,7 @@ fn first_range() -> GridQuery {
 /// still processing, and no tag or collection.
 async fn is_empty(client: &ApiClient) -> Result<bool, Failure> {
     let query = GridQuery {
-        limit: 1,
+        limit: Some(1),
         ..first_range()
     };
     let all = client.grid(GridPlace::All, query.clone()).await?;

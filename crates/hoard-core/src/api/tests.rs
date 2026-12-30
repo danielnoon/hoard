@@ -197,9 +197,10 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
             GridPlace::Inbox,
             hoard_api::GridQuery {
                 offset: 5,
-                limit: 20,
+                limit: Some(20),
                 sort: Some("added:asc".into()),
                 until: None,
+                only: None,
             },
         )
         .await

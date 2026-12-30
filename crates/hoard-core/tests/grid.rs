@@ -198,9 +198,10 @@ async fn title(client: &ApiClient, item: ItemId, text: &str) {
 fn query() -> GridQuery {
     GridQuery {
         offset: 0,
-        limit: 500,
+        limit: Some(500),
         sort: None,
         until: None,
+        only: None,
     }
 }
 

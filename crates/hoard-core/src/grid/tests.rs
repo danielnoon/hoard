@@ -59,6 +59,7 @@ impl HttpClient for Server {
                 file: None,
                 page_count: 1,
                 has_original: false,
+                sensitive: false,
                 sort_value: None,
             }]),
             "search" => range(Vec::new()),

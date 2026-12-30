@@ -291,6 +291,7 @@ pub struct GridQuery {
     pub until: Option<i64>,
     /// `ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[param(inline)]
     pub only: Option<GridOnly>,
 }
 
@@ -1635,6 +1636,7 @@ pub struct SearchQuery {
     pub until: Option<i64>,
     /// `ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[param(inline)]
     pub only: Option<GridOnly>,
 }
 
@@ -1664,6 +1666,7 @@ pub struct CollectionItemsQuery {
     pub utc_offset: i32,
     /// `ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[param(inline)]
     pub only: Option<GridOnly>,
 }
 

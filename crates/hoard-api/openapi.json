@@ -489,7 +489,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "description": "How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to\n10,000, 1,000 when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -525,6 +525,19 @@
               "type": "integer",
               "format": "int32"
             }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "description": "`ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The query's `only`: what part of each item a range answers.",
+              "enum": [
+                "ids"
+              ]
+            }
           }
         ],
         "responses": {
@@ -533,7 +546,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GridRange"
+                  "$ref": "#/components/schemas/GridAnswer"
                 }
               }
             }
@@ -1671,7 +1684,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "description": "How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to\n10,000, 1,000 when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1697,6 +1710,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "description": "`ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The query's `only`: what part of each item a range answers.",
+              "enum": [
+                "ids"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1705,7 +1731,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GridRange"
+                  "$ref": "#/components/schemas/GridAnswer"
                 }
               }
             }
@@ -1752,7 +1778,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "description": "How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to\n10,000, 1,000 when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1778,6 +1804,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "description": "`ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The query's `only`: what part of each item a range answers.",
+              "enum": [
+                "ids"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1786,7 +1825,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GridRange"
+                  "$ref": "#/components/schemas/GridAnswer"
                 }
               }
             }
@@ -1833,7 +1872,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "description": "How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to\n10,000, 1,000 when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -1859,6 +1898,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "description": "`ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The query's `only`: what part of each item a range answers.",
+              "enum": [
+                "ids"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1867,7 +1919,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GridRange"
+                  "$ref": "#/components/schemas/GridAnswer"
                 }
               }
             }
@@ -1995,7 +2047,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "description": "How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to\n10,000, 1,000 when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2012,6 +2064,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "description": "`ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The query's `only`: what part of each item a range answers.",
+              "enum": [
+                "ids"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2020,7 +2085,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GridRange"
+                  "$ref": "#/components/schemas/GridAnswer"
                 }
               }
             }
@@ -2531,7 +2596,7 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "How many items to return, 1 to 500. Defaults to 100.",
+            "description": "How many items to return: 1 to 500, 100 when left out; with `only=ids`, 1 to\n10,000, 1,000 when left out.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -2557,6 +2622,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "only",
+            "in": "query",
+            "description": "`ids` answers the range's item IDs alone ([`GridIds`]); left out, its items.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The query's `only`: what part of each item a range answers.",
+              "enum": [
+                "ids"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2565,7 +2643,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GridRange"
+                  "$ref": "#/components/schemas/GridAnswer"
                 }
               }
             }
@@ -3948,6 +4026,54 @@
         ],
         "description": "A field's value in JSON: a string (text, a URL, a choice's name), a number, an integer (a date's milliseconds, the rating) or a boolean (yes/no)."
       },
+      "GridAnswer": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GridRange"
+          },
+          {
+            "$ref": "#/components/schemas/GridIds"
+          }
+        ],
+        "description": "The body a range answers: its items, or with `only=ids` their IDs."
+      },
+      "GridIds": {
+        "type": "object",
+        "description": "What a range answers when it is asked for its IDs alone (`only=ids`).",
+        "required": [
+          "total",
+          "offset",
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The position of the first of `ids`.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As [`GridRange::total`].",
+            "minimum": 0
+          },
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "As [`GridRange::until`]."
+          }
+        }
+      },
       "GridItem": {
         "type": "object",
         "description": "One item as a grid shows it.",
@@ -3995,6 +4121,10 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Whether the item is sensitive. Only a caller who sees sensitive items is answered\na true one. False from a server that answered before it was added."
           },
           "sort_value": {
             "oneOf": [
@@ -4051,6 +4181,13 @@
             "format": "int64",
             "description": "How many items the place holds, as of `until`.",
             "minimum": 0
+          },
+          "unseen": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "In the Trash, for a caller who may empty it: whether it holds a sensitive item,\nready, that they do not see. Left out everywhere else."
           },
           "until": {
             "type": [

@@ -878,9 +878,10 @@ async fn a_commit_whose_answer_is_lost_fails_and_a_retry_ends_with_the_item_it_m
             GridPlace::Inbox,
             GridQuery {
                 offset: 0,
-                limit: 10,
+                limit: Some(10),
                 sort: None,
                 until: None,
+                only: None,
             },
         )
         .await

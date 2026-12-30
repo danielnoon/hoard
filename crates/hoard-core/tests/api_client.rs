@@ -192,9 +192,10 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
     assert_eq!((item.id, item.page_count, item.inbox), (id, 1, true));
     let query = GridQuery {
         offset: 0,
-        limit: 10,
+        limit: Some(10),
         sort: None,
         until: None,
+        only: None,
     };
     for (place, count) in [
         (GridPlace::All, 1),

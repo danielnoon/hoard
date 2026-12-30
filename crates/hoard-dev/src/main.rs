@@ -132,13 +132,17 @@ enum Command {
         place: PlaceArg,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
         sort: Option<Sort>,
         #[arg(long)]
         until: Option<i64>,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
     },
     Item {
         id: ItemId,
@@ -230,13 +234,17 @@ enum Command {
         id: i64,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
         sort: Option<Sort>,
         #[arg(long)]
         until: Option<i64>,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
     },
     /// Adds tags to an item, each by ID (--add) or by name or alias (--add-name, the tag
     /// made when missing), and removes tags by ID; prints the item's tags after.
@@ -358,8 +366,9 @@ enum Command {
         id: i64,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         /// <key>:asc or <key>:desc, random:<seed>, collection or trashed:asc|desc.
         #[arg(long)]
         sort: Option<Sort>,
@@ -368,6 +377,9 @@ enum Command {
         /// Minutes east of UTC, in which a smart collection's dates are read.
         #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
         utc_offset: i32,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
     },
     /// Changes a collection's items; BODY is a `CollectionItemsChange` as JSON, for
     /// example '{"add":["<item id>"],"move":{"items":["<item id>"],"before":null}}'.
@@ -416,10 +428,14 @@ enum Command {
         sort: Option<Sort>,
         #[arg(long, default_value_t = 0)]
         offset: u32,
-        #[arg(long, default_value_t = 100)]
-        limit: u32,
+        /// The server's default when left out.
+        #[arg(long)]
+        limit: Option<u32>,
         #[arg(long)]
         until: Option<i64>,
+        /// Prints the range's item IDs alone.
+        #[arg(long)]
+        ids: bool,
     },
 }
 
@@ -725,19 +741,21 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             limit,
             sort,
             until,
-        } => value(
-            &client
-                .grid(
-                    place.into(),
-                    GridQuery {
-                        offset,
-                        limit,
-                        sort: sort.map(|sort| sort.to_string()),
-                        until,
-                    },
-                )
-                .await?,
-        ),
+            ids,
+        } => {
+            let query = GridQuery {
+                offset,
+                limit,
+                sort: sort.map(|sort| sort.to_string()),
+                until,
+                only: None,
+            };
+            if ids {
+                value(&client.grid_ids(place.into(), query).await?)
+            } else {
+                value(&client.grid(place.into(), query).await?)
+            }
+        }
         Command::ItemDelete { id } => done(client.delete_item(id).await),
         Command::Processing => value(&client.processing_items().await?),
         Command::EmptyTrash => value(&client.empty_trash().await?),
@@ -806,19 +824,21 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             limit,
             sort,
             until,
-        } => value(
-            &client
-                .tag_items(
-                    TagId(id),
-                    GridQuery {
-                        offset,
-                        limit,
-                        sort: sort.map(|sort| sort.to_string()),
-                        until,
-                    },
-                )
-                .await?,
-        ),
+            ids,
+        } => {
+            let query = GridQuery {
+                offset,
+                limit,
+                sort: sort.map(|sort| sort.to_string()),
+                until,
+                only: None,
+            };
+            if ids {
+                value(&client.tag_item_ids(TagId(id), query).await?)
+            } else {
+                value(&client.tag_items(TagId(id), query).await?)
+            }
+        }
         Command::ItemTags {
             id,
             add,
@@ -935,20 +955,23 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             sort,
             until,
             utc_offset,
-        } => value(
-            &client
-                .collection_items(
-                    CollectionId(id),
-                    CollectionItemsQuery {
-                        offset,
-                        limit,
-                        sort: sort.map(|sort| sort.to_string()),
-                        until,
-                        utc_offset,
-                    },
-                )
-                .await?,
-        ),
+            ids,
+        } => {
+            let id = CollectionId(id);
+            let query = CollectionItemsQuery {
+                offset,
+                limit,
+                sort: sort.map(|sort| sort.to_string()),
+                until,
+                utc_offset,
+                only: None,
+            };
+            if ids {
+                value(&client.collection_item_ids(id, query).await?)
+            } else {
+                value(&client.collection_items(id, query).await?)
+            }
+        }
         Command::CollectionItemsChange { id, body } => {
             let change: CollectionItemsChange = json_arg(&body)?;
             done(
@@ -990,19 +1013,24 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             offset,
             limit,
             until,
-        } => value(
-            &client
-                .search(SearchQuery {
-                    q: query,
-                    scope,
-                    utc_offset,
-                    sort: sort.map(|sort| sort.to_string()),
-                    offset,
-                    limit,
-                    until,
-                })
-                .await?,
-        ),
+            ids,
+        } => {
+            let query = SearchQuery {
+                q: query,
+                scope,
+                utc_offset,
+                sort: sort.map(|sort| sort.to_string()),
+                offset,
+                limit,
+                until,
+                only: None,
+            };
+            if ids {
+                value(&client.search_ids(query).await?)
+            } else {
+                value(&client.search(query).await?)
+            }
+        }
         Command::Look { .. }
         | Command::Pair { .. }
         | Command::Seed { .. }

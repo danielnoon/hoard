@@ -120,9 +120,10 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
     let blob = format!("b3:{}", "0".repeat(64));
     let grid = GridQuery {
         offset: 0,
-        limit: 1,
+        limit: Some(1),
         sort: None,
         until: None,
+        only: None,
     };
     let text = || "text".to_owned();
     match id {
@@ -240,10 +241,11 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
                     collection,
                     CollectionItemsQuery {
                         offset: 0,
-                        limit: 1,
+                        limit: Some(1),
                         sort: None,
                         until: None,
                         utc_offset: 0,
+                        only: None,
                     },
                 )
                 .await,
@@ -279,8 +281,9 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
                     utc_offset: 0,
                     sort: None,
                     offset: 0,
-                    limit: 1,
+                    limit: Some(1),
                     until: None,
+                    only: None,
                 })
                 .await,
         ),

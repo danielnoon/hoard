@@ -3,8 +3,8 @@
 use hoard_api::{
     CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
     CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
-    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridQuery, GridRange,
-    InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
+    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
+    GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
     NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, Proof, ProveRequest,
     SearchQuery, ServerInfo, Sharing, SharingChange, Tag, TagChange, TagId, TagRange, TagRef,
     TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
@@ -302,6 +302,24 @@ impl ApiClient {
 
     /// `all`, `inbox` or `trash`
     pub async fn grid(&self, place: GridPlace, query: GridQuery) -> Result<GridRange, ClientError> {
+        let query = GridQuery {
+            only: None,
+            ..query
+        };
+        let path = with_query(&format!("/api/places/{}/items", place.segment()), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `all`, `inbox` or `trash`, the range's item IDs alone.
+    pub async fn grid_ids(
+        &self,
+        place: GridPlace,
+        query: GridQuery,
+    ) -> Result<GridIds, ClientError> {
+        let query = GridQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
         let path = with_query(&format!("/api/places/{}/items", place.segment()), &query)?;
         self.call(Get, &path, None).await
     }
@@ -345,6 +363,20 @@ impl ApiClient {
 
     /// `list_tag_items`: a range of the items carrying the tag itself, not the tags beneath it.
     pub async fn tag_items(&self, id: TagId, query: GridQuery) -> Result<GridRange, ClientError> {
+        let query = GridQuery {
+            only: None,
+            ..query
+        };
+        let path = with_query(&format!("/api/tags/{id}/items"), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `list_tag_items`, the range's item IDs alone.
+    pub async fn tag_item_ids(&self, id: TagId, query: GridQuery) -> Result<GridIds, ClientError> {
+        let query = GridQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
         let path = with_query(&format!("/api/tags/{id}/items"), &query)?;
         self.call(Get, &path, None).await
     }
@@ -411,6 +443,24 @@ impl ApiClient {
         id: CollectionId,
         query: CollectionItemsQuery,
     ) -> Result<GridRange, ClientError> {
+        let query = CollectionItemsQuery {
+            only: None,
+            ..query
+        };
+        let path = with_query(&format!("/api/collections/{id}/items"), &query)?;
+        self.call(Get, &path, None).await
+    }
+
+    /// `list_collection_items`, the range's item IDs alone.
+    pub async fn collection_item_ids(
+        &self,
+        id: CollectionId,
+        query: CollectionItemsQuery,
+    ) -> Result<GridIds, ClientError> {
+        let query = CollectionItemsQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
         let path = with_query(&format!("/api/collections/{id}/items"), &query)?;
         self.call(Get, &path, None).await
     }
@@ -472,6 +522,20 @@ impl ApiClient {
     /// `search`: a range of the items a query matches. A query with mistakes is refused
     /// as `invalid_query`, with its `mistakes`.
     pub async fn search(&self, query: SearchQuery) -> Result<GridRange, ClientError> {
+        let query = SearchQuery {
+            only: None,
+            ..query
+        };
+        self.call(Get, &with_query("/api/search", &query)?, None)
+            .await
+    }
+
+    /// `search`, the range's item IDs alone.
+    pub async fn search_ids(&self, query: SearchQuery) -> Result<GridIds, ClientError> {
+        let query = SearchQuery {
+            only: Some(GridOnly::Ids),
+            ..query
+        };
         self.call(Get, &with_query("/api/search", &query)?, None)
             .await
     }

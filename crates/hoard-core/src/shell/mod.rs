@@ -270,9 +270,10 @@ impl Inner {
     async fn read_inbox(&self, client: &ApiClient) -> bool {
         let query = GridQuery {
             offset: 0,
-            limit: 1,
+            limit: Some(1),
             sort: None,
             until: None,
+            only: None,
         };
         let Ok(range) = client.grid(GridPlace::Inbox, query).await else {
             return false;

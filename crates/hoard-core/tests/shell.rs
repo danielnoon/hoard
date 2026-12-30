@@ -187,9 +187,10 @@ async fn inbox_total(owner: &ApiClient) -> u64 {
             GridPlace::Inbox,
             hoard_api::GridQuery {
                 offset: 0,
-                limit: 1,
+                limit: Some(1),
                 sort: None,
                 until: None,
+                only: None,
             },
         )
         .await

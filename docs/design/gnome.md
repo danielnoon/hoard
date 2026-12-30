@@ -633,9 +633,17 @@ is listed [there](gnome-screens.md#not-confirmed).
   level, which is 1, or 0.2 while a slide's own sound is heard. A fade moves the
   level in steps of a GLib timeout. Whether a slide has sound is the player's
   report of its audio streams.
-- **The stack.** A `GtkStack` of two `GtkPicture`s. The incoming child is filled
-  while hidden (a picture decoded as the viewer decodes, [Images](#images); a video
-  opened and paused), then made the visible child, which runs the transition.
+- **The stack.** A `GtkStack` of two children, each a `GtkPicture` or the sound's
+  page. The incoming child is filled while hidden (a picture decoded as the viewer
+  decodes, [Images](#images); a video opened and paused; an animation at its first
+  frame, its frame task not yet started), then made the visible child, which runs
+  the transition.
+- **An animation's loop.** The frame task that plays it ([Images](#images)) reports
+  each return to the first frame; the page ends the slide at the first such return
+  after the interval.
+- **The viewer beneath.** A show pushed over the viewer stops the viewer's player
+  and its animation's task as moving to another item does; the viewer plays its item
+  from the start when it is shown again.
 - **Awake.** `GtkApplication::inhibit` with `IDLE` and the window, while the show
   plays; the cookie is given back on pause, on a state page and with the page.
 - **What is tested without GTK:** the rule for what the Escape key, a click and F5
@@ -757,7 +765,7 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   none ([server.md](server.md#media)), so the tile shows its kind's icon and the
   thumbnail is not asked for again, not even at a reload. Any other failure shows
   `image-missing-symbolic` and is remembered for the loader's generation, which starts
-  anew when the grid is reloaded (F5, Try Again, and the reload a change at the grid's
+  anew when the grid is reloaded (F5 until M3, Ctrl+R, Try Again, and the reload a change at the grid's
   top makes) and when the library is back after a restart; the bound tiles are then
   filled again and ask for what failed. Reading tiles again on a new `tiles_version` does not: a page read, an
   eviction or a refresh would otherwise fetch every failure again. Served in no

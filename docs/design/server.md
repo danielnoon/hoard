@@ -1480,8 +1480,8 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
   - `only=ids` answers a range's IDs alone ([Many items at once](#many-items-at-once)).
 - **A slideshow asks nothing new** (`design-gnome-slideshow-playing`, 2026-12-29,
   [core.md](core.md#a-slideshow)): it reads ranges of a place, a search or a
-  collection as a grid does, in the grid's sort or in `random:<seed>`, and items
-  one at a time. Its soundtrack is a collection's range in its default order, regular or smart.
+  collection as a grid does, in the grid's sort or in `random:<seed>`, and every
+  item it plays one at a time, as a viewer reads the item it shows. Its soundtrack is a collection's range in its default order, regular or smart.
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
   (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place

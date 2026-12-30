@@ -935,10 +935,13 @@ one view; saving one and a layout of several views are the later slices of the t
   the next item
   ([0191](../decisions/0191-a-slideshow-plays-every-page-of-an-item.md)). Each page
   shows its default version.
-- **Who.** Anyone who may view. Playing changes nothing in the library.
+- **Who.** Anyone who may view. Playing changes nothing in the library. A selection
+  is played by whoever can make one; a selection of any size can be played, since
+  nothing of it is sent to the library.
 - **It is a page of its own**
   ([0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md)), over what it
-  was started from, and leaving it returns there. It shows the slide and a few
+  was started from, and leaving it returns there. A viewer it was started from
+  stops playing, as when its item is left. It shows the slide and a few
   controls that hide; it has no details, no zoom, no item menu and nothing that
   edits. It starts fullscreen on a desktop.
 - **The settings** are the show's, changed while it plays, each change applying at
@@ -958,10 +961,10 @@ one view; saving one and a layout of several views are the later slices of the t
   All but the soundtrack are the device's, whatever library is open; the soundtrack is
   kept for each library, since it names a collection.
 - **Timing.**
-  - A still picture shows for the interval, counted from when its file shows.
+  - A still picture shows for the interval, counted from when it is shown whole:
+    when its transition has ended and its file shows.
   - An animation plays whole loops until the interval has passed, and ends at the
-    end of the loop it is in. One that does not loop is a still picture once it
-    stops.
+    end of the loop it is in, whatever its own count of loops says.
   - A video plays from its start to its end, or to the limit when one is set and it
     is longer. With item sound off it is silent.
   - A sound plays to its end or the limit, showing its cover or its kind's picture
@@ -969,24 +972,32 @@ one view; saving one and a layout of several views are the later slices of the t
   - A slide that cannot be shown (its file will not load or decode, its item has
     left) is passed over. After three in a row, or when the source cannot be read,
     the show pauses and says why.
+  - A source that has been gone through with no slide shown, because it is empty
+    or everything in it was passed over, has nothing to play, and the show says so
+    and does not go round again.
   - The picture that follows is fetched while a slide shows, so the interval is
     kept.
 - **Pausing** stops the count, a video or sound where it is, and the soundtrack.
   Resuming goes on from there; a still slide's interval begins again.
-- **Stepping** to the next or the previous slide is always possible, playing or
-  paused, and the count begins again on the slide arrived at. A video or a sound is
+- **Stepping** to the next or the previous slide works playing or paused, and the
+  count begins again on the slide arrived at. Without Repeat there is no step past
+  the source's last slide or before its first. A video or a sound is
   not sought within: the viewer is for that.
 - **Shuffle** orders the items, not the pages: an item's pages stay together and in
   order. Turning it on keeps the slide shown and shuffles what follows; turning it
   off keeps the slide shown and goes on from the first item of the source's order.
-  A show started from the viewer still begins with the item shown.
+  Either way the show counts anew from the slide shown, and items shown before may
+  come again.
+- **A show started from the viewer** begins at the item shown and goes on to the
+  source's end; stepping back from it reaches the items before, and the count says
+  where in the source it is. Shuffled, the item shown is first.
 - **The end.** With Repeat on, the source is read afresh and played again, shuffled
   anew when Shuffle is on, so items that arrived meanwhile join then. With Repeat off
   the show ends after its last slide and the app returns to where it was started.
 - **The soundtrack** is the sounds in one collection, regular or smart
   ([0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)), in the
-  order that collection's grid starts with (a regular one's own order, a smart one's
-  saved sort), one after another and round again; what else the collection holds is
+  collection's default order (a regular one's own order, a smart one's saved sort,
+  whatever order its grid was last given), one after another and round again; what else the collection holds is
   passed over, as is a sound that will not play. It fades in as the show starts,
   goes on from slide to slide, and fades out as the show is left.
   - While a slide's own sound is heard (a video that has sound, or a sound, with
@@ -996,13 +1007,14 @@ one view; saving one and a layout of several views are the later slices of the t
   - There is one volume, with a mute, for everything the show plays.
   - A collection that has no sounds, or has been deleted, is no
     soundtrack: the show plays without one and the setting says None.
-- **A library that changes** does not disturb a show. The source is read as it was
-  when the show began, and again at each repeat; an item that has left by the time
+- **A library that changes** does not disturb a show. A show of a grid, or from a
+  viewer, plays that grid as it was read, and reads the source anew at each repeat; an item that has left by the time
   its turn comes is passed over. A person who loses the right to view is taken out
   of the show as out of everything.
-- **Leaving** returns to where the show was started. When it played in the source's
-  order, the grid is scrolled to the item last shown, and a viewer it was started
-  from shows that item; shuffled, both are as they were. A selection is still
+- **Leaving** returns to where the show was started. While it played the grid's
+  own order and has not yet gone round, the grid is scrolled to the item last shown,
+  and a viewer it was started from shows that item; shuffled, or after a repeat,
+  both are as they were. A selection is still
   selected.
 - **The screen stays awake** while a show plays, and not while it is paused.
 
@@ -1873,8 +1885,8 @@ built, [core.md](core.md#a-slideshow)):
   With it, the slide that follows, so that the app can fetch a picture ahead; the
   item's place in the show and how many items the show has.
 - How the slide is timed, as a rule the core works out from its kind, its length and
-  the settings: for the interval; in whole loops for at least the interval; to its
-  end or to a limit; or not at all. The clock, the players and the transition are
+  the settings: for the interval; in whole loops for at least the interval; or to its
+  end or to a limit. What is not played at all is never given. The clock, the players and the transition are
   the platform's: the app tells the core when a slide is over, and when one could
   not be shown.
 - Commands: the next slide, the one before; the settings, each change taking effect

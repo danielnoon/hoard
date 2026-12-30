@@ -71,7 +71,7 @@ holds the slices that build it.
 ## Plan
 
 1. `search-and-viewing.md` and `interaction.md`: the shared rules, the area table,
-   what the page needs from the core.
+   what the page needs from the core; the glossary's words in `overview.md`.
 2. `gnome-screens.md`: a section "A slideshow" after "An item's pages"; the entry
    points in the sections that own them (content header, action
    bar, item menu, collection's menu, the tile's menu if it gains one); F5 and
@@ -137,9 +137,16 @@ soundtrack's order, volume and where it is kept, leaving, the screen kept awake,
 nothing new asked of the library), and answers 9 and 10. The date is in
 `docs/design/README.md`. Decisions 0189 to 0194.
 
-Not yet done: the independent review, CI on the head, the close-out.
+Review (2026-12-29): one pass on the extra-large model, 15 findings, all fixed in
+the slice's own documents and not reviewed again: the first pass plays its grid's
+own snapshot; every item is read; a pass with nothing shown is Nothing to Play; the
+viewer beneath stops; animations; who plays a selection; where a show from the
+viewer begins and counts; the soundtrack's default order and the tree with smart
+collections; the library's actions off under a show; F5's remaining mentions; IDs;
+and smaller disagreements between the files. None needed the owner.
+
+Not yet done: CI on the head, the close-out.
 
 ## Next step
 
-The independent review on the extra-large model, of the diff from the commit before
-`Plan slice design-gnome-slideshow-playing`.
+CI on the head with the fixes, then the close-out.

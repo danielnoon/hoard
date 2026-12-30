@@ -2096,7 +2096,7 @@ followed is now at the same position, otherwise at the next one (`shown::gone_ne
 none follows when that position is past the end, and Back to the Grid shows then.
 
 While the viewer is open the library's actions are off (Alt+Up, Alt+Right, Ctrl+F,
-Shift+Ctrl+F, F5 and Ctrl+R, F9, Shift+Ctrl+N, the view options and the tile size), so
+Shift+Ctrl+F, F5 and Ctrl+R (from M3 Ctrl+R alone: F5 [plays a slideshow](#starting-one)), F9, Shift+Ctrl+N, the view options and the tile size), so
 that the grid
 under it never changes place, size, order or search; Alt+Left goes back to the grid;
 F10, Ctrl+?, Ctrl+comma, Ctrl+W, Ctrl+Q, Ctrl+O and Shift+Ctrl+O keep working; Ctrl+Plus,
@@ -2152,8 +2152,8 @@ tells the grid shown and the viewer open when it begins, is done or fails.
   run of the grid it is opened from, and what was done to its items.
 - **A dimmed tile** is the class `hoard-tile-leaving` (opacity 0.5), set each time a
   recycled tile is filled. An answered item stays on record until no tile shows it, so a
-  tile does not flash back before the grid's reload; only the person's own reload (F5,
-  Ctrl+R, Try Again, the pill) forgets the answered ones sooner.
+  tile does not flash back before the grid's reload; only the person's own reload (F5
+  until M3, Ctrl+R, Try Again, the pill) forgets the answered ones sooner.
 - **One toast.** Restore of an item also takes down the "moved to Trash" toast of that
   item, whose Undo has nothing left to do.
 - **The header's buttons** for an item's state, the check mark and the bin, or in the
@@ -2369,7 +2369,7 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
   answered with the action; Cancel there leaves the mode and the selection as they
   were. It ends too when the person's role stops allowing every action of a
   selection (`me_changed`), as everything a role cannot do goes at once.
-- **It lasts** through a reload (F5, Ctrl+R, the New Items pill, the grid's own after a
+- **It lasts** through a reload (Ctrl+R, the New Items pill, the grid's own after a
   change), a new tile size (Ctrl+Plus and Ctrl+Minus) and a resized window.
 - The selection is one grid's. Coming back to a place through Back shows it with
   nothing selected.
@@ -3153,8 +3153,9 @@ later slices of the track `design-gnome-slideshows`.
 ### Starting one
 
 Play Slideshow is in four places
-([slideshow-start](mockups/gnome/slideshow-start.png)), for anyone who may view. In
-each it plays at once, with nothing asked.
+([slideshow-start](mockups/gnome/slideshow-start.png)), for anyone who may view; the
+action bar's is there for whoever [has the mode](#selecting), which a viewer does
+not. In each it plays at once, with nothing asked.
 
 | Where | What it is | Plays |
 |---|---|---|
@@ -3179,6 +3180,8 @@ each it plays at once, with nothing asked.
   as its other buttons are. A collection's menu always offers it, since a row does
   not know what the collection's grid holds; an empty one says so on
   [the page](#states-of-a-slideshow).
+- **A selection of any size plays**, one too large to act on included
+  (`SelectionSize::TooMany`): nothing of it is sent to the library.
 - **A selection stays.** Play in the action bar does not end selecting, unlike the
   bar's other actions: leaving the show returns to the grid with the mode and the
   selection as they were. While a range is still being read
@@ -3189,10 +3192,16 @@ each it plays at once, with nothing asked.
   Slideshow alone. While selecting it is still the plain label.
 - The tile's menu has no Play Slideshow: a tile's item is played by opening it and
   pressing F5.
+- **From the viewer** the show takes over: the viewer's player stops and its
+  animation rests, as when its item is left, and the item plays from its start when
+  the viewer shows again. What was typed in the details and not saved is treated as
+  [stepping to another item](#an-edit-that-is-not-saved) treats it. On a state page
+  (an item gone, in the Trash or not loaded) Play Slideshow still plays, from the
+  item's place, and the show passes that item over.
 
 ### The slideshow's page
 
-A third kind of page in the window's `AdwNavigationView`, an `AdwNavigationPage`
+A fourth kind of page in the window's `AdwNavigationView`, an `AdwNavigationPage`
 with the tag `slideshow`, pushed over the library or over the viewer, whichever
 started it, and popped to leave ([slideshow-playing](mockups/gnome/slideshow-playing.png)).
 Its tree:
@@ -3218,6 +3227,11 @@ control and no item menu.
   own size and never cropped, on black. A video's is its player's paintable. A sound
   shows the viewer's page for a sound: its cover or the tinted square, with its
   title under it.
+- **An animation** plays as in the viewer ([gnome.md](gnome.md#images)), which
+  repeats it for as long as it shows. Its slide is over at the first return to its
+  first frame after the interval has passed. It is made ready at its first frame and
+  begins when its transition ends; through the transition that takes it away it
+  rests on the frame it had.
 - **The stack** holds the slide shown and the slide that follows, and turns from one
   to the other by its own transition (`GtkStackTransitionType`):
 
@@ -3233,12 +3247,18 @@ control and no item menu.
   fetched and decoded into the hidden child; a video is opened and held at its first
   frame, and plays when the transition begins. A video that leaves keeps its last
   frame through the transition. A slide's time is counted from the end of the
-  transition that brought it.
+  transition that brought it, or from when its file shows if that is later.
 - **A wait** of more than a second for a slide that is not ready shows the
   `AdwSpinner` over the slide before it, as the viewer waits.
 - **The screen stays awake** while the show plays: the application inhibits idling
   (`GtkApplication::inhibit` with `IDLE`) from the first slide, and lets go while the
   show is paused, on a state page, and when the page is left.
+- **The library's actions are off** while the page is open, as under the viewer:
+  Alt+Up, Alt+Right, Ctrl+F, Shift+Ctrl+F, Ctrl+R, Shift+Ctrl+N, Ctrl+O, Ctrl+V, the
+  view options and the tile size, so that the grid under the show never changes.
+- **A dialog over the page** (Preferences on Ctrl+comma, Keyboard Shortcuts on
+  Ctrl+?, the soundtrack's chooser) pauses the show, the soundtrack with it, and it
+  goes on when the dialog closes, if it was playing.
 - **The window hidden or closed** ends the show: the page is popped and both players
   stop, as [playback stops](#background-and-quitting).
 
@@ -3267,10 +3287,11 @@ An `osd` bar at the bottom, centred, as wide as its buttons
 | Slideshow Options | `GtkMenuButton` with [a popover](#slideshow-options) | `emblem-system-symbolic`, "Slideshow Options" |
 | Fullscreen | Button | `view-fullscreen-symbolic` "Fullscreen", `view-restore-symbolic` "Leave Fullscreen" |
 
-- Previous is unavailable on the first slide of a show that does not repeat, and
-  Next on its last. With Repeat on both always step: Next from the last slide begins
-  the show again, and Previous from the first goes to the last slide of the pass
-  before, or does nothing on the first pass.
+- Next is unavailable on the source's last slide in a show that does not repeat.
+  Previous is unavailable on the source's first slide, until the show has gone round
+  once: after that it goes from the first slide to the last of the pass before. A
+  show started from the viewer in the middle of its grid steps back to the items
+  before the one it began at, and its count says where in the grid it is.
 - **Hiding.** The header, the bar and the pointer fade after three seconds without
   the pointer moving, by the viewer's rule and timer, over every kind of slide, a
   sound included. They stay while the show is paused, while the pointer is over one
@@ -3320,11 +3341,11 @@ playing.
   where it is in the tree with `folder-loupe-symbolic` (11)
   ([decision 0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)): a
   saved search for sounds is a soundtrack that keeps itself. It plays in its saved
-  sort.
+  sort, and a regular one in its own order, whatever order its grid was last given.
 - Every collection is listed, whatever it holds: the app does not know
   which hold sounds. Choosing one that holds none plays no soundtrack, and a toast
   on the page says "“Hands” has no sounds to play" for five seconds; the row then
-  reads "None".
+  reads "None", nothing is kept, and the chooser next opens on No Soundtrack.
 - Choosing starts the soundtrack from its first sound when the show goes on.
   Choosing the one in use changes nothing, and No Soundtrack fades it out.
 - **The soundtrack** plays through a second player with no picture
@@ -3344,7 +3365,7 @@ playing.
 |---|---|
 | Pause or resume | Space; a click on the slide; the bar's button |
 | The next slide, the one before | Right, Left; Page Down, Page Up; the bar's buttons |
-| The first slide | Home |
+| The first slide of the source | Home |
 | Fullscreen, or leave it | F11; F; a double-click on the slide; the bar's button |
 | Louder, quieter; mute | Up, Down, a tenth each; M |
 | Leave the show | Escape; Alt+Left; the header's Back; the mouse's back button; the navigation view's back swipe |
@@ -3366,25 +3387,28 @@ playing.
 
 The page is popped and the window's fullscreen put back as it was.
 
-- **Started from a grid**, played in the grid's order: the grid is scrolled to the
-  item last shown and the focus is on its tile, as after the viewer. Shuffled, or
-  played from a collection's menu or a selection: the grid is as it was.
-- **Started from the viewer**, played in the grid's order: the viewer shows the
-  item and the page last shown. Shuffled: the item it showed.
+- **Started from a grid**, played in the grid's order and not yet gone round: the
+  grid is scrolled to the item last shown and the focus is on its tile, as after the
+  viewer. Shuffled, after a repeat, or played from a collection's menu or a
+  selection: the grid is as it was.
+- **Started from the viewer**, played in the grid's order and not yet gone round:
+  the viewer is at the item last shown (`GridModel::open` at its position), at its
+  first page. Otherwise: the item it showed.
 - **Repeat off**, after the last slide's time: the same as leaving by hand.
 - Nothing is asked, and nothing offers to save the show here
   (`design-gnome-saved-slideshows`).
 
 ### States of a slideshow
 
-([slideshow-states](mockups/gnome/slideshow-states.png)) Each is an `AdwStatusPage`
-on the page in the slide's place, with the header shown and the bar hidden.
+([slideshow-states](mockups/gnome/slideshow-states.png)) Each is on the page in the
+slide's place, an `AdwStatusPage` but for the first, with the header shown and the
+bar hidden. The soundtrack is paused under each.
 
 | State | Shows | Offers |
 |---|---|---|
 | The source is being read, for more than a second | An `AdwSpinner` alone (1) | Back |
-| Nothing to play (2) | `image-x-generic-symbolic`, "Nothing to Play", body "“Hands” holds no items" for a collection, "There are no items here" otherwise | Back |
-| The source cannot be read, or three slides in a row could not be shown (3) | `dialog-warning-symbolic`, "Slideshow Paused", body the reason ([Reasons in words](#reasons-in-words)) | "Try Again", which reads the source again and goes on from the item it was at |
+| Nothing to play (2) | `image-x-generic-symbolic`, "Nothing to Play", body "“Hands” holds no items" for a collection that is empty, "There is nothing here to play" otherwise: an empty source, or one gone through with every slide passed over (sounds alone with Play Item Sound off, say) | Back |
+| The source cannot be read, or three slides in a row could not be shown (3) | `dialog-warning-symbolic`, "Slideshow Paused", body the reason ([Reasons in words](#reasons-in-words)); for slides, "Some items could not be shown" | "Try Again", which reads the source again and goes on from the item it was at |
 | The right to view is gone | The page is popped with everything else the role took | |
 
 - One slide that cannot be shown is passed over without a word.
@@ -3404,8 +3428,8 @@ bar's Play is its icon alone.
 
 The Library and Viewer sections gain "Play Slideshow" (F5), and Library's "Reload"
 is Ctrl+R alone. A section Slideshow lists "Pause or Resume" (Space), "Next Slide"
-(Right), "Previous Slide" (Left), "First Slide" (Home), "Fullscreen" (F11), "Mute"
-(M) and "Stop" (Escape).
+(Right), "Previous Slide" (Left), "First Slide" (Home), "Fullscreen" (F11), "Volume Up"
+(Up), "Volume Down" (Down), "Mute" (M) and "Stop" (Escape).
 
 ### Starting copy of a slideshow
 
@@ -3415,8 +3439,9 @@ Slide", "Volume", "Mute", "Slideshow Options", "Fullscreen", "Leave Fullscreen",
 "Transition", "None", "Crossfade", "Slide", "Play Item Sound", "The sound of videos
 and sounds", "Longest Video or Sound", "No Limit", "30 Seconds", "1 Minute",
 "5 Minutes", "Soundtrack", "No Soundtrack", "Choose", "“Hands” has no sounds to
-play", "Nothing to Play", "“Hands” holds no items", "There are no items here",
-"Slideshow Paused", "Try Again", "Pause or Resume", "First Slide", "Stop".
+play", "Nothing to Play", "“Hands” holds no items", "There is nothing here to play",
+"Some items could not be shown",
+"Slideshow Paused", "Try Again", "Pause or Resume", "First Slide", "Volume Up", "Volume Down", "Stop".
 
 ## The Trash
 
@@ -3883,7 +3908,8 @@ absent for a role that may not do it.
 
 A smart collection is renamed, moved, reordered and deleted as a regular one is. It
 holds no collection and takes no item: nothing is dropped on it or filed into it, and
-it is not in the chooser. Making one and changing its search are
+it is not in the chooser, but where the chooser picks
+[a soundtrack](#the-soundtracks-chooser). Making one and changing its search are
 `design-gnome-search-building`'s.
 
 ### The Collections page
@@ -3993,7 +4019,10 @@ path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
 
 ### The chooser
 
-([collections-chooser](mockups/gnome/collections-chooser.png)) One dialog picks the
+([collections-chooser](mockups/gnome/collections-chooser.png)) One dialog picks a
+collection. A third use, choosing [a slideshow's soundtrack](#the-soundtracks-chooser),
+is described there, with what it changes: smart collections in the list, a first row
+"No Soundtrack", and no New Collection…. Its first two uses pick the
 collection that something goes into
 ([decision 0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)):
 Add to Collection… for items (1 to 5), and Move To… for collections (6, 7). An
@@ -4394,7 +4423,7 @@ several are tidied at once.
 - **When tags change**, from this window or another device, the lists the page shows
   are read again in place: open rows stay open, and a selected tag that is still there
   stays selected. The counts are as of that read; tagging items does not read them
-  again, and F5 or Ctrl+R does.
+  again, and Ctrl+R does (F5 too until M3).
 - The keys of a grid that have nothing to act on here do nothing: Shift+Ctrl+F, and
   the view options'. Ctrl+O, Shift+Ctrl+O, Shift+Ctrl+N and Ctrl+V do what they do at
   the top level of Tags.
@@ -4899,6 +4928,7 @@ What is built as this file says and nobody has yet seen with the real widget, on
 desktop.
 
 - Of [a slideshow](#a-slideshow), designed and not built, nothing has been seen:
+  whether an animation's return to its first frame can be told from glycin's frames;
   whether a `GtkStack` crossfades and slides between a picture and a video's
   paintable smoothly at the size of a 3440 px monitor; whether a video can be held
   at its first frame in a child that is not shown, when a player starts only while

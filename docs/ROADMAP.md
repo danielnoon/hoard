@@ -492,26 +492,26 @@ Built from `design-gnome-slideshow-playing`
 
 - [ ] `vm-slideshow` (large; after `vm-pages` and `vm-selection`):
   [core.md](design/core.md#a-slideshow)'s `SlideshowModel` made from a grid, a
-  selection, a collection and a viewer: reading its own ranges and the items of
-  several pages, the order a selection keeps, shuffling, passes and Repeat, what is
+  selection, a collection and a viewer: reading its own ranges and each item, the
+  first pass on its grid's snapshot, the order a selection keeps, shuffling, passes and Repeat, what is
   passed over, the timing rule, the settings changed in mid-show, `shown`; `hoard-dev
   slides`. Large for the sequence's state under steps, failures and a new pass.
 - [ ] `vm-soundtrack` (medium; after `vm-slideshow`): the soundtrack kept for each
   library, regular or smart, its tracks one at a time and round again, a collection
-  that is gone or without sounds; `hoard-dev soundtrack`.
+  that is gone or without sounds, and the collections' tree with smart ones in it; `hoard-dev soundtrack`.
 - [ ] `gnome-slideshow-page` (large; after `vm-slideshow` and `gnome-paged-viewer`):
   the slideshow's page with its header, the stack of two slides and its three
   transitions, each kind of slide timed, the wait, fullscreen entered and put back,
   the screen kept awake, and Escape. Started by F5 from a grid alone, with the
-  defaults. Large because it first finds whether a `GtkStack` turns smoothly between
+  defaults; F5 is taken from Reload here, which keeps Ctrl+R. Large because it first finds whether a `GtkStack` turns smoothly between
   a picture and a playing video and whether a video can be held ready unseen
   ([gnome-screens.md](design/gnome-screens.md#not-confirmed)), and comes back to the
   owner where it cannot.
 - [ ] `gnome-slideshow-start` (medium; after `gnome-slideshow-page`,
   `gnome-selection-actions` and `gnome-collections-page`): Play Slideshow in the
   content header, View Options, the action bar, the viewer's item menu and a
-  collection's menu; F5 taken from Reload; where the grid and the viewer are on
-  leaving; the states.
+  collection's menu; F5 in the viewer and while selecting; where the grid and the
+  viewer are on leaving; the states.
 - [ ] `gnome-slideshow-options` (medium; after `gnome-slideshow-start`): the control
   bar with its volume and the line of a video's progress, the hiding, Slideshow
   Options and the settings kept, the pointer and the keys, the narrow window and

@@ -147,10 +147,42 @@ desktop and no sound card:
 - `Playback.exe` with a window stops over SSH (`0xc000027b` in `Microsoft.UI.Xaml.dll`), so
   the window and `--auto` have never run.
 
+Seen in the virtual machine signed in to its desktop, 2026-12-30 (Windows 11 build 26300.10251,
+"Microsoft Basic Display Adapter", no graphics card), the program at 5756f81e:
+
+- With a USB sound card that plays to nowhere, all 27 files that can play opened, ran and landed
+  within 0.02 s of 15, 3 and 10.5 s, each seek in 5 to 150 ms. The text file named `.mp4` is
+  refused at opening. Only the spike's stream asked the server for anything.
+- **AV1 is black in the default mode** and the player reports it as playing: sound, clock, no
+  error. `Automatic` swaps libdav1d for FFmpeg's own `av1` decoder, which only a graphics card
+  can run, and never goes back (`CreateVideoStream` in FFmpegMediaSource.cpp, read 2026-12-30).
+  With `ForceFFmpegSoftwareDecoder` all four AV1 files show a picture. The app has to choose.
+- **The source must not be asked anything from the window's thread while it plays.** Its getters
+  wait for a lock it holds while a read waits; the spike's status line froze the window that way
+  until its stream timed out. With the names read once at opening, a server that answered
+  nothing for 10 s froze nothing (94 ms at most), and closing the file then took 19 ms, the stream closed
+  before the source.
+- The stream must finish its reads without the window's thread: FFmpegInteropX blocks on each.
+- **A stall is not reported**: the state stays `Playing`, with no `BufferingStarted`. A seek
+  into a stall gives `SeekCompleted` only when the bytes come.
+- **A cut answer and the damaged file both end as `MediaEnded`** at the full length, with no
+  error, also with `SkipErrors` 0. FFmpegInteropX takes a read's error for the end of the file.
+  The app's stream knows of the cut; nothing says the file is damaged, but the end comes early
+  against the clock. The next file played after each.
+- Two sound streams and two SubRip subtitles are listed with language and name, and switch;
+  Windows draws the subtitle. After playing, two nameless subtitle tracks are listed as well.
+- Speed 0.5 and 2 measured 0.50 and 2.00; `IsLoopingEnabled` wraps without `MediaEnded`; it
+  plays on minimised; the system's media controls pause and play it.
+- Without a sound card (first pass, program at f7d3edb5) all 8 sound files failed with
+  `0xC00D36FA`, and videos with sound played.
+- One copy: with BtbN's n8.1.3 `lgpl-shared` libraries the same files played, AV1 black by
+  default and shown in software there too.
+- CI's runner (`windows-2025`) has a desktop: the program at f7d3edb5 ran there with its window.
+
+Not seen: a graphics card, sound by ear, the owner's Windows machine.
+
 ## Next step
 
-Step 10, by the orchestrator. The program is built in the machine at
-`C:\hoard\spike\windows-playback\out\Playback\Playback.exe` (and `out\Playback-btbn`).
-In the signed-in session, `run.ps1 auto`, `run.ps1 software` and
-`run.ps1 auto -Program out\Playback-btbn` write their reports to `out\report\`. After a
-`reset`: `get-dotnet.ps1`, `build.ps1`, `one-copy.ps1`.
+Step 11: the owner runs the zip of the branch's latest `spike-windows-playback` run. Ask the owner
+about the damaged file, which cannot meet the fourth check as written. Then step 12. The
+machine is stopped with the build still in it: `reset` when the slice closes.

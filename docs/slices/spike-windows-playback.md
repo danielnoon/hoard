@@ -126,13 +126,31 @@ Approved by the owner, 2026-12-29, with: the machine's window opened only after 
 them, for them to sign in once; the .NET 10 SDK zip from Microsoft's download server
 unpacked inside the machine, never on Bazzite.
 
-Nothing built yet.
+Steps 1 to 9 are built (2026-12-29) in `spike/windows-playback/` and
+`.github/workflows/spike-windows-playback.yml`. Seen in the virtual machine over SSH, with no
+desktop and no sound card:
+
+- `build.ps1` makes and checks the 34 files and publishes the program (zip 229 MB, mostly the
+  Windows App SDK's own libraries).
+- `run.ps1 selftest`: the stream read every file byte for byte, a stalled read was cancelled,
+  a cut answer was an error, and FFmpegInteropX opened every file through it but the text file
+  named `.mp4` (`0x80004005`, no message).
+- The package's FFmpeg is n8.1.2, LGPL 2.1 or later, 46.7 MB of libraries, built with
+  `--disable-encoders --disable-programs`: it has none of `libsvtav1`, `libopus`,
+  `libwebp_anim` or `flac` to encode with.
+- `one-copy.ps1`, then the self-test: BtbN's `win64-lgpl-shared` n8.1.3 (2026-11-30, LGPL 3 or
+  later, the same seven names, 167.7 MB) loaded in their place, has the four encoders, and
+  opened the same files. The server's planned build is n9.1.
+- With no window, `MediaPlayer` played videos and sought to 15 s, and refused every
+  audio-only file with `0xC00D36FA` (no audio device). Now and then a file stayed `Paused`
+  after `Play()`; not looked into further, and not seen with a window yet.
+- `Playback.exe` with a window stops over SSH (`0xc000027b` in `Microsoft.UI.Xaml.dll`), so
+  the window and `--auto` have never run.
 
 ## Next step
 
-The implementer does steps 1 to 9: writes the program and the workflow, and builds it in the
-machine without a window (`cargo xtask windows-vm run`), as far as SSH allows: the media
-made and checked, the program published, the stream and the server exercised without a
-window. Then `stop`. The machine needs 8 GB: look at `free -m` before starting it, and
-return with a question if less than 9 GB is available. Steps 10 to 12 are the
-orchestrator's.
+Step 10, by the orchestrator. The program is built in the machine at
+`C:\hoard\spike\windows-playback\out\Playback\Playback.exe` (and `out\Playback-btbn`).
+In the signed-in session, `run.ps1 auto`, `run.ps1 software` and
+`run.ps1 auto -Program out\Playback-btbn` write their reports to `out\report\`. After a
+`reset`: `get-dotnet.ps1`, `build.ps1`, `one-copy.ps1`.

@@ -1591,10 +1591,9 @@ note = "GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: mov
 text = "Move focus"
 label = true
 
-[shortcut_move_focus_screen]
-note = "GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles"
-text = "Move focus by a screen"
-label = true
+[shortcut_move_focus_pages]
+note = "GNOME Keyboard Shortcuts dialog, the line under Move focus: what Page Up and Page Down do in the grid, move the focus by a screen of tiles"
+text = "Page Up and Page Down move by a screen"
 
 [shortcut_search_everywhere]
 note = "GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library"
@@ -2215,6 +2214,14 @@ label = true
 note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer"
 text = "Video and sound"
 label = true
+
+[shortcut_page_up]
+note = "GNOME Keyboard Shortcuts dialog, the line under Previous item: the Page Up key does it too, beside the Left key drawn in the row"
+text = "Or Page Up"
+
+[shortcut_page_down]
+note = "GNOME Keyboard Shortcuts dialog, the line under Next item: the Page Down key does it too, beside the Right key drawn in the row"
+text = "Or Page Down"
 
 [shortcut_previous]
 note = "GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item"

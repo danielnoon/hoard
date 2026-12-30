@@ -686,8 +686,8 @@
     <string name="shortcut_search_typing">Or just start typing</string>
     <!-- GNOME Keyboard Shortcuts dialog, what the arrow keys do in the grid: move the focus from tile to tile -->
     <string name="shortcut_move_focus">Move focus</string>
-    <!-- GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles -->
-    <string name="shortcut_move_focus_screen">Move focus by a screen</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the line under Move focus: what Page Up and Page Down do in the grid, move the focus by a screen of tiles -->
+    <string name="shortcut_move_focus_pages">Page Up and Page Down move by a screen</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library -->
     <string name="shortcut_search_everywhere">Search everywhere</string>
     <!-- GNOME the row above a search's grid, at its end, dimmed: the direction in force, in sentence capitals -->
@@ -956,6 +956,10 @@
     <string name="shortcuts_viewer">Viewer</string>
     <!-- GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer -->
     <string name="shortcuts_media">Video and sound</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the line under Previous item: the Page Up key does it too, beside the Left key drawn in the row -->
+    <string name="shortcut_page_up">Or Page Up</string>
+    <!-- GNOME Keyboard Shortcuts dialog, the line under Next item: the Page Down key does it too, beside the Right key drawn in the row -->
+    <string name="shortcut_page_down">Or Page Down</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item -->
     <string name="shortcut_previous">Previous item</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Page Down and Right do in the viewer: go to the next item -->

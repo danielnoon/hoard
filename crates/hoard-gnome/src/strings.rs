@@ -1689,9 +1689,9 @@ pub fn shortcut_move_focus() -> &'static str {
     "Move Focus"
 }
 
-/// GNOME Keyboard Shortcuts dialog, what Page Up and Page Down do in the grid: move the focus by a screen of tiles
-pub fn shortcut_move_focus_screen() -> &'static str {
-    "Move Focus by a Screen"
+/// GNOME Keyboard Shortcuts dialog, the line under Move focus: what Page Up and Page Down do in the grid, move the focus by a screen of tiles
+pub fn shortcut_move_focus_pages() -> &'static str {
+    "Page Up and Page Down move by a screen"
 }
 
 /// GNOME Keyboard Shortcuts dialog, what Shift+Ctrl+F does: search the whole library
@@ -2362,6 +2362,16 @@ pub fn shortcuts_viewer() -> &'static str {
 /// GNOME Keyboard Shortcuts dialog, the title of the section of keys of a video and a sound in the viewer
 pub fn shortcuts_media() -> &'static str {
     "Video and Sound"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the line under Previous item: the Page Up key does it too, beside the Left key drawn in the row
+pub fn shortcut_page_up() -> &'static str {
+    "Or Page Up"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the line under Next item: the Page Down key does it too, beside the Right key drawn in the row
+pub fn shortcut_page_down() -> &'static str {
+    "Or Page Down"
 }
 
 /// GNOME Keyboard Shortcuts dialog, what Page Up and Left do in the viewer: go to the previous item

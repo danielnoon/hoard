@@ -1816,8 +1816,9 @@ build, medians of five:
 | `all`, the oldest of All | 0.37 s | 0.53 s | 0.48 s |
 
 An undo by `items` takes about as long as its change (1.15 to 1.77 s over the scattered
-items). Every median is within the budget, but of the 90 changes timed two were over it,
-undos of `trashed` at 2.02 and 2.34 s. Items that lie together, as those of one import do,
+items). The budget is judged by the medians (the owner's choice, 2026-12-29), which are
+all within it; of the 90 changes timed two were over it, undos of `trashed` at 2.02 and
+2.34 s. Items that lie together, as those of one import do,
 cost a third of items scattered over the whole library.
 
 **Edits over a selection** (designed by `design-gnome-selection-edits` on 2026-12-28,

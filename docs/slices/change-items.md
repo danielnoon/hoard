@@ -146,7 +146,7 @@ finish-slice, 2026-12-29:
   the plan test's lack of statistics (the server gathers none), a new trashed date after an
   undone restore (as one item's undo has it).
 - The budget: every median is under 2 s; 2 of the 90 timed changes were over it, undos of
-  `trashed` at 2.02 and 2.34 s. Put to the owner.
+  `trashed` at 2.02 and 2.34 s. The owner, 2026-12-29: met, judged by medians.
 - Step 2 (CI) waits for the round.
 
 ## Next step

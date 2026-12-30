@@ -11,7 +11,8 @@ pub mod values;
 use std::fmt;
 
 use hoard_api::{
-    ErrorCode, GridAnswer, GridIds, GridOnly, GridRange, QueryMistake, SearchScope, Sort,
+    ErrorCode, GridAnswer, GridIds, GridOnly, GridRange, QueryMistake, SearchScope, SearchWithin,
+    Sort,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
@@ -179,6 +180,52 @@ fn scope_condition(
     })
 }
 
+/// The condition over `items` of the query's matches in the scope, as `actor` sees them,
+/// once the scope and the query are checked, its values bound in `parameters`.
+fn matches(
+    connection: &Connection,
+    query: &str,
+    scope: SearchScope,
+    utc_offset: i32,
+    actor: Actor,
+    parameters: &mut Vec<Value>,
+) -> Result<String, Error> {
+    let scope = scope_condition(connection, scope, parameters)?;
+    let checked = check(connection, query, utc_offset)?;
+    Ok(conditions(scope, checked.as_ref(), actor, parameters))
+}
+
+/// What follows [`matches`] to leave out what the snapshot `until` does.
+fn bounded(until: i64, parameters: &mut Vec<Value>) -> String {
+    format!(" AND items.added_at <= {}", bind(parameters, until.into()))
+}
+
+/// The condition over `items` that holds for exactly what [`search`] answers of the same
+/// request within the snapshot `until`, whatever its range, its values bound in
+/// `parameters`. The sort is checked as [`search`] checks it; it changes nothing, since
+/// a search's snapshot is of the added date in every sort.
+pub(crate) fn holds(
+    connection: &Connection,
+    within: &SearchWithin,
+    sort: Option<&Sort>,
+    until: i64,
+    actor: Actor,
+    parameters: &mut Vec<Value>,
+) -> Result<String, Error> {
+    if let Some(sort) = sort {
+        resolve_sort(connection, sort)?.map_err(Error::Invalid)?;
+    }
+    let matches = matches(
+        connection,
+        &within.q,
+        within.scope,
+        within.utc_offset,
+        actor,
+        parameters,
+    )?;
+    Ok(matches + &bounded(until, parameters))
+}
+
 /// `sort` resolved as a search offers it: any field sort or random, a key the library
 /// has. The reason when it is not.
 pub fn resolve_sort(
@@ -220,9 +267,14 @@ pub fn search(
         None => default_sort.clone(),
     };
     let mut parameters = Vec::new();
-    let scope = scope_condition(connection, request.scope, &mut parameters)?;
-    let checked = check(connection, &request.query, request.utc_offset)?;
-    let conditions = conditions(scope, checked.as_ref(), actor, &mut parameters);
+    let conditions = matches(
+        connection,
+        &request.query,
+        request.scope,
+        request.utc_offset,
+        actor,
+        &mut parameters,
+    )?;
 
     // The statements' text varies with the query, so they are not cached.
     let until = match request.until {
@@ -254,10 +306,7 @@ pub fn search(
             }),
         });
     };
-    let bound = format!(
-        " AND items.added_at <= {}",
-        bind(&mut parameters, until.into())
-    );
+    let bound = bounded(until, &mut parameters);
     let total: i64 = connection.query_row(
         &format!("SELECT count(*) FROM items WHERE {conditions}{bound}"),
         params_from_iter(&parameters),

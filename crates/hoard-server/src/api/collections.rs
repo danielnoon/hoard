@@ -301,6 +301,7 @@ pub async fn change_items(
                     });
                     events.items_changed(ItemsChange {
                         items: touched.iter().map(|(item, _)| *item).collect(),
+                        many: false,
                         places,
                         device: Some(device),
                         hidden: sensitive,

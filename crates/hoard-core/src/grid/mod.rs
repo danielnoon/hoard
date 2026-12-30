@@ -1019,6 +1019,7 @@ async fn follow_events(
                 items,
                 places,
                 device,
+                ..
             }) => inner.items_changed(&items, &places, device),
             Update::Event(ServerEvent::TagsChanged { device }) => {
                 inner.notice_changed(Notice::Tags, device)

@@ -503,6 +503,100 @@ pub struct ItemStateChange {
     pub trashed: Option<bool>,
 }
 
+/// The most items a [`Selection`] names one by one, in `items` or in `except`.
+pub const SELECTION_IDS: usize = 100_000;
+
+/// The items a request acts on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Selection {
+    /// These items, at most 100,000 ([`SELECTION_IDS`]).
+    Items(Vec<ItemId>),
+    /// Everything a grid holds, less some.
+    All(Everything),
+}
+
+/// Everything a grid holds for the caller when the request is carried out, as the grid's
+/// own range reads it, less `except`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Everything {
+    /// Which grid.
+    pub r#in: Within,
+    /// The sort the grid was read with, which says what `until` bounds; the grid's
+    /// default when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    /// The `until` the grid's range was answered: what came after it is left out.
+    pub until: i64,
+    /// The items left out, at most 100,000 ([`SELECTION_IDS`]). One the grid does not hold is
+    /// ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<ItemId>,
+}
+
+/// The grid an [`Everything`] is of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Within {
+    /// All, the Inbox or the Trash.
+    Place { place: Place },
+    /// The items carrying the tag itself.
+    Tag { tag: TagId },
+    /// A collection's items.
+    Collection {
+        collection: CollectionId,
+        /// The query the grid of a smart collection was read by, required for one: when
+        /// the collection's is another by now, nothing is changed and the answer is
+        /// `result_changed`. A regular collection takes none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        query: Option<String>,
+        /// For a smart collection, as [`CollectionItemsQuery::utc_offset`].
+        #[serde(default)]
+        utc_offset: i32,
+    },
+    /// A search's matches.
+    Search { search: SearchWithin },
+}
+
+/// The search an [`Everything`] is of, each part as [`SearchQuery`] has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SearchWithin {
+    #[serde(default)]
+    pub q: String,
+    #[serde(default)]
+    pub scope: SearchScope,
+    #[serde(default)]
+    pub utc_offset: i32,
+}
+
+/// What `PATCH /api/items` changes: `of`, the items, and exactly one change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SelectionChange {
+    pub of: Selection,
+    /// Put the items in the Inbox, or take them out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox: Option<bool>,
+    /// Mark the items sensitive or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitive: Option<bool>,
+    /// Move the items to the Trash, or restore them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trashed: Option<bool>,
+}
+
+/// What a change over a selection did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ItemsChanged {
+    /// How many items it changed: those that were not already as asked.
+    pub count: u64,
+    /// Those items, in no promised order, so that the opposite change over them undoes
+    /// this one; null when they are more than 100,000 ([`SELECTION_IDS`]).
+    pub changed: Option<Vec<ItemId>>,
+}
+
 /// A tag's ID. Never given again once the tag is gone.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, ToSchema,
@@ -1679,7 +1773,12 @@ pub enum ServerEvent {
     /// Items changed. A grid of one of `places` may have changed; an item on screen
     /// among `items` should be fetched again.
     ItemsChanged {
+        /// The items, at most 500; empty when `many`.
         items: Vec<ItemId>,
+        /// Whether the change is of too many items to name: every grid of `places` may
+        /// have changed, and any item on screen. Left out when false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        many: bool,
         /// The places the items were in before the change or are in after it.
         places: Vec<Place>,
         /// The device that made the change, or null for the server's own work.
@@ -1874,6 +1973,9 @@ pub enum ErrorCode {
     NotConvertible,
     /// The item is not in the Trash, and only an item there can be deleted for good.
     NotTrashed,
+    /// The smart collection a selection names has another query by now, so what it holds
+    /// is not what was selected.
+    ResultChanged,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -2088,6 +2190,7 @@ mod tests {
             ErrorCode::NotMedia,
             ErrorCode::NotConvertible,
             ErrorCode::NotTrashed,
+            ErrorCode::ResultChanged,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);
@@ -2312,10 +2415,129 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_change_wire_forms() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        let change = |of| SelectionChange {
+            of,
+            inbox: Some(false),
+            sensitive: None,
+            trashed: None,
+        };
+        let everything = |within| {
+            change(Selection::All(Everything {
+                r#in: within,
+                sort: None,
+                until: 5,
+                except: vec![],
+            }))
+        };
+        for (value, json) in [
+            (
+                change(Selection::Items(vec![id])),
+                json!({"of": {"items": [id.to_string()]}, "inbox": false}),
+            ),
+            (
+                everything(Within::Place {
+                    place: Place::Trash,
+                }),
+                json!({"of": {"all": {"in": {"place": "trash"}, "until": 5}}, "inbox": false}),
+            ),
+            (
+                everything(Within::Tag { tag: TagId(3) }),
+                json!({"of": {"all": {"in": {"tag": 3}, "until": 5}}, "inbox": false}),
+            ),
+            (
+                everything(Within::Collection {
+                    collection: CollectionId(4),
+                    query: Some("cat".into()),
+                    utc_offset: 60,
+                }),
+                json!({"of": {"all": {
+                    "in": {"collection": 4, "query": "cat", "utc_offset": 60}, "until": 5,
+                }}, "inbox": false}),
+            ),
+            (
+                everything(Within::Search {
+                    search: SearchWithin {
+                        q: "cat".into(),
+                        scope: SearchScope::Tag(TagId(1)),
+                        utc_offset: 0,
+                    },
+                }),
+                json!({"of": {"all": {
+                    "in": {"search": {"q": "cat", "scope": "tag:1", "utc_offset": 0}}, "until": 5,
+                }}, "inbox": false}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&value).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<SelectionChange>(json).unwrap(),
+                value
+            );
+        }
+    }
+
+    #[test]
+    fn a_selection_change_refuses_what_it_does_not_know_at_any_level() {
+        let all = |within: Value| json!({"of": {"all": {"in": within, "until": 5}}, "inbox": true});
+        for good in [
+            all(json!({"place": "all"})),
+            all(json!({"collection": 1})),
+            all(json!({"search": {}})),
+        ] {
+            assert!(
+                serde_json::from_value::<SelectionChange>(good.clone()).is_ok(),
+                "{good}"
+            );
+        }
+        for bad in [
+            json!({"inbox": true}),
+            json!({"of": {"items": []}, "title": "x"}),
+            json!({"of": {}, "inbox": true}),
+            json!({"of": {"some": []}, "inbox": true}),
+            json!({"of": {"items": [], "x": 1}, "inbox": true}),
+            json!({"of": {"items": [], "all": {"in": {"place": "all"}, "until": 5}}}),
+            json!({"of": {"all": {"in": {"place": "all"}}}, "inbox": true}),
+            json!({"of": {"all": {"until": 5}}, "inbox": true}),
+            json!({"of": {"all": {"in": {"place": "all"}, "until": 5, "x": 1}}}),
+            all(json!({})),
+            all(json!({"place": "all", "x": 1})),
+            all(json!({"place": "all", "tag": 1})),
+            all(json!({"tag": 1, "query": "cat"})),
+            all(json!({"collection": 1, "place": "all"})),
+            all(json!({"collection": 1, "x": 1})),
+            all(json!({"search": {"q": "", "x": 1}})),
+            all(json!({"search": {"q": "", "sort": "added:asc"}})),
+            all(json!({"search": {}, "place": "all"})),
+        ] {
+            assert!(
+                serde_json::from_value::<SelectionChange>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_notice_says_many_only_when_it_is() {
+        let many = ServerEvent::ItemsChanged {
+            items: vec![],
+            many: true,
+            places: vec![Place::All],
+            device: None,
+        };
+        let json = json!({
+            "type": "items_changed", "items": [], "many": true, "places": ["all"], "device": null,
+        });
+        assert_eq!(serde_json::to_value(&many).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ServerEvent>(json).unwrap(), many);
+    }
+
+    #[test]
     fn server_event_wire_forms() {
         let id = ItemId::new_v7(1_000, [0; 10]);
         let changed = ServerEvent::ItemsChanged {
             items: vec![id],
+            many: false,
             places: vec![Place::All, Place::Inbox],
             device: Some(3),
         };
@@ -2332,6 +2554,7 @@ mod tests {
         );
         let by_server = ServerEvent::ItemsChanged {
             items: vec![id],
+            many: false,
             places: vec![Place::Trash],
             device: None,
         };

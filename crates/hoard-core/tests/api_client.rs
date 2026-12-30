@@ -4,8 +4,9 @@
 //! returns.
 
 use hoard_api::{
-    API_VERSION, CodeKind, CodeStatus, DeviceChange, ErrorCode, GridQuery, InviteRequest, ItemId,
-    ItemStateChange, ProveRequest, Role, UserChange,
+    API_VERSION, CodeKind, CodeStatus, DeviceChange, ErrorCode, Everything, GridQuery,
+    InviteRequest, ItemId, ItemStateChange, Place, ProveRequest, Role, Selection, SelectionChange,
+    UserChange, Within,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace};
 use hoard_core::http::HttpError;
@@ -220,12 +221,42 @@ async fn calls_every_operation(harness: &Harness, client: &ApiClient, way: Way) 
     let item = client.item(id).await.unwrap();
     assert!(!item.inbox && item.trashed_at.is_some());
     assert_eq!(
-        client.grid(GridPlace::Trash, query).await.unwrap().items[0].id,
+        client
+            .grid(GridPlace::Trash, query.clone())
+            .await
+            .unwrap()
+            .items[0]
+            .id,
         id
     );
     assert_eq!(
         refusal(client.item(ItemId::new_v7(1, [7; 10])).await),
         (404, ErrorCode::NotFound)
+    );
+
+    // A change over a selection, and its undo.
+    let id = harness.add_item().await;
+    let change = |of, trashed| SelectionChange {
+        of,
+        inbox: None,
+        sensitive: None,
+        trashed: Some(trashed),
+    };
+    let until = client.grid(GridPlace::All, query).await.unwrap().until;
+    let everything = Selection::All(Everything {
+        r#in: Within::Place { place: Place::All },
+        sort: None,
+        until: until.expect("All holds the item"),
+        except: vec![],
+    });
+    let done = client.change_items(change(everything, true)).await.unwrap();
+    let changed = done.changed.expect("few enough to name");
+    assert_eq!(done.count, changed.len() as u64);
+    assert!(changed.contains(&id), "{changed:?}");
+    let undo = change(Selection::Items(changed.clone()), false);
+    assert_eq!(
+        client.change_items(undo).await.unwrap().count,
+        changed.len() as u64
     );
 
     // Deleting an item for good: only from the Trash.

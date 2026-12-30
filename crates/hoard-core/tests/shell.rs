@@ -472,6 +472,7 @@ async fn the_inbox_count_follows_the_server_without_a_reload() {
             .events
             .items_changed(hoard_server::events::ItemsChange {
                 items: vec![id],
+                many: false,
                 places: vec![hoard_api::Place::All, hoard_api::Place::Inbox],
                 device: None,
                 hidden: false,

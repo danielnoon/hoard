@@ -886,6 +886,7 @@ mod tests {
     fn changed() -> Update {
         Update::Event(ServerEvent::ItemsChanged {
             items: Vec::new(),
+            many: false,
             places: Vec::new(),
             device: None,
         })

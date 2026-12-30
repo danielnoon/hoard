@@ -35,12 +35,13 @@ use crate::network::Sharing;
 use crate::thumbnails::Thumbnails;
 use crate::uploads::Uploads;
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::{Method, Uri};
 use hoard_api::ErrorCode;
 use tokio::sync::watch;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::openapi::{ComponentsBuilder, InfoBuilder, OpenApi, OpenApiBuilder};
-use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
 use utoipa_axum::routes;
 
 use boundary::{Boundary, Requirements};
@@ -197,6 +198,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::inbox))
         .routes(routes!(items::trash))
         .routes(routes!(items::commit))
+        // Its body alone holds a selection's IDs, so its limit is larger than the others'.
+        .routes(routes!(items::change_items).layer(DefaultBodyLimit::max(items::SELECTION_BODY)))
         .routes(routes!(items::processing))
         .routes(routes!(items::get, items::change, trash::delete))
         .routes(routes!(items::change_tags))

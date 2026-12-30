@@ -1049,6 +1049,62 @@
             ]
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Changes one thing for every item of a selection, in one write, all or none: puts them\nin the Inbox or takes them out, marks them sensitive or not, moves them to the Trash\nor restores them. The body has `of` and exactly one change. The selection is resolved\nin the same write. Passed over, with no error and nothing in the answer that says so:\nan item already as asked, an ID that is no item, and an item the caller does not see.\nAnswers what it changed, so that the opposite change over those items undoes it. The\nchange is told to every event stream that may see the items.",
+        "operationId": "change_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsChanged"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`result_changed`: the smart collection's query is another by now, and nothing is changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "triage"
+            ]
+          }
+        ]
       }
     },
     "/api/items/processing": {
@@ -3902,8 +3958,43 @@
           "stopping",
           "not_media",
           "not_convertible",
-          "not_trashed"
+          "not_trashed",
+          "result_changed"
         ]
+      },
+      "Everything": {
+        "type": "object",
+        "description": "Everything a grid holds for the caller when the request is carried out, as the grid's\nown range reads it, less `except`.",
+        "required": [
+          "in",
+          "until"
+        ],
+        "properties": {
+          "except": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "The items left out, at most 100,000 ([`SELECTION_IDS`]). One the grid does not hold is\nignored."
+          },
+          "in": {
+            "$ref": "#/components/schemas/Within",
+            "description": "Which grid."
+          },
+          "sort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sort the grid was read with, which says what `until` bounds; the grid's\ndefault when left out."
+          },
+          "until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `until` the grid's range was answered: what came after it is left out."
+          }
+        },
+        "additionalProperties": false
       },
       "Field": {
         "type": "object",
@@ -4543,6 +4634,31 @@
         },
         "additionalProperties": false
       },
+      "ItemsChanged": {
+        "type": "object",
+        "description": "What a change over a selection did.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "changed": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "Those items, in no promised order, so that the opposite change over them undoes\nthis one; null when they are more than 100,000 ([`SELECTION_IDS`])."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many items it changed: those that were not already as asked.",
+            "minimum": 0
+          }
+        }
+      },
       "ItemsMove": {
         "type": "object",
         "description": "Items to move within a regular collection.",
@@ -5039,6 +5155,96 @@
           "admin"
         ]
       },
+      "SearchScope": {
+        "type": "string",
+        "description": "Where a search looks: `all`, the whole library; `inbox`; `tag:{id}`, the items carrying the tag or any tag beneath it; `collection:{id}`, the items in the regular collection or any collection beneath it.",
+        "pattern": "^(all|inbox|tag:[0-9]+|collection:[0-9]+)$"
+      },
+      "SearchWithin": {
+        "type": "object",
+        "description": "The search an [`Everything`] is of, each part as [`SearchQuery`] has it.",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/SearchScope"
+          },
+          "utc_offset": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Selection": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "These items, at most 100,000 ([`SELECTION_IDS`]).",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ItemId"
+                },
+                "description": "These items, at most 100,000 ([`SELECTION_IDS`])."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Everything a grid holds, less some.",
+            "required": [
+              "all"
+            ],
+            "properties": {
+              "all": {
+                "$ref": "#/components/schemas/Everything",
+                "description": "Everything a grid holds, less some."
+              }
+            }
+          }
+        ],
+        "description": "The items a request acts on."
+      },
+      "SelectionChange": {
+        "type": "object",
+        "description": "What `PATCH /api/items` changes: `of`, the items, and exactly one change.",
+        "required": [
+          "of"
+        ],
+        "properties": {
+          "inbox": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Put the items in the Inbox, or take them out."
+          },
+          "of": {
+            "$ref": "#/components/schemas/Selection"
+          },
+          "sensitive": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Mark the items sensitive or not."
+          },
+          "trashed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Move the items to the Trash, or restore them."
+          }
+        },
+        "additionalProperties": false
+      },
       "ServerEvent": {
         "oneOf": [
           {
@@ -5062,7 +5268,12 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/ItemId"
-                }
+                },
+                "description": "The items, at most 500; empty when `many`."
+              },
+              "many": {
+                "type": "boolean",
+                "description": "Whether the change is of too many items to name: every grid of `places` may\nhave changed, and any item on screen. Left out when false."
               },
               "places": {
                 "type": "array",
@@ -5827,6 +6038,71 @@
             "minimum": 0
           }
         }
+      },
+      "Within": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "All, the Inbox or the Trash.",
+            "required": [
+              "place"
+            ],
+            "properties": {
+              "place": {
+                "$ref": "#/components/schemas/Place"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The items carrying the tag itself.",
+            "required": [
+              "tag"
+            ],
+            "properties": {
+              "tag": {
+                "$ref": "#/components/schemas/TagId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A collection's items.",
+            "required": [
+              "collection"
+            ],
+            "properties": {
+              "collection": {
+                "$ref": "#/components/schemas/CollectionId"
+              },
+              "query": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The query the grid of a smart collection was read by, required for one: when\nthe collection's is another by now, nothing is changed and the answer is\n`result_changed`. A regular collection takes none."
+              },
+              "utc_offset": {
+                "type": "integer",
+                "format": "int32",
+                "description": "For a smart collection, as [`CollectionItemsQuery::utc_offset`]."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A search's matches.",
+            "required": [
+              "search"
+            ],
+            "properties": {
+              "search": {
+                "$ref": "#/components/schemas/SearchWithin"
+              }
+            }
+          }
+        ],
+        "description": "The grid an [`Everything`] is of."
       }
     },
     "securitySchemes": {

@@ -4,10 +4,11 @@ use hoard_api::{
     CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
     CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
     Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
-    GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, Me,
-    NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, Proof, ProveRequest,
-    SearchQuery, ServerInfo, Sharing, SharingChange, Tag, TagChange, TagId, TagRange, TagRef,
-    TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
+    GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
+    ItemsChanged, Me, NewCollection, NewField, NewTag, PairedDevice, ProcessingItems, Proof,
+    ProveRequest, SearchQuery, SelectionChange, ServerInfo, Sharing, SharingChange, Tag, TagChange,
+    TagId, TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode,
+    User, UserChange,
 };
 use serde::Serialize;
 
@@ -46,6 +47,7 @@ pub const OPERATIONS: &[&str] = &[
     "prove",
     "get",
     "change_item",
+    "change_items",
     "all",
     "inbox",
     "trash",
@@ -538,6 +540,13 @@ impl ApiClient {
         };
         self.call(Get, &with_query("/api/search", &query)?, None)
             .await
+    }
+
+    /// `change_items`: changes one thing for every item of a selection in one write;
+    /// answers what it changed. A smart collection whose query is another by now is
+    /// refused `result_changed`.
+    pub async fn change_items(&self, change: SelectionChange) -> Result<ItemsChanged, ClientError> {
+        self.call(Patch, "/api/items", json_body(&change)?).await
     }
 
     /// `delete_item`: deletes for good an item that is in the Trash; one that is not is

@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, GridAnswer,
-    GridQuery, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ProcessingItems,
-    Sort, TagRef,
+    GridQuery, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsChanged,
+    ProcessingItems, SELECTION_IDS, SelectionChange, Sort, TagRef,
 };
 use rusqlite::OptionalExtension;
 
@@ -19,7 +19,8 @@ use crate::events::ItemsChange;
 use crate::fields;
 use crate::ingest;
 use crate::items::grid::{GridRequest, Place, grid, unseen};
-use crate::items::{self, Actor, Error, NewVersion, State as ItemState};
+use crate::items::selection::{self, Change};
+use crate::items::{self, Actor, Error, NewVersion, places_of};
 use crate::tags;
 use crate::uploads::{UploadId, rows};
 
@@ -558,6 +559,7 @@ async fn run(
                 };
                 events.items_changed(ItemsChange {
                     items: vec![change.item],
+                    many: false,
                     places,
                     device: Some(device),
                     hidden,
@@ -645,6 +647,7 @@ pub async fn change_tags(
                 if *changed && !item_state.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
+                        many: false,
                         places: item_state.places(),
                         device: Some(device),
                         hidden: item_state.sensitive,
@@ -697,6 +700,7 @@ pub async fn change_fields(
                 if *changed && !item_state.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
+                        many: false,
                         places: item_state.places(),
                         device: Some(device),
                         hidden: item_state.sensitive,
@@ -761,6 +765,7 @@ pub async fn change(
                 if before != after && !after.processing {
                     events.items_changed(ItemsChange {
                         items: vec![id],
+                        many: false,
                         places: places_of(before, after),
                         device: Some(device),
                         hidden: before.sensitive && after.sensitive,
@@ -772,15 +777,66 @@ pub async fn change(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The places an item was in before a change or is in after it, each once, in the order
-/// All, the Inbox, the Trash.
-fn places_of(before: &ItemState, after: &ItemState) -> Vec<hoard_api::Place> {
-    use hoard_api::Place::{All, Inbox, Trash};
-    let (before, after) = (before.places(), after.places());
-    [All, Inbox, Trash]
-        .into_iter()
-        .filter(|place| before.contains(place) || after.contains(place))
-        .collect()
+/// The largest body [`change_items`] takes: [`SELECTION_IDS`] IDs as JSON, each 39 bytes
+/// with its quotes and comma, with room for a client that puts space between them and for
+/// the rest of the body.
+pub(super) const SELECTION_BODY: usize = SELECTION_IDS * 64 + 64 * 1024;
+
+/// Changes one thing for every item of a selection, in one write, all or none: puts them
+/// in the Inbox or takes them out, marks them sensitive or not, moves them to the Trash
+/// or restores them. The body has `of` and exactly one change. The selection is resolved
+/// in the same write. Passed over, with no error and nothing in the answer that says so:
+/// an item already as asked, an ID that is no item, and an item the caller does not see.
+/// Answers what it changed, so that the opposite change over those items undoes it. The
+/// change is told to every event stream that may see the items.
+#[utoipa::path(
+    patch,
+    path = "/items",
+    operation_id = "change_items",
+    tag = "items",
+    security(("device" = ["triage"])),
+    request_body = SelectionChange,
+    responses(
+        (status = 200, description = "What was changed", body = ItemsChanged),
+        (status = 409, description = "`result_changed`: the smart collection's query is another by now, and nothing is changed", body = ApiError),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn change_items(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(body): Body<SelectionChange>,
+) -> Result<Json<ItemsChanged>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let change = match (body.inbox, body.sensitive, body.trashed) {
+        (Some(inbox), None, None) => Change::Inbox(inbox),
+        (None, Some(sensitive), None) => Change::Sensitive(sensitive),
+        (None, None, Some(trashed)) => Change::Trashed(trashed),
+        _ => {
+            return Err(ApiFailure::new(
+                ErrorCode::InvalidRequest,
+                "a change over a selection is exactly one of inbox, sensitive and trashed",
+            ));
+        }
+    };
+    let changed = state
+        .write_and_publish(
+            move |tx| {
+                let resolved = selection::resolve(tx, &body.of, actor)?;
+                Ok::<_, selection::Error>(selection::change_state(tx, resolved, change, actor)?)
+            },
+            move |events, changed| {
+                for notice in changed.notices(device) {
+                    events.items_changed(notice);
+                }
+            },
+        )
+        .await?;
+    Ok(Json(ItemsChanged {
+        count: changed.count,
+        changed: changed.ids,
+    }))
 }
 
 impl From<items::Item> for Item {

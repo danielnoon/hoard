@@ -27,6 +27,9 @@ pub const BUFFER: usize = 1024;
 /// anything between can tell a quiet stream from a dead one.
 pub const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
+/// The most items a notice of a change over a selection names.
+pub const MOST_NAMED: usize = 500;
+
 /// The hub. Clones share it.
 #[derive(Clone, Debug)]
 pub struct Events {
@@ -72,7 +75,10 @@ pub struct Published {
 /// A change to items, for [`Events::items_changed`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ItemsChange {
+    /// The items; none when `many`.
     pub items: Vec<ItemId>,
+    /// Whether the change is of more than [`MOST_NAMED`] items, which are not named.
+    pub many: bool,
     /// The places the items were in before the change or are in after it.
     pub places: Vec<Place>,
     /// The device that made the change; `None` for the server's own work.
@@ -154,6 +160,7 @@ impl Events {
     pub fn items_changed(&self, change: ItemsChange) {
         let ItemsChange {
             items,
+            many,
             places,
             device,
             hidden,
@@ -161,6 +168,7 @@ impl Events {
         self.publish(
             ServerEvent::ItemsChanged {
                 items,
+                many,
                 places,
                 device,
             },
@@ -510,6 +518,7 @@ mod tests {
     fn change(n: u8) -> ItemsChange {
         ItemsChange {
             items: vec![ItemId::new_v7(u64::from(n), [n; 10])],
+            many: false,
             places: vec![Place::All],
             device: Some(i64::from(n)),
             hidden: false,
@@ -526,6 +535,7 @@ mod tests {
         } = change(n);
         ServerEvent::ItemsChanged {
             items,
+            many: false,
             places,
             device,
         }
@@ -574,6 +584,7 @@ mod tests {
         let own = ItemId::new_v7(0, random);
         events.items_changed(ItemsChange {
             items: vec![own],
+            many: false,
             places: vec![Place::All],
             device: None,
             hidden: false,
@@ -633,6 +644,7 @@ mod tests {
             published.event,
             ServerEvent::ItemsChanged {
                 items: hidden.items,
+                many: false,
                 places: vec![Place::Inbox, Place::Trash],
                 device: None,
             }

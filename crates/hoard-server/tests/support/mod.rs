@@ -298,6 +298,7 @@ impl TestServer {
         let id = ItemId::new_v7(0, random);
         self.hub().items_changed(ItemsChange {
             items: vec![id],
+            many: false,
             places: vec![Place::All],
             device: None,
             hidden: false,

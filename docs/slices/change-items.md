@@ -135,8 +135,9 @@ items it touched.
 
 ## State
 
-Approved by the owner, 2026-12-29 (ahead, while grid-answers was being built).
+Being implemented, 2026-12-29. Steps 1 to 7 are done: the types, the resolver, the write,
+the notices, the endpoint, the core's call and `hoard-dev items-change`, with their tests.
 
 ## Next step
 
-Step 1 of the plan.
+Step 8 of the plan, the measurement, then step 9, the documents.

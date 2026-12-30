@@ -323,6 +323,7 @@ fn announce(events: &Events, batch: &Batch, device: Option<i64>) {
         if !items.is_empty() {
             events.items_changed(ItemsChange {
                 items,
+                many: false,
                 places: vec![Place::Trash],
                 device,
                 hidden,
@@ -809,6 +810,7 @@ mod tests {
         let sentinel = ItemId::new_v7(0, [0xee; 10]);
         hub.items_changed(ItemsChange {
             items: vec![sentinel],
+            many: false,
             places: vec![Place::All],
             device: None,
             hidden: false,
@@ -878,6 +880,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![plain],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },
@@ -886,6 +889,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![hidden],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },
@@ -936,6 +940,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![ready, processing[0]],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },
@@ -944,6 +949,7 @@ mod tests {
                 (
                     ServerEvent::ItemsChanged {
                         items: vec![processing[1]],
+                        many: false,
                         places: vec![Place::Trash],
                         device: Some(7),
                     },

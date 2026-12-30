@@ -18,8 +18,8 @@ use hoard_api::{
     ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
     CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
     InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection,
-    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, ServerEvent, SmartQuery, Sort,
-    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
+    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, SelectionChange, ServerEvent,
+    SmartQuery, Sort, TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -380,6 +380,13 @@ enum Command {
         /// Prints the range's item IDs alone.
         #[arg(long)]
         ids: bool,
+    },
+    /// Changes every item of a selection; BODY is a `SelectionChange` as JSON, for example
+    /// '{"of":{"items":["<item id>"]},"inbox":false}' or
+    /// '{"of":{"all":{"in":{"place":"trash"},"until":<until>}},"trashed":false}'. Prints
+    /// what it changed.
+    ItemsChange {
+        body: String,
     },
     /// Changes a collection's items; BODY is a `CollectionItemsChange` as JSON, for
     /// example '{"add":["<item id>"],"move":{"items":["<item id>"],"before":null}}'.
@@ -971,6 +978,10 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             } else {
                 value(&client.collection_items(id, query).await?)
             }
+        }
+        Command::ItemsChange { body } => {
+            let change: SelectionChange = json_arg(&body)?;
+            value(&client.change_items(change).await?)
         }
         Command::CollectionItemsChange { id, body } => {
             let change: CollectionItemsChange = json_arg(&body)?;
@@ -2180,6 +2191,7 @@ mod tests {
         let item = hoard_api::ItemId::new_v7(1, [7; 10]);
         let changed = ServerEvent::ItemsChanged {
             items: vec![item],
+            many: false,
             places: vec![hoard_api::Place::Inbox],
             device: Some(3),
         };

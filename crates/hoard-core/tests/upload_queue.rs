@@ -1278,6 +1278,7 @@ fn announce(harness: &Harness, items: Vec<ItemId>) {
         .events
         .items_changed(hoard_server::events::ItemsChange {
             items,
+            many: false,
             places: vec![hoard_api::Place::All, hoard_api::Place::Inbox],
             device: None,
             hidden: false,

@@ -87,20 +87,22 @@ impl Place {
         }
     }
 
-    /// The condition for an item to be in the place. It is spelled as the partial index of
-    /// the place spells it, for the planner to match.
+    /// The condition for an item to be in the place, its terms those of the place's partial
+    /// index, for the planner to match.
     fn condition(self, place_parameter: &str) -> String {
         match self {
-            Place::All => "trashed_at IS NULL AND processing = 0".into(),
-            Place::Inbox => "trashed_at IS NULL AND inbox = 1 AND processing = 0".into(),
-            Place::Trash => "trashed_at IS NOT NULL AND processing = 0".into(),
+            Place::All => "items.trashed_at IS NULL AND items.processing = 0".into(),
+            Place::Inbox => {
+                "items.trashed_at IS NULL AND items.inbox = 1 AND items.processing = 0".into()
+            }
+            Place::Trash => "items.trashed_at IS NOT NULL AND items.processing = 0".into(),
             Place::Tag(_) => format!(
-                "trashed_at IS NULL AND processing = 0 \
-                 AND id IN (SELECT item_id FROM item_tags WHERE tag_id = {place_parameter})"
+                "items.trashed_at IS NULL AND items.processing = 0 \
+                 AND items.id IN (SELECT item_id FROM item_tags WHERE tag_id = {place_parameter})"
             ),
             Place::Collection(_) => format!(
-                "trashed_at IS NULL AND processing = 0 \
-                 AND id IN (SELECT item_id FROM collection_items WHERE collection_id = {place_parameter})"
+                "items.trashed_at IS NULL AND items.processing = 0 \
+                 AND items.id IN (SELECT item_id FROM collection_items WHERE collection_id = {place_parameter})"
             ),
         }
     }
@@ -144,28 +146,35 @@ impl Statements<'_> {
     /// The column the snapshot reads.
     fn snapshot_column(&self) -> &'static str {
         match self.snapshot {
-            Snapshot::Added => "added_at",
-            Snapshot::Trashed => "trashed_at",
+            Snapshot::Added => "items.added_at",
+            Snapshot::Trashed => "items.trashed_at",
             Snapshot::Position => "collection_items.position",
         }
     }
 
     /// The `FROM` and `WHERE` clauses shared by the range, the count and the snapshot's
-    /// query: the place, the sensitive filter, and when `bound` the snapshot. In a
-    /// collection's own order, over `collection_items` joined to `items`.
+    /// query, of [`Statements::conditions`]. In a collection's own order, over
+    /// `collection_items` joined to `items`.
     fn clauses(&self, join: &str, bound: Option<&str>) -> String {
+        let from = if self.snapshot == Snapshot::Position {
+            "collection_items JOIN items ON items.id = collection_items.item_id"
+        } else {
+            "items"
+        };
+        format!("FROM {from}{join} WHERE {}", self.conditions(bound))
+    }
+
+    /// What holds for an item of the grid: the place, the sensitive filter, and when
+    /// `bound` the snapshot.
+    fn conditions(&self, bound: Option<&str>) -> String {
         let place_parameter = self.place_parameter.unwrap_or_default();
         let mut text = if self.snapshot == Snapshot::Position {
             format!(
-                "FROM collection_items JOIN items ON items.id = collection_items.item_id \
-                 WHERE collection_items.collection_id = {place_parameter} \
+                "collection_items.collection_id = {place_parameter} \
                  AND items.trashed_at IS NULL AND items.processing = 0"
             )
         } else {
-            format!(
-                "FROM items{join} WHERE {}",
-                self.place.condition(place_parameter)
-            )
+            self.place.condition(place_parameter)
         };
         if !self.sees_sensitive {
             text.push_str(" AND items.sensitive = 0");
@@ -222,17 +231,13 @@ fn snapshot_of(place: Place, resolved: &order::Resolved) -> Snapshot {
     }
 }
 
-/// A range of a place's grid as `actor` sees it: the sensitive filter is applied to the
-/// range, to the total and to the snapshot.
-///
-/// Run it inside one read transaction, as `Database::read` does, so that the snapshot,
-/// the total and the range are of one state.
-pub fn grid(
+/// Checks that `place` is there and offers `sort`, or its default when `None`, and
+/// answers the sort resolved.
+pub(super) fn check(
     connection: &Connection,
-    request: &GridRequest,
-    actor: Actor,
-) -> Result<GridAnswer, Error> {
-    let place = request.place;
+    place: Place,
+    sort: Option<&Sort>,
+) -> Result<order::Resolved, Error> {
     match place {
         Place::Tag(tag) => {
             let exists: bool = connection.query_row(
@@ -265,14 +270,60 @@ pub fn grid(
         Place::All | Place::Inbox | Place::Trash => {}
     }
     let default_sort = place.default_sort();
-    let sort = request.sort.as_ref().unwrap_or(&default_sort);
+    let sort = sort.unwrap_or(&default_sort);
     if !place.offers(sort) {
         return Err(Error::Invalid(format!(
             "this place does not offer `{sort}`"
         )));
     }
+    order::resolve(connection, sort)?.map_err(Error::Invalid)
+}
+
+/// The condition over `items` that holds for exactly what the grid of `place` in `sort`
+/// holds for `actor` within the snapshot `until`, its values bound in `parameters`. The
+/// place and the sort are checked as [`grid`] checks them.
+pub(super) fn holds(
+    connection: &Connection,
+    place: Place,
+    sort: Option<&Sort>,
+    until: i64,
+    actor: Actor,
+    parameters: &mut Vec<Value>,
+) -> Result<String, Error> {
+    let resolved = check(connection, place, sort)?;
+    let place_parameter = place
+        .bound_id()
+        .map(|id| bind(parameters, Value::Integer(id)));
+    let statements = Statements {
+        place,
+        snapshot: snapshot_of(place, &resolved),
+        sees_sensitive: actor.sees_sensitive,
+        place_parameter: place_parameter.as_deref(),
+    };
+    let bound = bind(parameters, Value::Integer(until));
+    Ok(if statements.snapshot == Snapshot::Position {
+        format!(
+            "items.id IN (SELECT items.id {})",
+            statements.clauses("", Some(&bound))
+        )
+    } else {
+        statements.conditions(Some(&bound))
+    })
+}
+
+/// A range of a place's grid as `actor` sees it: the sensitive filter is applied to the
+/// range, to the total and to the snapshot.
+///
+/// Run it inside one read transaction, as `Database::read` does, so that the snapshot,
+/// the total and the range are of one state.
+pub fn grid(
+    connection: &Connection,
+    request: &GridRequest,
+    actor: Actor,
+) -> Result<GridAnswer, Error> {
+    let place = request.place;
+    let resolved = check(connection, place, request.sort.as_ref())?;
     let limit = checked_limit(request.only, request.limit).map_err(Error::Invalid)?;
-    let resolved = order::resolve(connection, sort)?.map_err(Error::Invalid)?;
 
     let mut parameters = Vec::new();
     let place_parameter = place
@@ -296,7 +347,7 @@ pub fn grid(
         total: 0,
         offset: request.offset,
         sort: resolved.sort.to_string(),
-        default_sort: default_sort.to_string(),
+        default_sort: place.default_sort().to_string(),
         until,
         items: vec![],
         unseen: None,

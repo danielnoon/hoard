@@ -10,9 +10,9 @@ use std::time::Duration;
 use hoard_api::{
     CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
     CommitRequest, DeviceChange, FieldChange, FieldId, FieldType, GridQuery, InviteRequest,
-    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection, NewField, NewTag,
-    ProveRequest, Role, SearchQuery, SearchScope, TagChange, TagId, TagSuggestionsQuery, TagsQuery,
-    UseCode, UserChange,
+    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion, NewCollection,
+    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, Selection, SelectionChange,
+    SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsQuery, UseCode, UserChange,
 };
 use hoard_core::api::{ApiClient, GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 use hoard_core::http::{
@@ -120,9 +120,10 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
     let blob = format!("b3:{}", "0".repeat(64));
     let grid = GridQuery {
         offset: 0,
-        limit: 1,
+        limit: Some(1),
         sort: None,
         until: None,
+        only: None,
     };
     let text = || "text".to_owned();
     match id {
@@ -168,6 +169,22 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
         ),
         "get" => drop(client.item(item).await),
         "change_item" => drop(client.change_item(item, ItemStateChange::default()).await),
+        "change_items" => drop(
+            client
+                .change_items(SelectionChange {
+                    of: Some(Selection::Items(vec![item])),
+                    inbox: Some(false),
+                    ..SelectionChange::default()
+                })
+                .await,
+        ),
+        "summarise_items" => drop(
+            client
+                .summarise_items(SummaryRequest {
+                    of: Selection::Items(vec![item]),
+                })
+                .await,
+        ),
         "all" => drop(client.grid(GridPlace::All, grid).await),
         "inbox" => drop(client.grid(GridPlace::Inbox, grid).await),
         "trash" => drop(client.grid(GridPlace::Trash, grid).await),
@@ -240,10 +257,11 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
                     collection,
                     CollectionItemsQuery {
                         offset: 0,
-                        limit: 1,
+                        limit: Some(1),
                         sort: None,
                         until: None,
                         utc_offset: 0,
+                        only: None,
                     },
                 )
                 .await,
@@ -279,8 +297,9 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
                     utc_offset: 0,
                     sort: None,
                     offset: 0,
-                    limit: 1,
+                    limit: Some(1),
                     until: None,
+                    only: None,
                 })
                 .await,
         ),
@@ -302,6 +321,13 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
         }
         "delete_item" => drop(client.delete_item(item).await),
         "empty_trash" => drop(client.empty_trash().await),
+        "delete_items" => drop(
+            client
+                .delete_items(ItemsDeletion {
+                    of: Selection::Items(vec![item]),
+                })
+                .await,
+        ),
         "processing_items" => drop(client.processing_items().await),
         _ => panic!("{id} is in OPERATIONS and has no call here"),
     }

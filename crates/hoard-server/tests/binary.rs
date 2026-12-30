@@ -186,17 +186,17 @@ fn it_says_when_it_upgrades_its_database_and_says_nothing_of_it_otherwise() {
     };
     assert_eq!(said(), [], "a new library");
 
-    // One version back, so that 0021 runs again, which it can: it only empties dates out
-    // of range.
+    // One version back, with what 0023 made taken out, so that it runs again.
     let database = rusqlite::Connection::open(library.join("hoard.db")).unwrap();
     let version: i64 = database
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 21,
-        "a migration was added: set this library back past it only if it can run twice"
+        version, 23,
+        "a migration was added: take out here what it makes, and set this library back past it"
     );
-    database.pragma_update(None, "user_version", 20).unwrap();
+    database.execute_batch("DROP TABLE purge_items").unwrap();
+    database.pragma_update(None, "user_version", 22).unwrap();
     drop(database);
 
     assert_eq!(said(), [Upgrade::Begins, Upgrade::Ends]);

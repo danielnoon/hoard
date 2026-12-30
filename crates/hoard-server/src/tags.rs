@@ -10,14 +10,17 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use hoard_api::{
-    ErrorCode, ItemId, ItemTagsChange, MatchedRun, Tag, TagChange, TagChoice, TagId, TagRange,
-    TagRef, TagSuggestion, TagSummary,
+    ErrorCode, ItemId, ItemTagsChange, MatchedRun, SELECTION_IDS, Tag, TagChange, TagChoice, TagId,
+    TagRange, TagRef, TagSuggestion, TagSummary,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
 
 use crate::api::ApiFailure;
+use crate::items::selection::{Changed, Edited, Resolved};
 use crate::items::{self, Actor};
 use crate::names::{Invalid as InvalidName, MAX_NAME_CHARS, base, fold, is_mark, valid_name};
+use crate::search::compile::bind;
 use crate::search::names;
 
 /// The greatest `limit` of a range of tags.
@@ -787,6 +790,114 @@ pub fn of_item_with_paths(
         .collect()
 }
 
+/// The tag `choice` names, made at the root when it is a name no tag has and `may_create`,
+/// and whether it was made. An ID of no tag is `NotFound`.
+fn choose(
+    tx: &Transaction<'_>,
+    choice: &TagChoice,
+    may_create: bool,
+    now: i64,
+) -> Result<(TagId, bool), Error> {
+    match choice {
+        TagChoice::Id(id) if exists(tx, *id)? => Ok((*id, false)),
+        TagChoice::Id(_) => Err(Error::NotFound),
+        TagChoice::Name(name) => {
+            let name = valid_name(name)?;
+            match resolve(tx, &name)? {
+                Some(id) => Ok((id, false)),
+                None if may_create => Ok((create(tx, &name, None, now)?, true)),
+                None => Err(Error::Forbidden(
+                    "making a tag needs the capability to create tags",
+                )),
+            }
+        }
+    }
+}
+
+/// Gives the tag `choice` names to every item of the selection that does not carry it
+/// itself. Answers what that changed, the tag, and whether it was made.
+pub fn add_over(
+    tx: &Transaction<'_>,
+    selection: Resolved,
+    choice: &TagChoice,
+    actor: Actor,
+    may_create: bool,
+) -> Result<(Changed, TagRef, bool), Error> {
+    let (id, made) = choose(tx, choice, may_create, crate::accounts::now())?;
+    let edited = Edited::of(tx, selection, actor, SELECTION_IDS, |parameters| {
+        format!("NOT {}", carried_itself(id, parameters))
+    })?;
+    tx.execute(
+        "INSERT INTO item_tags (tag_id, item_id, added_at, added_by) \
+         SELECT ?1, id, ?2, ?3 FROM temp.edited",
+        params![id.0, edited.at, actor.user],
+    )?;
+    let changed = edited.changed(|_| String::new())?;
+    let name = name_of(tx, id)?;
+    Ok((changed, TagRef { id, name }, made))
+}
+
+/// Takes the tag off every item of the selection that carries it itself.
+pub fn remove_over(
+    tx: &Transaction<'_>,
+    selection: Resolved,
+    id: TagId,
+    actor: Actor,
+) -> Result<Changed, Error> {
+    if !exists(tx, id)? {
+        return Err(Error::NotFound);
+    }
+    let edited = Edited::of(tx, selection, actor, SELECTION_IDS, |parameters| {
+        carried_itself(id, parameters)
+    })?;
+    tx.execute(
+        "DELETE FROM item_tags WHERE tag_id = ?1 AND item_id IN (SELECT id FROM temp.edited)",
+        [id.0],
+    )?;
+    Ok(edited.changed(|_| String::new())?)
+}
+
+/// SQL that is true when the row of `items` carries the tag itself.
+fn carried_itself(id: TagId, parameters: &mut Vec<Value>) -> String {
+    let id = bind(parameters, id.0.into());
+    format!(
+        "EXISTS (SELECT 1 FROM item_tags \
+         WHERE item_tags.tag_id = {id} AND item_tags.item_id = items.id)"
+    )
+}
+
+/// The tags every one of the `count` items of `selected` carries itself, by lowercase
+/// name. `selected` is a `WITH` clause that makes the table of that name, binding
+/// `parameters`, and `first` one of its items, whose tags are the only ones it can be.
+pub(crate) fn on_all(
+    connection: &Connection,
+    selected: &str,
+    parameters: &[Value],
+    count: i64,
+    first: ItemId,
+) -> rusqlite::Result<Vec<TagRef>> {
+    let candidates = of_item(connection, first)?;
+    if candidates.is_empty() {
+        return Ok(candidates);
+    }
+    let mut parameters = parameters.to_vec();
+    let first = bind(&mut parameters, Value::Blob(first.as_bytes().to_vec()));
+    let count = bind(&mut parameters, count.into());
+    let on_all: BTreeSet<i64> = connection
+        .prepare(&format!(
+            "{selected} SELECT item_tags.tag_id \
+             FROM selected CROSS JOIN item_tags ON item_tags.item_id = selected.id \
+             WHERE item_tags.tag_id IN (SELECT tag_id FROM item_tags WHERE item_id = {first}) \
+             GROUP BY item_tags.tag_id HAVING count(*) = {count}"
+        ))?
+        .query_map(params_from_iter(&parameters), |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(candidates
+        .into_iter()
+        .filter(|tag| on_all.contains(&tag.id.0))
+        .collect())
+}
+
 /// Applies `add` then `remove` to the item's tags, making tags for unknown names when
 /// `may_create`; answers whether the item's tags changed. When they did, the item's
 /// changed date and changed by are set.
@@ -821,25 +932,12 @@ pub fn change_item_noting(
 
     let mut wanted = Vec::new();
     for choice in &change.add {
-        let id = match choice {
-            TagChoice::Id(id) if exists(tx, *id)? => *id,
-            TagChoice::Id(id) => return Err(Error::Invalid(format!("no tag {id}"))),
-            TagChoice::Name(name) => {
-                let name = valid_name(name)?;
-                match resolve(tx, &name)? {
-                    Some(id) => id,
-                    None if may_create => {
-                        made = true;
-                        create(tx, &name, None, now)?
-                    }
-                    None => {
-                        return Err(Error::Forbidden(
-                            "making a tag needs the capability to create tags",
-                        ));
-                    }
-                }
-            }
-        };
+        let (id, made_now) =
+            choose(tx, choice, may_create, now).map_err(|error| match (error, choice) {
+                (Error::NotFound, TagChoice::Id(id)) => Error::Invalid(format!("no tag {id}")),
+                (error, _) => error,
+            })?;
+        made |= made_now;
         if !wanted.contains(&id) {
             wanted.push(id);
         }
@@ -1676,5 +1774,25 @@ mod tests {
             change_item(&tx, x, &ItemTagsChange::default(), BLIND, true),
             Err(Error::NoSuchItem)
         ));
+    }
+
+    /// No role edits without the capability to create tags, so this is checked here and
+    /// not through the API.
+    #[test]
+    fn a_name_no_tag_has_is_refused_over_a_selection_to_who_may_not_create_tags() {
+        let mut db = new_database();
+        let cats = tag(&mut db, "Cats", None);
+        let a = item(&mut db, 1);
+        let tx = db.transaction().unwrap();
+        let add = |name: &str| {
+            let of = hoard_api::Selection::Items(vec![a]);
+            let selection = items::selection::resolve(&tx, &of, SEES, true).unwrap();
+            add_over(&tx, selection, &TagChoice::Name(name.into()), SEES, false)
+        };
+        assert!(matches!(add("Dogs"), Err(Error::Forbidden(_))));
+        assert_eq!(resolve(&tx, "Dogs").unwrap(), None);
+        assert_eq!(of_item(&tx, a).unwrap(), []);
+        let (changed, given, made) = add("cats").unwrap();
+        assert_eq!((changed.count, given.id, made), (1, cats, false));
     }
 }

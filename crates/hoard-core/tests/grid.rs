@@ -198,9 +198,10 @@ async fn title(client: &ApiClient, item: ItemId, text: &str) {
 fn query() -> GridQuery {
     GridQuery {
         offset: 0,
-        limit: 500,
+        limit: Some(500),
         sort: None,
         until: None,
+        only: None,
     }
 }
 
@@ -713,6 +714,7 @@ async fn an_item_this_device_added_reloads_the_grid_at_once() {
         .events
         .items_changed(hoard_server::events::ItemsChange {
             items: vec![id],
+            many: false,
             places: vec![hoard_api::Place::All, hoard_api::Place::Inbox],
             device: Some(device),
             hidden: false,

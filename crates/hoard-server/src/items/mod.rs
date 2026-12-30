@@ -18,6 +18,7 @@ pub mod grid;
 pub mod order;
 pub mod ready;
 pub mod refuse;
+pub mod selection;
 
 /// Why a change to an item was refused, or failed.
 #[derive(Debug)]
@@ -555,6 +556,16 @@ impl State {
             (None, false) => vec![Place::All],
         }
     }
+}
+
+/// The places an item was in before a change or is in after it, each once, in the order
+/// All, the Inbox, the Trash.
+pub fn places_of(before: &State, after: &State) -> Vec<Place> {
+    let (before, after) = (before.places(), after.places());
+    [Place::All, Place::Inbox, Place::Trash]
+        .into_iter()
+        .filter(|place| before.contains(place) || after.contains(place))
+        .collect()
 }
 
 /// The state of the item with `id`, if there is one the actor sees.

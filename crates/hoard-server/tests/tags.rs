@@ -1122,3 +1122,42 @@ async fn a_tag_made_through_an_item_is_told_and_tagging_with_a_known_one_is_not(
     assert_eq!(stream.data().await["type"], "items_changed");
     stream.quiet_apart_from_jobs(&server).await;
 }
+
+#[tokio::test]
+async fn a_tags_range_says_what_is_sensitive_and_answers_its_ids_alone() {
+    let server = TestServer::start().await;
+    let cats = make(&server, "cats", None).await;
+    for (title, sensitive, at) in [("a", false, 10), ("b", true, 20), ("c", false, 30)] {
+        let mut spec = ItemSpec::titled(title).added_at(at);
+        spec.sensitive = sensitive;
+        let item = server.add_item(spec).await;
+        server
+            .sql(
+                "INSERT INTO item_tags (tag_id, item_id, added_at) VALUES (?1, ?2, 0)",
+                vec![
+                    cats.into(),
+                    rusqlite::types::Value::Blob(item.as_bytes().to_vec()),
+                ],
+            )
+            .await;
+    }
+    let path = format!("{}/items", tag_path(cats));
+    let said = |range: Value| -> Vec<bool> {
+        range["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["sensitive"].as_bool().unwrap())
+            .collect()
+    };
+    assert_eq!(said(server.ids_are_the_ranges(&path).await), [false, false]);
+    owner_sees_sensitive(&server).await;
+    let range = server.ids_are_the_ranges(&path).await;
+    assert!(range.get("unseen").is_none(), "{range}");
+    assert_eq!(said(range), [false, true, false]);
+    server
+        .ids_are_the_ranges(&format!("{path}?sort=title:asc&offset=1&limit=1"))
+        .await;
+    let reply = server.get(&format!("{path}?only=ids&limit=10001")).await;
+    assert_error(&reply, 400, "invalid_request");
+}

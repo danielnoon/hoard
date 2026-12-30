@@ -363,9 +363,10 @@ impl Inner {
     ) -> Result<Answer, ClientError> {
         let grid_query = |sort| GridQuery {
             offset,
-            limit,
+            limit: Some(limit),
             sort,
             until,
+            only: None,
         };
         let client = &self.client;
         let reading = self.data.lock().expect("grid lock").reading.clone();
@@ -377,8 +378,9 @@ impl Inner {
                     utc_offset: self.utc_offset.clamp(-1080, 1080),
                     sort,
                     offset,
-                    limit,
+                    limit: Some(limit),
                     until,
+                    only: None,
                 })
                 .await?;
             return items_answer(range, client);
@@ -401,10 +403,11 @@ impl Inner {
                         CollectionId(id),
                         CollectionItemsQuery {
                             offset,
-                            limit,
+                            limit: Some(limit),
                             sort,
                             until,
                             utc_offset: self.utc_offset.clamp(-1080, 1080),
+                            only: None,
                         },
                     )
                     .await?,
@@ -595,8 +598,9 @@ impl Inner {
             utc_offset: self.utc_offset.clamp(-1080, 1080),
             sort: Some(sort.to_string()),
             offset: 0,
-            limit: PAGE as u32,
+            limit: Some(PAGE as u32),
             until: None,
+            only: None,
         };
         match self.client.search(query).await {
             Ok(range) => match items_answer(range, &self.client) {
@@ -1015,6 +1019,7 @@ async fn follow_events(
                 items,
                 places,
                 device,
+                ..
             }) => inner.items_changed(&items, &places, device),
             Update::Event(ServerEvent::TagsChanged { device }) => {
                 inner.notice_changed(Notice::Tags, device)

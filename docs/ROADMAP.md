@@ -174,17 +174,17 @@ Built from `design-gnome-selection`
 ([interaction.md](design/interaction.md#a-selection),
 [gnome-screens.md](design/gnome-screens.md#selecting)):
 
-- [ ] `grid-answers` (medium): a grid's items say whether they are sensitive, the Trash's
+- [x] `grid-answers` (medium): a grid's items say whether they are sensitive, the Trash's
   range says whether it holds what its admin does not see, and every grid and search
   answers a range's IDs alone ([server.md](design/server.md#many-items-at-once)). The
   library's owner is granted sensitive items from the start
   ([auth.md](design/auth.md#sensitive-items)).
-- [ ] `change-items` (large; after `grid-answers`): `PATCH /api/items`, one write over a
+- [x] `change-items` (large; after `grid-answers`): `PATCH /api/items`, one write over a
   selection named by its items or as everything in a result, with the limit on IDs and
   the answer beyond it, the notice for many items, and a smart collection whose query
   changed, measured at 100,000 items against a budget it sets. Large for one write over
   many rows, and for the sensitive filter, which decides what a caller may change.
-- [ ] `delete-items` (medium; after `change-items`): `POST /api/trash/delete`, the `purge`
+- [x] `delete-items` (medium; after `change-items`): `POST /api/trash/delete`, the `purge`
   job deleting a selection of the Trash.
 - [ ] `vm-selection` (large; after `change-items`): the selection in the core's grid
   ([core.md](design/core.md#a-selection)): held as items, ranges over tiles that are not
@@ -215,7 +215,7 @@ Built from `design-gnome-selection-edits`
 [gnome-screens.md](design/gnome-screens.md#the-details-of-a-selection)), each the last
 slice of its track above:
 
-- [ ] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
+- [x] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
   /api/items` with what each answers, `restore`, and `POST /api/items/summary`
   ([server.md](design/server.md#many-items-at-once)), each measured at 100,000 items.
   Large for the values a field's change must answer and put back exactly.

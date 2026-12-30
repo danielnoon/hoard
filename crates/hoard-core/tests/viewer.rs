@@ -2323,9 +2323,10 @@ impl GridStates {
 async fn held(client: &ApiClient, place: GridPlace) -> Vec<String> {
     let query = GridQuery {
         offset: 0,
-        limit: 500,
+        limit: Some(500),
         sort: None,
         until: None,
+        only: None,
     };
     let range = client.grid(place, query).await.unwrap();
     range.items.iter().map(|item| item.id.to_string()).collect()

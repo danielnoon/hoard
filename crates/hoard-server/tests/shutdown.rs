@@ -237,6 +237,7 @@ async fn unread_stream(
 fn big_notice() -> ItemsChange {
     ItemsChange {
         items: vec![ItemId::new_v7(0, [7; 10]); 10_000],
+        many: false,
         places: vec![Place::All],
         device: None,
         hidden: false,
@@ -249,6 +250,7 @@ fn notices_past(bytes: usize) -> usize {
     let ItemsChange { items, places, .. } = big_notice();
     let one = serde_json::to_vec(&hoard_api::ServerEvent::ItemsChanged {
         items,
+        many: false,
         places,
         device: None,
     })

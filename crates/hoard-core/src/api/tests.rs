@@ -197,9 +197,10 @@ async fn a_grid_query_is_urlencoded_and_leaves_out_what_is_unset() {
             GridPlace::Inbox,
             hoard_api::GridQuery {
                 offset: 5,
-                limit: 20,
+                limit: Some(20),
                 sort: Some("added:asc".into()),
                 until: None,
+                only: None,
             },
         )
         .await
@@ -354,6 +355,18 @@ async fn deleting_an_item_sends_a_delete_with_no_body() {
     assert_eq!(request.method, "DELETE");
     assert!(request.body.is_empty());
     assert!(request.header_values("content-type").next().is_none());
+}
+
+#[tokio::test]
+async fn deleting_a_selection_posts_it_and_decodes_the_job() {
+    let (server, client) =
+        client_for(vec![json_route("/api/trash/delete", 202, r#"{"job":8}"#)]).await;
+    let of = hoard_api::Selection::Items(vec![]);
+    let deletion = hoard_api::ItemsDeletion { of };
+    assert_eq!(client.delete_items(deletion).await.unwrap().job, 8);
+    let request = &server.requests()[0];
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.body, br#"{"of":{"items":[]}}"#);
 }
 
 #[tokio::test]

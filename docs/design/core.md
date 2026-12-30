@@ -2060,7 +2060,7 @@ ratio chosen, the scale, the question on leaving, the toast and its `SavedEdit`.
 Designed for every app by `design-gnome-slideshow-playing` on 2026-12-29
 ([interaction.md](interaction.md#a-slideshow), decisions
 [0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
-[0193](../decisions/0193-the-soundtrack-ducks-under-an-items-own-sound.md)), and
+[0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)), and
 **not built**: the signatures below are the design, and the slices that build them
 may change their spelling, not what they hold. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#a-slideshow)). It asks the library nothing new:
@@ -2181,7 +2181,7 @@ impl SlideshowModel {
 pub struct SlideshowPlace { pub item: String, pub page: String, pub position: Option<u64> }
 
 pub struct SoundtrackState {
-    /// The collection kept for this library, while it is there and regular.
+    /// The collection kept for this library, while it is there.
     pub collection: Option<SoundtrackCollection>,
     /// The sound to play now. `None` with no soundtrack, and while it is read.
     pub track: Option<SoundtrackTrack>,
@@ -2229,12 +2229,13 @@ pub struct SoundtrackTrack { pub serial: u64, pub item: String, pub file: Viewer
 - **Changes in the library** are not followed: no notice moves a show. `me_changed`
   without the right to view is `NotAllowed`.
 - **The soundtrack** is kept in `kept.json` as `soundtrack`, a collection's ID. The
-  model reads that collection's items in its own order (`collection_items`, sort
-  `collection`), gives the sounds among them one at a time, and after the last
+  model reads that collection's items (`collection_items`) in the order its grid
+  starts with, a regular one's `collection` and a smart one's saved sort, gives the
+  sounds among them one at a time, and after the last
   begins again, reading afresh. A track the app reports `track_failed` is passed
   over; when a whole round gave none that played, `track` is `None` until the
-  soundtrack is chosen again. A collection that is gone or smart clears what is
-  kept.
+  soundtrack is chosen again. A collection that is gone clears what is kept; a smart
+  one whose query has mistakes now gives no track and stays kept.
 - **In the developer client:** `hoard-dev slides (--place <place> | --collection
   <id> | --search <q>) [--shuffle] [--count <n>]` prints the first `n` slides with
   their timing, and `hoard-dev soundtrack [<collection> | --none]` reads or sets what

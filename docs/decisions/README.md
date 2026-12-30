@@ -235,3 +235,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0191](0191-a-slideshow-plays-every-page-of-an-item.md) | A slideshow plays every page of an item | Accepted |
 | [0192](0192-a-slideshows-transitions-are-none-crossfade-and-slide.md) | A slideshow's transitions are none, crossfade and slide | Accepted |
 | [0193](0193-the-soundtrack-ducks-under-an-items-own-sound.md) | The soundtrack ducks under an item's own sound | Accepted |
+| [0194](0194-a-smart-collection-can-be-a-soundtrack.md) | A smart collection can be a soundtrack | Accepted |

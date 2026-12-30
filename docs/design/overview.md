@@ -120,7 +120,7 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Slideshow** | Items played one after another by themselves. An unsaved one plays a place, a search or a selection at once; a **saved slideshow** is kept on purpose, in a flat list of its own, with its sources, layout, order, transition and soundtrack. |
 | **Layout** | How a slideshow fills the screen: one view, or tiled views and overlay layers at half opacity, each view playing a source of its own. |
 | **Slide** | What a slideshow shows at one time in a view: one page of an item. An item of several pages is as many slides. |
-| **Soundtrack** | The sounds of one regular collection, played behind a slideshow in that collection's order. It ducks under a slide's own sound. |
+| **Soundtrack** | The sounds of one collection, regular or smart, played behind a slideshow in that collection's order. It ducks under a slide's own sound. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
 | **Processing** | The state of a newly made item whose metadata, conversion and thumbnails the server has not finished with: it is in no place, search or count. |

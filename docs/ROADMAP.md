@@ -487,7 +487,7 @@ Built from `design-gnome-image-edits`
 
 Built from `design-gnome-slideshow-playing`
 ([interaction.md](design/interaction.md#a-slideshow),
-[gnome-screens.md](design/gnome-screens.md#a-slideshow)), designed on
+[gnome-screens.md](design/gnome-screens.md#a-slideshow)), approved on
 2026-12-29. An unsaved slideshow of one view; the library is asked nothing new:
 
 - [ ] `vm-slideshow` (large; after `vm-pages` and `vm-selection`):
@@ -497,8 +497,8 @@ Built from `design-gnome-slideshow-playing`
   passed over, the timing rule, the settings changed in mid-show, `shown`; `hoard-dev
   slides`. Large for the sequence's state under steps, failures and a new pass.
 - [ ] `vm-soundtrack` (medium; after `vm-slideshow`): the soundtrack kept for each
-  library, its tracks one at a time and round again, a collection that is gone, smart
-  or without sounds; `hoard-dev soundtrack`.
+  library, regular or smart, its tracks one at a time and round again, a collection
+  that is gone or without sounds; `hoard-dev soundtrack`.
 - [ ] `gnome-slideshow-page` (large; after `vm-slideshow` and `gnome-paged-viewer`):
   the slideshow's page with its header, the stack of two slides and its three
   transitions, each kind of slide timed, the wait, fullscreen entered and put back,
@@ -517,7 +517,8 @@ Built from `design-gnome-slideshow-playing`
   Options and the settings kept, the pointer and the keys, the narrow window and
   Keyboard Shortcuts.
 - [ ] `gnome-soundtrack` (large; after `gnome-slideshow-options`, `vm-soundtrack` and
-  `gnome-filing`): the Soundtrack row and its chooser, the second player, its fades
+  `gnome-filing`): the Soundtrack row and its chooser with smart collections in it,
+  the second player, its fades
   and the ducking under a slide's own sound. Large for two players' lifetimes and
   the level's timing.
 

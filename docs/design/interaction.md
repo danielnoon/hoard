@@ -911,7 +911,7 @@ The rules every app shares for playing items one after another by themselves (ow
 2026-12-29, decisions
 [0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
 [0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
-[0193](../decisions/0193-the-soundtrack-ducks-under-an-items-own-sound.md)). Designed
+[0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)). Designed
 by `design-gnome-slideshow-playing` and not built. This is an **unsaved slideshow** of
 one view; saving one and a layout of several views are the later slices of the track
 `design-gnome-slideshows` ([the roadmap](../ROADMAP.md)). GNOME's screens are in
@@ -953,7 +953,7 @@ one view; saving one and a layout of several views are the later slices of the t
   | Transition | Crossfade | None, Crossfade or Slide ([0192](../decisions/0192-a-slideshows-transitions-are-none-crossfade-and-slide.md)) |
   | Item sound | On | Whether a video's and a sound's own sound is heard |
   | Longest video or sound | No limit | No limit, or 30 seconds, 1 minute or 5 minutes, after which the show moves on |
-  | Soundtrack | None | A regular collection of the library whose sounds play behind the show |
+  | Soundtrack | None | A collection of the library, regular or smart, whose sounds play behind the show |
 
   All but the soundtrack are the device's, whatever library is open; the soundtrack is
   kept for each library, since it names a collection.
@@ -983,8 +983,10 @@ one view; saving one and a layout of several views are the later slices of the t
 - **The end.** With Repeat on, the source is read afresh and played again, shuffled
   anew when Shuffle is on, so items that arrived meanwhile join then. With Repeat off
   the show ends after its last slide and the app returns to where it was started.
-- **The soundtrack** is the sounds in one regular collection, in that collection's
-  own order, one after another and round again; what else the collection holds is
+- **The soundtrack** is the sounds in one collection, regular or smart
+  ([0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)), in the
+  order that collection's grid starts with (a regular one's own order, a smart one's
+  saved sort), one after another and round again; what else the collection holds is
   passed over, as is a sound that will not play. It fades in as the show starts,
   goes on from slide to slide, and fades out as the show is left.
   - While a slide's own sound is heard (a video that has sound, or a sound, with
@@ -992,7 +994,7 @@ one view; saving one and a layout of several views are the later slices of the t
     and comes back up when that slide ends
     ([0193](../decisions/0193-the-soundtrack-ducks-under-an-items-own-sound.md)).
   - There is one volume, with a mute, for everything the show plays.
-  - A collection that has no sounds, or has been deleted or made smart, is no
+  - A collection that has no sounds, or has been deleted, is no
     soundtrack: the show plays without one and the setting says None.
 - **A library that changes** does not disturb a show. The source is read as it was
   when the show began, and again at each repeat; an item that has left by the time

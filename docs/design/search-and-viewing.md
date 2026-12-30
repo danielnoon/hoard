@@ -460,8 +460,8 @@ is built.
   or shuffled, and for a saved one may be a sort of its own; whether it repeats; the
   transition (none, crossfade or slide); whether item sound plays; the longest a
   video or a sound may play; the soundtrack.
-- The soundtrack is a regular collection of the library, whose sounds play in its
-  order.
+- The soundtrack is a collection of the library, regular or smart, whose sounds play
+  in its order.
 - Timing: still pictures use the interval, and each page of an item of several pages
   is a slide. Videos and sounds play to the end before advancing, or to the limit set.
   Animations loop until at least the interval has passed.

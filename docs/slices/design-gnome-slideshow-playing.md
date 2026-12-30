@@ -119,10 +119,27 @@ The owner's answers of 2026-12-29, before the plan:
 8. An unsaved slideshow plays as its grid shows it, or shuffled; a sort of its own
    is a saved slideshow's (recommended).
 
+At the design's review, 2026-12-29:
+
+9. Play Slideshow on a collection plays its own items only, not those of the
+   collections inside it (recommended).
+10. A smart collection can be a soundtrack too (the owner's choice; the
+    recommendation was regular collections only). 0194.
+
 ## State
 
 Approved by the owner, 2026-12-29. Drafted from the owner's eight answers of that day.
 
+The design was approved by the owner on 2026-12-29, with the choices made while
+writing listed to them (where Play is absent, a selection's order, the interval's
+and the limit's values, no seeking or zoom, Escape, Shuffle in mid-show, the
+soundtrack's order, volume and where it is kept, leaving, the screen kept awake,
+nothing new asked of the library), and answers 9 and 10. The date is in
+`docs/design/README.md`. Decisions 0189 to 0194.
+
+Not yet done: the independent review, CI on the head, the close-out.
+
 ## Next step
 
-Step 1 of the plan.
+The independent review on the extra-large model, of the diff from the commit before
+`Plan slice design-gnome-slideshow-playing`.

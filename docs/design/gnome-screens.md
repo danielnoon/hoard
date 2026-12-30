@@ -3146,7 +3146,7 @@ Pictures: [slideshow-start](mockups/gnome/slideshow-start.png),
 `design-gnome-slideshow-playing` on 2026-12-29 and not built
 ([interaction.md](interaction.md#a-slideshow), decisions
 [0189](../decisions/0189-a-slideshow-plays-on-a-page-of-its-own.md) to
-[0193](../decisions/0193-the-soundtrack-ducks-under-an-items-own-sound.md)). This is
+[0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)). This is
 an unsaved slideshow of one view. Saving one, and a layout of several views, are the
 later slices of the track `design-gnome-slideshows`.
 
@@ -3310,13 +3310,18 @@ on behind it.
 
 The Soundtrack row closes the popover and opens [the chooser](#the-chooser) of
 collections over the page ([slideshow-options](mockups/gnome/slideshow-options.png)
-(9 to 11)). The show pauses while it is open and goes on when it closes, if it was
+(9 to 12)). The show pauses while it is open and goes on when it closes, if it was
 playing.
 
 - Its title is "Soundtrack", its suggested button "Choose", and its first row, before
   the tree, is "No Soundtrack" (10), picked when there is none. The collection in use
-  is picked and shown when it opens. There is no New Collection… here.
-- Every regular collection is listed, whatever it holds: the app does not know
+  is picked and shown when it opens (12). There is no New Collection… here.
+- **Smart collections are listed too**, unlike in the chooser's other uses, each
+  where it is in the tree with `folder-loupe-symbolic` (11)
+  ([decision 0194](../decisions/0194-a-smart-collection-can-be-a-soundtrack.md)): a
+  saved search for sounds is a soundtrack that keeps itself. It plays in its saved
+  sort.
+- Every collection is listed, whatever it holds: the app does not know
   which hold sounds. Choosing one that holds none plays no soundtrack, and a toast
   on the page says "“Hands” has no sounds to play" for five seconds; the row then
   reads "None".

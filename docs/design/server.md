@@ -2592,7 +2592,16 @@ and measures it.
   does ([core.md](core.md#tags)), within 1 s, and a `?text=` range of 100 over 10,000 tags
   within 100 ms; in one of 1,000,000, a merge and a deletion of a tag that 100,000 items
   carry within 5 s each. The two lists are measured at 1,000,000 too, for the record.
-- **Measured.** MEASURED
+- **Measured** (2026-12-31, on the owner's desktop, release build, the scratch library on
+  disk, medians of five, `tests/selection_at_scale.rs`), with 10,000 top-level tags, two
+  on each item:
+
+  | | 100,000 items | 1,000,000 items | Budget |
+  |---|---|---|---|
+  | The top level read whole, in 20 ranges of 500 | 229 ms | 5.98 s | 1 s at 100,000 |
+  | A `?text=` range of 100, a text all 10,000 tags match | 10 ms | 66 ms | 100 ms at 100,000 |
+  | A `?text=` range of 100, a text one tag matches | 4 ms | 5 ms | 100 ms at 100,000 |
+  | Deleting a tag that 100,000 items carry | | 1.06 s | 5 s at 1,000,000 |
 
 ### Collections
 

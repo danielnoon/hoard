@@ -139,10 +139,9 @@ Each is shown through the API in `tests/managing_tags.rs` unless it says otherwi
 
 ## State
 
-Steps 1 to 9 and 11 are built (2026-12-31), but for the figures in server.md, where
-"**Measured.** MEASURED" under "Managing tags" waits for them. `hoard-server`'s tests,
-`hoard-api`'s and clippy on the four crates passed.
+All steps built and measured (2026-12-31); the figures are in server.md, "Managing
+tags", all within budget.
 
 ## Next step
 
-Step 10: the measurements, then write them in place of MEASURED.
+The orchestrator's: check, review and close the slice.

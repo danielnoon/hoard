@@ -1,6 +1,7 @@
 //! A change of 100,000 items in a library of a million, an edit of a tag or a field over as
 //! many, their filing from one collection into another, what they have in common, the
-//! request to delete as many of its Trash for good, and ranges of 10,000 IDs, measured by
+//! request to delete as many of its Trash for good, ranges of 10,000 IDs, and the tag
+//! manager's lists and a deletion of a tag as many carry, measured by
 //! hand through the API, from the request sent to its whole answer read. Run it in
 //! release mode, with the scratch library on a disk rather than in memory, which a commit
 //! waits for:
@@ -11,7 +12,8 @@
 //! ```
 //!
 //! The library is `grid_at_scale.rs`'s, with a tag on every tenth item; the deletion's
-//! has its Trash in place of that library's: every tenth item.
+//! has its Trash in place of that library's: every tenth item. The tag manager's has
+//! 10,000 top-level tags, two on each item, and is measured at 100,000 items too.
 
 mod support;
 
@@ -50,9 +52,9 @@ async fn change(server: &TestServer, of: &Value, key: &str, value: bool) -> (Dur
     (took, reply.json())
 }
 
-/// A library of [`ITEMS`] items, those `trashed` holds for in the Trash, served to a
+/// A library of `items` items, those `trashed` holds for in the Trash, served to a
 /// caller who sees sensitive items.
-async fn filled(trashed: &'static str) -> TestServer {
+async fn filled(items: i64, trashed: &'static str) -> TestServer {
     let server = TestServer::start().await;
     let reply = server
         .send(
@@ -70,7 +72,7 @@ async fn filled(trashed: &'static str) -> TestServer {
         .write(move |tx| {
             tx.execute_batch(&format!(
                 "CREATE TEMP TABLE seq AS WITH RECURSIVE s(n) AS \
-                     (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < {ITEMS}) SELECT n FROM s;
+                     (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < {items}) SELECT n FROM s;
                  INSERT INTO blobs (id, size) SELECT printf('b3:%064x', n), 1000 FROM seq;
                  INSERT INTO items (id, inbox, sensitive, trashed_at, added_at, changed_at)
                      SELECT unhex(printf('%032x', n)), n % 10 < 3, n % 20 = 0,
@@ -90,7 +92,7 @@ async fn filled(trashed: &'static str) -> TestServer {
         })
         .await
         .unwrap();
-    println!("filled {ITEMS} items in {:?}", started.elapsed());
+    println!("filled {items} items in {:?}", started.elapsed());
 
     server
 }
@@ -98,7 +100,7 @@ async fn filled(trashed: &'static str) -> TestServer {
 #[tokio::test]
 #[ignore = "fills a library with a million items; run by hand"]
 async fn a_change_of_100_000_of_a_million_items() {
-    let server = filled("n % 50 = 1").await;
+    let server = filled(ITEMS, "n % 50 = 1").await;
 
     // None of them is trashed.
     let ids = every_tenth();
@@ -177,7 +179,7 @@ async fn edit(server: &TestServer, body: Value) -> (Duration, Value) {
 #[tokio::test]
 #[ignore = "fills a library with a million items; run by hand"]
 async fn an_edit_over_100_000_of_a_million_items() {
-    let server = filled("n % 50 = 1").await;
+    let server = filled(ITEMS, "n % 50 = 1").await;
     let tenth = "SELECT item_id FROM item_tags WHERE tag_id = 1";
     for sql in [
         "INSERT INTO tags (id, created_at) VALUES (2, 0)".to_owned(),
@@ -251,7 +253,7 @@ async fn an_edit_over_100_000_of_a_million_items() {
 #[tokio::test]
 #[ignore = "fills a library with a million items; run by hand"]
 async fn a_filing_of_100_000_of_a_million_items() {
-    let server = filled("n % 50 = 1").await;
+    let server = filled(ITEMS, "n % 50 = 1").await;
     for sql in [
         "INSERT INTO collections (id, name, folded, position, smart, created_at) \
          VALUES (1, 'from', 'from', 1024, 0, 0), (2, 'into', 'into', 2048, 0, 0)",
@@ -387,7 +389,7 @@ async fn a_filing_of_100_000_of_a_million_items() {
 #[tokio::test]
 #[ignore = "fills a library with a million items; run by hand"]
 async fn a_deletion_of_100_000_of_a_million_items() {
-    let server = filled("n % 10 = 5").await;
+    let server = filled(ITEMS, "n % 10 = 5").await;
     // The job waits at the store's gate, so that the Trash stays as it is for every run.
     let pin = server.state().blobs.pin().await;
     let selections = [
@@ -452,6 +454,134 @@ async fn a_deletion_of_100_000_of_a_million_items() {
     assert_eq!(
         server.sql_integer("SELECT count(*) FROM items").await,
         ITEMS - CHANGED as i64
+    );
+    server.stop().await;
+}
+
+/// The tags of the tag manager's library, all at the top level.
+const TAGS: i64 = 10_000;
+
+/// [`filled`] with [`TAGS`] tags in place of its one, two on each item.
+async fn tagged(items: i64) -> TestServer {
+    let server = filled(items, "0").await;
+    let started = Instant::now();
+    server
+        .state()
+        .database
+        .write(move |tx| {
+            tx.execute_batch(&format!(
+                "DELETE FROM tags;
+                 CREATE TEMP TABLE seq AS WITH RECURSIVE s(n) AS \
+                     (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < {TAGS}) SELECT n FROM s;
+                 INSERT INTO tags (id, created_at) SELECT n, 0 FROM seq;
+                 INSERT INTO tag_names (folded, name, tag_id, alias) \
+                     SELECT printf('tag %05d', n), printf('tag %05d', n), n, 0 FROM seq;
+                 DROP TABLE seq;
+                 INSERT INTO item_tags (item_id, tag_id, added_at) \
+                     SELECT id, 1 + added_at / 60000 % {TAGS}, 0 FROM items;
+                 INSERT INTO item_tags (item_id, tag_id, added_at) \
+                     SELECT id, 1 + (added_at / 60000 + {TAGS} / 2) % {TAGS}, 0 FROM items;"
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        server.sql_integer("SELECT count(*) FROM item_tags").await,
+        items * 2
+    );
+    println!("tagged in {:?}", started.elapsed());
+    server
+}
+
+/// The top level read whole in ranges of 500, then a range of 100 of a text that matches
+/// every tag and of one that matches one.
+async fn measure_tag_lists(server: &TestServer) {
+    let mut whole = Vec::new();
+    for _ in 0..RUNS {
+        let started = Instant::now();
+        let mut read = 0;
+        let mut until = String::new();
+        while read < TAGS {
+            let reply = server
+                .get(&format!("/api/tags?offset={read}&limit=500{until}"))
+                .await;
+            assert_eq!(reply.status, 200, "{reply:?}");
+            let range = reply.json();
+            read += range["tags"].as_array().unwrap().len() as i64;
+            until = format!("&until={}", range["until"]);
+        }
+        whole.push(started.elapsed());
+        assert_eq!(read, TAGS);
+    }
+    println!("the top level of {TAGS} tags: {}", shown(whole));
+    for (text, matches) in [("tag", TAGS), ("00012", 1)] {
+        let mut times = Vec::new();
+        for _ in 0..RUNS {
+            let started = Instant::now();
+            let reply = server
+                .get(&format!("/api/tags?text={text}&limit=100"))
+                .await;
+            times.push(started.elapsed());
+            assert_eq!(reply.status, 200, "{reply:?}");
+            assert_eq!(reply.json()["total"], matches);
+        }
+        println!("text range `{text}` ({matches} matches): {}", shown(times));
+    }
+}
+
+#[tokio::test]
+#[ignore = "fills a library with a hundred thousand items; run by hand"]
+async fn the_tag_lists_of_100_000_items() {
+    let server = tagged(100_000).await;
+    measure_tag_lists(&server).await;
+    server.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "fills a library with a million items; run by hand"]
+async fn the_tag_lists_and_a_deletion_of_a_million_items() {
+    let server = tagged(ITEMS).await;
+    measure_tag_lists(&server).await;
+
+    let mut times = Vec::new();
+    for run in 0..RUNS {
+        let tag = TAGS + 1 + run as i64;
+        server
+            .sql(
+                "INSERT INTO tags (id, created_at) VALUES (?1, 0)",
+                vec![tag.into()],
+            )
+            .await;
+        server
+            .sql(
+                "INSERT INTO tag_names (folded, name, tag_id, alias) \
+                 VALUES ('carried', 'carried', ?1, 0)",
+                vec![tag.into()],
+            )
+            .await;
+        server
+            .sql(
+                "INSERT INTO item_tags (item_id, tag_id, added_at) \
+                 SELECT id, ?1, 0 FROM items WHERE added_at / 60000 % 10 = 5",
+                vec![tag.into()],
+            )
+            .await;
+        let pairs = server
+            .sql_integer(&format!(
+                "SELECT count(*) FROM item_tags WHERE tag_id = {tag}"
+            ))
+            .await;
+        assert_eq!(pairs, CHANGED as i64);
+        let started = Instant::now();
+        let reply = server
+            .send(Method::POST, "/api/tags/delete", json!({"tags": [tag]}))
+            .await;
+        times.push(started.elapsed());
+        assert_eq!(reply.status, 204, "{reply:?}");
+    }
+    println!(
+        "deleting a tag {CHANGED} of {ITEMS} items carry: {}",
+        shown(times)
     );
     server.stop().await;
 }

@@ -117,13 +117,13 @@ and notices of many.
 
 ## Decisions made here
 
-- Put to the owner with this plan: a range with an end that is not loaded is proved by the
-  total (core.md, rule 3).
+- A range with an end that is not loaded is proved by the total (core.md, rule 3), over
+  giving it up and over keeping range ends loaded (the owner, 2026-12-30).
 
 ## State
 
-Not approved yet.
+Approved by the owner, 2026-12-30. Nothing is built.
 
 ## Next step
 
-The owner's approval.
+Step 1 of the plan.

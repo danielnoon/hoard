@@ -96,11 +96,26 @@ ID, which keeps the same pairs and took 2.6 s where by date alone took 4.6 s.
 Checked by the orchestrator, 2026-12-31: `merging_tags` (6) and the unit test pass;
 `hoard-dev tags-merge` on a scratch server merged two tags, one with a child, and was
 refused for `into` itself (400) and a tag that is gone (404); scope and documents match
-the plan. Open: the full check on `737bb9aa` (run 53051415967) and the review.
+the plan. Open: the full check on `737bb9aa` (run 53051415967).
+
+Reviewed once (extra large), 2026-12-31: no wrong behaviour; one place in server.md that
+disagrees with the code, and missing tests. The findings to fix are under Next step.
+Dropped: the tie through the API (the unit test shows it, as planned), and a test of the
+developer command (run by hand; the client's call is covered).
 
 For "Not verified": no merge that names 100,000 different tags was run; the orchestrator
 did not repeat the measurements of the merges.
 
 ## Next step
 
-The review's findings, then the close-out.
+The review's findings, for the implementer:
+
+1. server.md, "Events", does not know the merge: the `tags_changed` row of the table of
+   events (what causes it, and what brings `items_changed`), the list of endpoints that
+   publish `tags_changed`, and the paragraph on who publishes `Changed::notices` after it,
+   with its "Only these two ..." on `many`. Look for the same in the other design files and
+   in the comments of `hoard-api`'s event types (then `cargo xtask openapi`).
+2. `tests/merging_tags.rs`: a merge over more than 500 items answers a notice with `many`
+   that names none, as `a_deletion_over_more_than_500_items_names_none` does for a deletion.
+3. `tests/merging_tags.rs`: the two 403 cases show that nothing was applied and nothing
+   announced.

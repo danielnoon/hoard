@@ -1,0 +1,194 @@
+# Slice: gnome-selection-mode
+
+- Track: gnome-selection, milestone M3
+- Design areas: [gnome-screens.md, "Selecting"](../design/gnome-screens.md#selecting) from its
+  start to "Pointer and keys while selecting", with "Selecting in a narrow window",
+  "Keyboard Shortcuts and About" and "Not confirmed";
+  [gnome.md, "Grid"](../design/gnome.md#grid);
+  [interaction.md, "A selection"](../design/interaction.md#a-selection);
+  [core.md, "A selection"](../design/core.md#a-selection) (built, read only)
+- Issues taken: none (#441 is `gnome-selection-actions`', see "Decisions made here")
+- Model: large. The hardest decision left: keeping GTK's own selecting, focus and gestures
+  out of the way of the app's, in one grid that must go on behaving as in M2 out of the mode.
+
+## Goal
+
+A person who may act on a selection can select items in any grid by pointer, keyboard,
+menu and header, sees what is selected, and leaves the mode again; nothing acts on the
+selection yet.
+
+## Acceptance checks
+
+Unit tests (named here by what they show; no test in this crate initialises GTK, so the
+logic is in functions without it):
+
+- [ ] What a click does, for every combination of button, Ctrl, Shift, selecting or not,
+      item or folder tile, and allowed or not (the table in step 3).
+- [ ] Where Shift with each movement key goes, with and without folder tiles and fillers, at
+      the grid's ends, and in a right-to-left layout.
+- [ ] What a rubber band adds, from GTK's two sets, for no modifier, Ctrl, Shift and an
+      empty sweep; and list positions to core positions and back, over fillers.
+- [ ] The header's title for 0, 1, 12 and 1204; who may select; where nothing begins
+      selecting (Tags, a grid with no items, a role that may not); when `range_lost` is told.
+- [ ] The tile's menu ends with Select in a section of its own when offered, and has none
+      otherwise; Keyboard Shortcuts' Selection section is there only for someone who may select.
+
+Seen in the real app over a scratch library, under a nested compositor, with real pointer
+and key events (step 8), each with a screenshot:
+
+- [ ] Each way in of "Entering and leaving" but the long press, and each way out of it: Escape
+      from the grid and from the header, Cancel, a sidebar row, the path bar, Alt+Up, Back.
+- [ ] A click toggles and does not open, a double-click toggles once and does not open, a
+      middle click and Enter open the viewer and Escape comes back to the same selection.
+- [ ] Arrows move the focus and select nothing; Shift+click and Shift with arrows, Home, End,
+      Page Up and Page Down add a range; a folder tile takes no click, is dimmed and has no mark.
+- [ ] A rubber band begun in a gap, in the margin and beneath the last row selects what it
+      touched, adds to what was selected, and scrolls the grid at its edge; a drag begun on a
+      tile does nothing, and neither opens nor toggles the tile on release.
+- [ ] Select All, then a tile taken out: the title goes to the grid's count and one less.
+- [ ] The selection lasts through Ctrl+R, Ctrl+Plus and a resize from 1200 to 360 sp, and the
+      header at 1200, 620 and 360 sp is as "The header while selecting" says.
+- [ ] Typing, Ctrl+F and Shift+Ctrl+F do nothing while selecting, also after the viewer was
+      opened and closed; out of the mode they do what they did.
+- [ ] Out of the mode a click, a double-click on a folder, Enter, the arrows over fillers and
+      the tile's menu behave as before.
+- [ ] Every point of "Not confirmed" about selecting that this slice meets is written down as
+      confirmed, or as found otherwise, with the date.
+
+- [ ] CI's run on the pull request passes.
+
+## Out of scope
+
+- The action bar, Delete and Ctrl+M on a selection, the menu of a selected tile, toasts with
+  Undo, Ctrl+Z: `gnome-selection-actions`. Until then Delete and Ctrl+M do nothing while
+  selecting, and a selected tile's menu is one item's without Select.
+- The sensitive badge and marking: `gnome-sensitive`. F9, Ctrl+T, Details and the pane:
+  `gnome-selection-details`; F9 keeps toggling the narrow sidebar until then.
+- Selecting collections: `gnome-select-collections`. Dragging a tile: `gnome-collections-drag`.
+- Any change to `hoard-core` or the server.
+
+## Plan
+
+What GTK 4.24.1's source says (read 2026-12-31: `gtklistbase.c`, `gtkgridview.c`,
+`gtklistfactorywidget.c`, `gtklistitembase.c`, `gtklistitemmanager.c`), which the plan rests on:
+
+- The view asks `is_selected` for each tile widget it has, when it binds one and when
+  `selection-changed` covers it, and never the whole list but at the end of a rubber band.
+- A click, Space and plain or Shift arrows select through the action `listitem.select`, or
+  `list.select-item` from the click, both of which do nothing for a `GtkListItem` whose
+  `selectable` is false. The focus still moves, and a click still focuses the tile it presses.
+- The rubber band does not look at `selectable`. It asks nothing while it sweeps: it sets
+  `GTK_STATE_FLAG_ACTIVE` on the tiles it touches, and on release calls `set_selection(selected,
+  mask)` once: no modifier gives (swept, everything), Ctrl (swept, swept), Shift (empty,
+  swept), Ctrl+Shift (empty, swept). Then it calls `get_selection` over the whole list, and
+  with exactly one position in it focuses that one.
+- The rubber band's drag gesture is on the view, in the bubble phase, and claims a drag begun
+  on a tile too.
+- A double-click on an activatable tile emits the view's `activate`, as Enter does.
+- Ctrl+A and Ctrl+/ are `list.select-all`, Shift+Ctrl+A and Ctrl+\ `list.unselect-all`.
+
+1. **`grid/selection.rs`, new.** `GridSelection`, a GObject that is a `gio::ListModel` and a
+   `gtk::SelectionModel` over the `GridListModel` it forwards (its items, its count, its
+   `items-changed`). It holds no selection.
+   - `GridSelection::new(list: &GridListModel, grid: Arc<GridModel>) -> GridSelection`.
+   - `is_selected` and `selection_in_range` answer from `GridModel::selected_in`, positions
+     mapped with `Spaced` (a filler is never selected); a bitset is made from the runs, never
+     position by position.
+   - `set_selection` is the rubber band's alone: what was swept is added with
+     `GridModel::select(first, last, true)`, a call per run, with nothing taken out, whatever the
+     modifier. A sweep of nothing makes no call, so it does not begin the mode. The function
+     that works out the swept runs from the two sets takes and gives plain runs.
+   - Every other changing method answers false and does nothing.
+   - `changed(&self)` says `selection_changed` over the whole list. `GridPage::take` calls it
+     when `SelectionState::version` or, while selecting, `tiles_version` has risen, and when
+     the mode begins or ends.
+   - `may_select(abilities: Abilities) -> bool`: `triage`, `edit` or `delete_for_good`.
+2. **The view** (`grid/view.rs`): it is given a `GridSelection` in place of `NoSelection`.
+   `enable-rubberband` is on only while the person may select and the place is not Tags.
+   Every list item is `selectable: false`, so GTK selects nothing by itself.
+3. **The tile's click** (`grid/tile.rs`): the factory's `open` becomes a `click` callback, given
+   the position and what a pure function made of the press:
+
+   | | Not selecting | Selecting |
+   |---|---|---|
+   | Primary | Open | Item: toggle. Folder: nothing |
+   | Ctrl+primary | Item: toggle. Folder: nothing | The same |
+   | Shift+primary, with Ctrl or not | Item: range. Folder: nothing | The same |
+   | Middle, with any modifier | Open | Item: open. Folder: nothing |
+
+   For someone who may not select, and in Tags, every one of these opens, as in M2. It acts on release of a
+   first press, as now (a double-click does nothing more than a click). A range runs from the
+   tile focused when the button went down: the tile's gesture notes it on `pressed`, which
+   runs before GTK moves the focus. With no tile focused, the range is the tile alone. A tile
+   on its way out takes none of these, as now.
+   - The view's `activate` while selecting is ignored (a double-click); Enter is taken by the
+     page's key handler instead, and opens the focused item.
+   - A drag begun on a tile: a `GtkGestureDrag` on the tile claims the sequence once past GTK's
+     drag threshold, so neither the rubber band nor the tile's click follows. Not for a touch
+     sequence, which scrolls.
+4. **Marks** (`grid/tile.rs`, `resources/style.css`): an overlay in the well, top start, 6 px
+   in, 22 px across, as "Tiles while selecting" says; `object-select-symbolic` when selected.
+   Whether a tile is selected comes from `GtkListItem:selected` (its notify); whether the mode
+   is on from the class `selecting` on the grid view, which also dims folder tiles. The
+   list item's accessible description is "Selected" or "Not selected" in the mode and none
+   out of it. Style the tiles a rubber band touches by their active state, as the mockup
+   ([selection](../design/mockups/gnome/selection.png) (6)) shows them: no mark until release.
+5. **Keys** (the page's capture-phase handler), none for someone who may not select or in Tags,
+   and all left to an open tile menu as today:
+   - Space toggles the focused item; Ctrl+A selects everything (not in a grid with no items).
+   - Shift with an arrow, Home, End, Page Up or Page Down: a pure function gives the list position
+     it goes to (an arrow or a page past an end as GTK clamps it; over fillers by
+     `Spaced::across_filler`; the page's step is `page_step`), the view scrolls to it with
+     focus, and the range from the old position to the new, both included, is selected.
+     At an end, where the focus cannot move, the focused tile is selected.
+   - While selecting: Enter opens the focused item and Alt+Enter opens it with its details, both nothing on
+     a folder; Delete and Ctrl+M do nothing; a printable key does nothing.
+6. **The page's interface**, which the window and the next slices use, on `GridPage`:
+   `may_select(&self) -> bool` (the role and the place), `selection(&self) ->
+   Option<SelectionState>`, `begin_selecting`, `select_all`, `end_selecting`. `PageEvents` gains
+   `range_lost: Box<dyn Fn()>`, called when `range_lost` goes from false to true, for the toast
+   "The library changed, so some items are no longer selected". The menu's Select (`tile.select`)
+   selects its tile if it is still there. The menu of a folder does not open while selecting.
+   When `set_abilities` takes away the right, the selection ends.
+7. **The window** (`selection_header.rs`, new, and `window.rs`): an `AdwHeaderBar` of its own,
+   a second top bar of the content's `AdwToolbarView`, shown in place of the content header and
+   the search bar while the shown grid selects: the sidebar button under 700 sp (bound to the
+   same split view), Select All (an icon with a tooltip under 500 sp), an `AdwWindowTitle` and
+   Cancel. `Content::refresh_selecting`, called wherever the shown page or its state changes, is
+   the one place that sets it, the scope switch in the row (away while selecting), and the
+   actions.
+   - Select Items: a button `selection-mode-symbolic`, tooltip "Select Items", in the content header before View Options,
+     on `win.select-items`; shown when the page may select and the width is 500 sp or more;
+     insensitive in a grid with no items.
+   - `search`, `search-everywhere` and `show-view-options` are off while selecting, and
+     `library_actions` does not turn them on when the viewer closes over a selecting grid.
+     The window's own typing handler does nothing then.
+   - Escape: a bubble-phase key controller on the content's toolbar view ends the mode, from
+     the grid, the row or the header; an open menu or dialog keeps its own Escape.
+   - `Content::show` ends the selection of the page it replaces, so Back finds none.
+   - The focus goes to the grid when the mode begins from the header and when it ends.
+8. **Seeing it.** Weston and Xwayland are in the container, with `libXtst` and `libei` for input;
+   there is no xdotool. A throwaway driver (a small program calling XTEST under Xwayland, say)
+   stays in the scratch directory
+   and is not committed. Use the debug server over a scratch library and `hoard-dev seed`, with
+   the app's folders in scratch directories, never the owner's; do not use the owner's
+   desktop. Save the screenshots in the scratch directory and name them in the report. One build
+   at a time, `-j 4`, each with a time limit; stop every process you start. What cannot be
+   driven (a long press) is reported as not seen.
+9. **Strings and keys**: the catalog gains each text above and "Select", then `cargo xtask
+   strings`. Keyboard Shortcuts gains the section Selection, for someone who may select: Select
+   (Space), Select a Range (Shift with an arrow key), Select All (Ctrl+A), Stop Selecting (Escape).
+   The rest of its rows come with their slices.
+10. **Documents**: gnome-screens.md's "Selecting" and gnome.md's "Grid" say what is built and what
+    is not yet; what GTK does (above) goes in gnome-screens.md's "Findings this rests on"; the
+    selecting entry of "Not confirmed" keeps only what is still unconfirmed.
+
+## Decisions made here
+
+## State
+
+Planned; not yet approved.
+
+## Next step
+
+The owner's approval.

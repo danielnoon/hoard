@@ -704,6 +704,46 @@ async fn a_move_that_keeps_the_order_gathers_the_items() {
     assert_eq!(library.positions(c).await, before);
 }
 
+#[tokio::test]
+async fn a_move_that_keeps_the_order_makes_room_where_there_is_none() {
+    let library = Library::start().await;
+    let items = library.items(6).await;
+    let c = library.collection("C", &items).await;
+    library.squeeze(c).await;
+    let before = library.positions(c).await;
+    for (named, to, expected) in [
+        ([4, 1], json!({"before": items[3]}), [0, 2, 1, 4, 3, 5]),
+        ([5, 3], json!({"to": "earlier"}), [0, 1, 3, 5, 2, 4]),
+        ([2, 0], json!({"to": "later"}), [1, 3, 0, 2, 4, 5]),
+    ] {
+        let mut step = to.clone();
+        step["items"] = json!(named.map(|n: usize| items[n]));
+        step["keep"] = json!(true);
+        let answer = library
+            .reordered(&library.seeing, c, json!({"move": step}))
+            .await;
+        let after = library.positions(c).await;
+        let order: Vec<ItemId> = after.iter().map(|(item, _)| *item).collect();
+        assert_eq!(order, expected.map(|n: usize| items[n]), "{to}");
+        let differing: Vec<ItemId> = before
+            .iter()
+            .filter(|row| !after.contains(row))
+            .map(|(item, _)| *item)
+            .collect();
+        assert!(differing.len() > 2, "{to}: it renumbered");
+        assert_eq!(
+            by_item(&answer["moved"]),
+            with_positions(&before, &differing),
+            "{to}"
+        );
+        let put = json!({"collection": c, "was": answer["moved"]});
+        library
+            .changed(&library.seeing, json!({"refile": {"put": put}}))
+            .await;
+        assert_eq!(library.positions(c).await, before, "{to}");
+    }
+}
+
 /// Steps in a collection of shown items and, between and around them, ones a caller's grid
 /// does not show.
 #[tokio::test]
@@ -948,6 +988,8 @@ async fn a_filing_that_is_refused_changes_nothing() {
         assert_eq!(reply.status, 403, "{reply:?}");
         assert_eq!(reply.json()["code"], "forbidden");
     }
+
+    assert!(library.edited().await.is_empty());
 
     // As many items as may be named, in both parts together, are taken.
     let mut was = many_at;

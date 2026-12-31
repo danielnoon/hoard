@@ -18,7 +18,7 @@ use hoard_api::{
     SELECTION_IDS, Selection,
 };
 use rusqlite::types::{FromSql, Value};
-use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params};
 
 use crate::api::ApiFailure;
 use crate::items::grid::id_from;
@@ -209,36 +209,38 @@ fn between(below: Option<i64>, above: i64, count: usize) -> Option<Vec<i64>> {
     (step >= 1).then(|| (1..=count).map(|n| below + step * n).collect())
 }
 
-/// The scope's rows before the row `at`, given with its position, or all of them when it is
-/// `None`, nearest first, each with its position: `limit` of them at most.
+/// Reads the scope's rows before the row `at`, given with its position, or all of them when
+/// it is `None`, nearest first, each with its position, until `more` answers that it wants
+/// no more. It reads as it goes, so `more` writes nothing.
 fn rows_before<K>(
     tx: &Connection,
     of: &Ordered,
     scope: Option<i64>,
     at: Option<(i64, &K)>,
-    limit: Option<usize>,
-) -> rusqlite::Result<Vec<(i64, K)>>
+    mut more: impl FnMut(i64, K) -> bool,
+) -> rusqlite::Result<()>
 where
     K: ToSql + FromSql,
 {
     let (table, key, scope_column) = (of.table, of.key, of.scope);
-    // A negative limit is none.
-    let limit = limit.map_or(-1, |limit| i64::try_from(limit).unwrap_or(i64::MAX));
     let before = match at {
-        Some(_) => format!("AND (position, {key}) < (?3, ?4)"),
+        Some(_) => format!("AND (position, {key}) < (?2, ?3)"),
         None => String::new(),
     };
     let mut statement = tx.prepare(&format!(
         "SELECT position, {key} FROM {table} WHERE {scope_column} IS ?1 {before} \
-         ORDER BY position DESC, {key} DESC LIMIT ?2"
+         ORDER BY position DESC, {key} DESC"
     ))?;
-    let read = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
-    match at {
-        Some((position, key)) => statement
-            .query_map(params![scope, limit, position, key], read)?
-            .collect(),
-        None => statement.query_map(params![scope, limit], read)?.collect(),
+    let mut rows = match at {
+        Some((position, key)) => statement.query(params![scope, position, key])?,
+        None => statement.query([scope])?,
+    };
+    while let Some(row) = rows.next()? {
+        if !more(row.get(0)?, row.get(1)?) {
+            break;
+        }
     }
+    Ok(())
 }
 
 /// The position of the scope's row `key`.
@@ -277,7 +279,8 @@ fn set_position<K: ToSql>(
 ///
 /// The positions are taken between the row before and `at`; when there is no room there,
 /// the rows before `at` are renumbered downward from it, below the room, and answered with
-/// the positions they had. So no row after `at` is touched and no row ever takes a greater
+/// the positions they had. They and the room are half a gap apart, so that rows a gap apart
+/// take up the shift, and it ends at the first row that is low enough already. So no row after `at` is touched and no row ever takes a greater
 /// position (a snapshot's bound is a position).
 fn room<K>(
     tx: &Connection,
@@ -290,10 +293,14 @@ fn room<K>(
 where
     K: ToSql + FromSql + Eq + Hash,
 {
-    let below = rows_before(tx, of, scope, at, Some(moving.len() + 1))?
-        .into_iter()
-        .find(|(_, key)| !moving.contains(key))
-        .map(|(position, _)| position);
+    let mut below = None;
+    rows_before(tx, of, scope, at, |position, key| {
+        let other = !moving.contains(&key);
+        if other {
+            below = Some(position);
+        }
+        !other
+    })?;
     let Some((above, _)) = at else {
         let below = below.unwrap_or(0);
         let positions = (1..).map(|n| below + GAP * n).take(count).collect();
@@ -303,19 +310,25 @@ where
         return Ok((positions, vec![]));
     }
 
-    let mut positions: Vec<i64> = (1..).map(|n| above - GAP * n).take(count).collect();
+    const STEP: i64 = GAP / 2;
+    let mut positions: Vec<i64> = (1..).map(|n| above - STEP * n).take(count).collect();
     positions.reverse();
-    let mut below = positions.first().copied().unwrap_or(above);
+    let lowest = positions.first().copied().unwrap_or(above);
+    let mut below = lowest;
     let mut renumbered = Vec::new();
-    for (old, key) in rows_before(tx, of, scope, at, None)? {
+    rows_before(tx, of, scope, at, |position, key| {
         if moving.contains(&key) {
-            continue;
+            return true;
         }
-        below = old.min(below - GAP);
-        if below != old {
-            set_position(tx, of, scope, &key, below)?;
-            renumbered.push((key, old));
+        below -= STEP;
+        let lower = below < position;
+        if lower {
+            renumbered.push((key, position));
         }
+        lower
+    })?;
+    for ((key, _), n) in renumbered.iter().zip(1..) {
+        set_position(tx, of, scope, key, lowest - STEP * n)?;
     }
     Ok((positions, renumbered))
 }
@@ -342,8 +355,14 @@ where
         Some(before) => Some((position_of(tx, of, scope, before)?, before)),
         None => None,
     };
-    let nearest: Vec<(i64, K)> = rows_before(tx, of, scope, at, Some(moved.len()))?;
-    if nearest.iter().rev().map(|(_, key)| key).eq(moved) {
+    // How many of them, from the first, are not found in their place.
+    let mut astray = moved.len();
+    rows_before(tx, of, scope, at, |_, key| {
+        let there = moved[astray - 1] == key;
+        astray -= usize::from(there);
+        there && astray > 0
+    })?;
+    if astray == 0 {
         return Ok(vec![]);
     }
     let moving = moved.iter().collect();
@@ -1302,6 +1321,10 @@ fn file_over_naming(
     may_triage: bool,
     limit: usize,
 ) -> Result<Filed, selection::Error> {
+    if matches!(of, Selection::All(_)) && file.order.is_some() {
+        let why = "`all` is added in its own grid's order, and takes no `order`";
+        return Err(Error::Invalid(why.into()).into());
+    }
     let into = file.into;
     check_regular(tx, into)?;
     if let Some(out_of) = file.out_of {
@@ -1335,11 +1358,7 @@ fn file_over_naming(
     // The order is read before anything is written, since its grid may be of either
     // collection.
     let ordered = match (of, &file.order) {
-        (Selection::All(_), Some(_)) => {
-            let why = "`all` is added in its own grid's order, and takes no `order`";
-            return Err(Error::Invalid(why.into()).into());
-        }
-        (Selection::All(all), None) => {
+        (Selection::All(all), _) => {
             let sort = all.sort.as_deref();
             edited_in_order(tx, &all.r#in, sort, all.until, actor, may_triage)?
         }
@@ -2309,7 +2328,7 @@ mod tests {
         for (at, renumbers) in [
             ([1024, 2048, 3072, 4096, 5120, 6144], false),
             ([1, 2, 3, 4, 5, 6], true),
-            ([0, 1023, 1024, 1025, 1026, 1027], true),
+            ([512, 1023, 1024, 1025, 1026, 1027], true),
             ([7, 7, 7, 7, 7, 7], true),
             ([1, 5, 5, 5, 9000, 9000], true),
         ] {
@@ -2373,6 +2392,91 @@ mod tests {
             }
             assert_eq!(any_renumbered, renumbers, "{at:?}");
         }
+    }
+
+    /// A renumbering ends where the rows a gap apart have taken up the shift, however many
+    /// rows are before them.
+    #[test]
+    fn a_renumbering_changes_as_many_rows_as_it_makes_room_for() {
+        let mut db = new_database();
+        let c = collection(&mut db, "C", None);
+        db.execute_batch(
+            "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 20000)
+             INSERT INTO items (id, added_at, changed_at)
+                 SELECT unhex(printf('%032x', n)), n, n FROM seq;
+             INSERT INTO collection_items (collection_id, item_id, position, added_at)
+                 SELECT 1, id, 1024 * added_at, 0 FROM items;
+             UPDATE collection_items SET position = 1024 * 20000 - 1
+                 WHERE position = 1024 * 19999;",
+        )
+        .unwrap();
+        assert_eq!(c, CollectionId(1));
+        let before = positions(&db, c);
+        let start = order(&db, c);
+        let last = start[19_999];
+        for (count, bound) in [(1, 8), (1_024, 2 * 1_024 + 8)] {
+            let named = &start[..count];
+            let moved = move_items(&mut db, c, named, Some(last)).unwrap().moved;
+            assert!(moved.len() > count, "{count}: it renumbered");
+            assert!(moved.len() <= bound, "{count}: {} changed", moved.len());
+            let expected = [&start[count..19_999], named, &[last]].concat();
+            assert_eq!(order(&db, c), expected, "{count}");
+            let put = Refile {
+                put: Some(hoard_api::PutItems {
+                    collection: c,
+                    was: moved,
+                }),
+                take: None,
+            };
+            let tx = db.transaction().unwrap();
+            refile(&tx, &put, SEES, true).unwrap();
+            tx.commit().unwrap();
+            assert_eq!(positions(&db, c), before, "{count}");
+        }
+
+        // Drop after drop in one spot.
+        let mut expected = start;
+        for round in 0..300 {
+            let moved = expected.remove(0);
+            expected.insert(19_998, moved);
+            move_items(&mut db, c, &[moved], Some(last)).unwrap();
+            if round % 10 == 9 {
+                assert_eq!(order(&db, c), expected, "round {round}");
+            }
+        }
+    }
+
+    /// Refused before the selection is read, which may be of a whole library.
+    #[test]
+    fn everything_with_an_order_is_refused_before_it_is_read() {
+        let mut db = new_database();
+        let c = collection(&mut db, "C", None);
+        let within = hoard_api::Within::Place {
+            place: hoard_api::Place::All,
+        };
+        let of = Selection::All(hoard_api::Everything {
+            r#in: within.clone(),
+            sort: None,
+            until: 5,
+            except: vec![],
+        });
+        let file = FileItems {
+            into: c,
+            out_of: None,
+            before: None,
+            order: Some(hoard_api::GridOrder {
+                r#in: within,
+                sort: None,
+            }),
+        };
+        let tx = db.transaction().unwrap();
+        let resolved = selection::resolve(&tx, &of, SEES, true).unwrap();
+        let refused = file_over(&tx, &of, resolved, &file, SEES, true);
+        assert!(matches!(
+            refused,
+            Err(selection::Error::Collections(Error::Invalid(_)))
+        ));
+        assert!(tx.prepare("SELECT 1 FROM temp.edited").is_err());
     }
 
     #[test]

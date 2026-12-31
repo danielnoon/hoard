@@ -2562,16 +2562,21 @@ levels of a path in a query's `in:`; a smart collection has no children
   in. A collection made, moved or filed at the end takes the greatest position plus the
   gap. Rows moved before another take positions evenly between it and the row before it;
   when the space is too small (or the rows moved are more than the gap has room for), the
-  rows before the target are renumbered downward from it, the moved rows among them (the
-  nearest gets the target's position less the gap, the next two gaps less, and so on,
-  below zero if need be; a row already lower keeps its position), in the same write. No
-  position ever rises except a moved row's, and rows after the target are never touched,
-  so a snapshot's bound (a position) never leaves out an item it held; a row renumbered
-  downward may come into a snapshot's range, as a moved one does. New rows put before
-  another make room for themselves the same way (`collections::room`). `collections::place`
-  answers every row whose position a move changed, with the position it had. Ties
-  (which only a corrupt order has) are broken by the ID, in the same direction. A move
-  that leaves the order as it is writes nothing and is not announced.
+  rows before the target are renumbered downward from it, the moved rows among them, half
+  a gap apart (the nearest gets the target's position less 512, the next 512 less again,
+  and so on, below zero if need be), in the same write. Rows a gap apart take up the
+  shift, so it ends at the first row that is low enough already: where they are, a move
+  changes about twice as many rows as it moves, however long the collection is. No
+  position ever rises except
+  a moved row's or one that a [`refile`](#arranging-and-filing-many)'s `put` raises, and
+  a move never touches rows after its target, so a move takes no item that is not moved
+  out of a snapshot, whose bound is a position; a row renumbered downward may come into a
+  snapshot's range, as a moved one does. New rows put before another make room for
+  themselves the same way (`collections::room`). `collections::place` answers every row
+  whose position a move changed, with the position it had. Ties (which a corrupt order
+  has, or a `refile` that puts an item where another has come to be) are broken by the ID,
+  in the same direction. A move that leaves the order as it is writes nothing and is not
+  announced.
 - **Item counts** (`item_count`) are the number of distinct untrashed, [ready](#items)
   items the caller sees that are in the collection or any collection beneath it (a
   recursive query over `collections.parent_id`). A smart collection's is how many
@@ -2659,7 +2664,8 @@ needing `edit_items`:
 - **A position** is the collection's own (`collection_items.position`), an integer a
   client hands back as it was given and never reads (`hoard_api::ItemPosition`). One further
   than 2^53 from 0 (`hoard_api::POSITIONS`) is refused, so that none made later overflows
-  and any client's JSON holds it exactly. Put back, an item sits where it
+  and any client's JSON holds it exactly; no position the library made is refused unless
+  it was first given one near the bound. Put back, an item sits where it
   sat among those that have not moved since; two items with one position are ordered
   by their IDs, as the order's rule for ties has it.
 - **What a reorder answers** is every item whose position the write changed: the
@@ -2671,7 +2677,9 @@ needing `edit_items`:
   sees, and a hidden item may stand elsewhere among its neighbours.
 - **Undo.** Of `file` without `out_of`: `refile` with `take` of `into` and `added`.
   Of `file` with `out_of`: the same, and `put` of `out_of` and `taken`, so an item
-  that was already in `into` stays there. Of `unfile`: `refile` with `put`.
+  that was already in `into` stays there. Of `unfile`: `refile` with `put`. An item an
+  undo files again is filed by whoever undid it, then (`added_by`, `added_at`): only its
+  position is put back.
 - **Refused:** `into`, `out_of` or a collection of a `refile` that is no collection is
   `not_found`, with nothing applied, so an Undo after a collection was deleted fails
   whole; one that is smart, `into` and `out_of` the same, a `before` that is not in `into`

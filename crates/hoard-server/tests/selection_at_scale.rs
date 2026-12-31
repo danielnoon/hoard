@@ -246,7 +246,8 @@ async fn an_edit_over_100_000_of_a_million_items() {
 }
 
 /// The items are in one collection, in the opposite order of their dates, and filed out of
-/// it into another that holds as many others, at its end and before its first item.
+/// it into another that holds as many others, a gap apart: at its end, before its first item
+/// and before its last, where there is no room for them.
 #[tokio::test]
 #[ignore = "fills a library with a million items; run by hand"]
 async fn a_filing_of_100_000_of_a_million_items() {
@@ -258,17 +259,24 @@ async fn a_filing_of_100_000_of_a_million_items() {
          SELECT 1, id, 1024 * (2000000 - (added_at - 1700000000000) / 60000), 0 \
          FROM items WHERE id IN (SELECT item_id FROM item_tags WHERE tag_id = 1)",
         "INSERT INTO collection_items (collection_id, item_id, position, added_at) \
-         SELECT 2, id, 1024 * ((added_at - 1700000000000) / 60000), 0 \
+         SELECT 2, id, 1024 * ((added_at - 1700000000000) / 600000 + 1), 0 \
          FROM items WHERE (added_at - 1700000000000) / 60000 % 10 = 6",
     ] {
         server.sql(sql, vec![]).await;
     }
-    let first = "SELECT hex(item_id) FROM collection_items WHERE collection_id = 2 \
-                 ORDER BY position LIMIT 1";
-    let first: String = server
+    let (first, last): (String, String) = server
         .state()
         .database
-        .read(move |connection| connection.query_row(first, [], |row| row.get(0)))
+        .read(|connection| {
+            let end = |direction| {
+                let sql = format!(
+                    "SELECT hex(item_id) FROM collection_items WHERE collection_id = 2 \
+                     ORDER BY position {direction} LIMIT 1"
+                );
+                connection.query_row(&sql, [], |row| row.get::<_, String>(0))
+            };
+            Ok::<_, rusqlite::Error>((end("ASC")?, end("DESC")?))
+        })
         .await
         .unwrap();
     let from = json!({"collection": 1});
@@ -280,7 +288,7 @@ async fn a_filing_of_100_000_of_a_million_items() {
         ("all, the collection's", &all(from), Value::Null),
         ("all, a tag's", &all(json!({"tag": 1})), Value::Null),
     ] {
-        for before in [None, Some(&first)] {
+        for before in [None, Some(&first), Some(&last)] {
             let mut file = json!({"into": 2, "out_of": 1});
             if let Some(before) = before {
                 file["before"] = json!(before);
@@ -329,6 +337,35 @@ async fn a_filing_of_100_000_of_a_million_items() {
         undone.push(edit(&server, undo).await.0);
     }
     println!("a reorder of all of a collection: {}", shown(moved));
+    println!("  its undo, refile with put: {}", shown(undone));
+
+    // One item before the last, with no room between that and the one before it.
+    server
+        .sql(
+            "UPDATE collection_items SET position = 1024 * 100000 - 1 \
+             WHERE collection_id = 2 AND position = 1024 * 99999",
+            vec![],
+        )
+        .await;
+    let (mut moved, mut undone) = (Vec::new(), Vec::new());
+    for _ in 0..RUNS {
+        let body = json!({"move": {"items": [first], "before": last}});
+        let started = Instant::now();
+        let reply = server
+            .send(Method::PATCH, "/api/collections/2/items", body)
+            .await;
+        moved.push(started.elapsed());
+        assert_eq!(reply.status, 200, "{reply:?}");
+        let was = reply.json()["moved"].clone();
+        let changed = was.as_array().unwrap().len();
+        assert!((2..10).contains(&changed), "{changed} changed");
+        let undo = json!({"refile": {"put": {"collection": 2, "was": was}}});
+        let started = Instant::now();
+        let reply = server.send(Method::PATCH, "/api/items", undo).await;
+        undone.push(started.elapsed());
+        assert_eq!(reply.json()["count"], changed);
+    }
+    println!("one item into a used-up gap: {}", shown(moved));
     println!("  its undo, refile with put: {}", shown(undone));
     server.stop().await;
 }

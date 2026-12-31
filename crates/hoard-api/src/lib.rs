@@ -518,9 +518,9 @@ pub const SELECTION_WAS: usize = 16 * 1024 * 1024;
 /// 39 bytes each, take less.
 pub const SELECTION_BODY: usize = 2 * SELECTION_WAS + 64 * 1024;
 
-/// How far from 0 a position given back may be, either way: far enough that no position the
-/// library made is refused, near enough that none it makes later overflows, and exact in
-/// the JSON of any client.
+/// How far from 0 a position given back may be, either way: near enough that none the
+/// library makes later overflows, exact in the JSON of any client, and far enough that no
+/// position the library made is refused, unless it was first given one near the bound.
 pub const POSITIONS: i64 = 1 << 53;
 
 /// The items a request acts on.

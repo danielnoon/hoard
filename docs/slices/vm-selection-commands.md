@@ -109,6 +109,35 @@ plan. The tests of the core's library, its lints and those of the GNOME app pass
 full check has not run. On a device that does not see sensitive items the undo of
 `MarkSensitive` changes nothing, since the library passes over what the device does not see.
 
+finish-slice, 2026-12-30, on 3aa9294e:
+
+- Step 1: the orchestrator ran `--test selection` (16 pass) and the unit tests of `states`,
+  `grid` and `shell` (180 pass). Android's build is CI's to show.
+- Steps 3 and 4 done: every changed file is the plan's. That `MarkSensitive` has no undo where
+  sensitive items are not shown is the design's (interaction.md, "Marking sensitive").
+- Step 5: the review ran and found no blocking defect. What is to be fixed is under Next step. A smart
+  collection's "everything" named with a query its items were not read by is an issue of its
+  own: it needs the library's answer to say more.
+
 ## Next step
 
-The orchestrator checks and reviews the slice.
+The implementer fixes what the review found, and commits:
+
+1. **The reload at a `purge` job's end is not shown through the stream.** In
+   `a_selection_of_the_trash_is_deleted_for_good_and_the_rest_stays` the deleted item's own
+   notice reloads the grid, so the test passes without the arm for `purge` in
+   `follow_events`. Make it fail without that arm (the job deletes only what the device does
+   not see, or its notice is held back), and show the catch-up after a viewer closes.
+2. **core.md contradicts itself**: "Emptying" says the Trash's grid needs nothing at an
+   emptying's end; a page held for a command waits "30 seconds at most", which a command
+   behind one over a selection can pass; and "An item's state" says a selection needs nothing
+   changed there.
+3. **A departed item stays departed** (`Data::selection_answered`) when a change answered with
+   no list brings it back while a command of its own is out: ranges read under that viewer
+   are a place off until it closes. Fix it when that is small, with a test; otherwise say in
+   core.md that it is so until the viewer closes.
+4. **Tests missing**: a range whose read fails while a command waits for it is read once more
+   (rule 3); the random sequences of `grid/departed/tests.rs` also make a change over a
+   selection while a command on one item is out or queued behind it.
+
+Then the orchestrator pushes, reads CI, and closes the slice.

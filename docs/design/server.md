@@ -2654,6 +2654,9 @@ needing `edit_items`:
   items moved, and any the [order's rule](#collections) renumbered to make room for
   them, each with the position it had. Putting each of them back restores the order
   exactly, which the moved items' positions alone would not after a renumbering.
+  An item the caller does not see is left out, so that no answer betrays one (owner's
+  choice, 2026-12-30): after a renumbering the undo is then exact for what the caller
+  sees, and a hidden item may stand elsewhere among its neighbours.
 - **Undo.** Of `file` without `out_of`: `refile` with `take` of `into` and `added`.
   Of `file` with `out_of`: the same, and `put` of `out_of` and `taken`, so an item
   that was already in `into` stays there. Of `unfile`: `refile` with `put`.
@@ -2670,11 +2673,13 @@ needing `edit_items`:
   its `count`, and cannot be undone. A reorder that changed more positions than the
   limit answers `moved` as null, likewise.
 - **Each item added or taken out** has its changed date and changed by set; one that
-  `put` only moves has not. The notice is `items_changed` for the items, with both
-  collections among its places, and `many` above 500.
-- **Budget.** The building slice measures `file` with `out_of` and `unfile` over
-  100,000 items in a library of 1,000,000, and `refile` of 100,000 positions, and
-  writes the figures here.
+  `put` only moves has not. The notice is `items_changed` for the items, `many` above
+  500. It names no collection (owner's choice, 2026-12-30): `places` holds All, the Inbox
+  and the Trash alone, and a client reads any `items_changed` as maybe changing a
+  collection's grid, as it does a tag's.
+- **Budget** (owner's choice, 2026-12-30): 5 s for each of `file` with `out_of` and
+  `unfile` over 100,000 items in a library of 1,000,000, and `refile` of 100,000
+  positions, judged by medians. The building slice writes the figures here.
 
 **One collection's items.** `PATCH /api/collections/{id}/items`, which files, takes
 out and reorders items named one by one, answers 200 with what it did, where it
@@ -2692,7 +2697,12 @@ Its `move` takes two more members, for a selection moved by hand:
   that is not, or the end.
 - `"to"`, in place of `before`, with `keep`: `"start"`, `"end"`, `"earlier"` (before
   the item that precedes the first of them in the order) or `"later"` (after the item
-  that follows the last of them). A step that has nowhere to go writes nothing.
+  that follows the last of them). A step goes past the items the caller's grid does not
+  show, and one that has nowhere to go writes nothing.
+
+Its route takes the larger body of a [selection](#many-items-at-once), so that a
+selection of any size a request can name is moved by hand; `add`, `remove` and `move`
+each name at most `hoard_api::SELECTION_IDS` items.
 
 **Several collections at once.**
 

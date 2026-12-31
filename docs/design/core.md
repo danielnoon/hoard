@@ -2805,10 +2805,15 @@ impl ShellModel {
     pub async fn add_field(&self, field: NewField) -> Result<FieldRow, FieldFailure>;
     pub async fn rename_field(&self, id: i64, name: String) -> Result<(), FieldFailure>;
     pub async fn set_field_key(&self, id: i64, key: String) -> Result<(), FieldFailure>;
-    pub async fn set_field_type(&self, id: i64, field_type: FieldType) -> Result<(), FieldFailure>;
+    /// `choices` is the first choice or more when the type becomes `Choice`, sent
+    /// with it in one request; empty otherwise.
+    pub async fn set_field_type(&self, id: i64, field_type: FieldType, choices: Vec<String>)
+        -> Result<(), FieldFailure>;
     /// Before another field, or last.
     pub async fn move_field(&self, id: i64, before: Option<i64>) -> Result<(), FieldFailure>;
-    pub async fn delete_field(&self, id: i64) -> Result<(), FieldFailure>;
+    /// With `only_unused`, a field that items have a value for is `InUse` and
+    /// stays. A field already gone is deleted: success.
+    pub async fn delete_field(&self, id: i64, only_unused: bool) -> Result<(), FieldFailure>;
     pub async fn add_choice(&self, field: i64, name: String) -> Result<(), FieldFailure>;
     pub async fn rename_choice(&self, field: i64, choice: i64, name: String) -> Result<(), FieldFailure>;
     pub async fn order_choices(&self, field: i64, choices: Vec<i64>) -> Result<(), FieldFailure>;
@@ -2818,18 +2823,33 @@ impl ShellModel {
 ```
 
 - `FieldList` has `state()`, `rows()`, `hidden()` and `reload()`.
+- **`field(id)`** is read by the app when a field's page opens, and again at each
+  `fields_changed` and after a command of that field is refused. Its counts are as
+  of the read: `delete_field` with `only_unused` and the library's `in_use` are what
+  decide.
 - **`key_for`** lowercases the name and turns each run of characters a query cannot
-  write (`hoard_query::is_valid_key`) into one `_`, with none at the ends; a result
-  that is a built-in key, a query keyword or a sort word gets `_field` after it. The
-  library still decides: a key it refuses is `KeyRefused`, one another field has
-  `KeyTaken`.
+  write (`hoard_query::is_valid_key`) into one `_`; takes `-` and `_` off the start
+  and `_` off the end; cuts it to 64 characters and takes `_` off the end again; and
+  gives a result that is a built-in key, a query keyword or a sort word `_field`
+  after it. A name with nothing left gives an empty key. It does not look at the
+  other fields: a key one has is proposed all the same. The library still decides:
+  a key it refuses is `KeyRefused`, one another field has `KeyTaken`.
+- **Which part a refusal is of** comes from the library's `field`
+  ([server.md](server.md#managing-fields)): `name_taken` is `NameTaken`, `KeyTaken`
+  or `ChoiceTaken`, and `invalid_request` `NameRefused` or `KeyRefused`, or `Failed`
+  where it names neither.
 - **Hidden fields are left out by the core**, so each app need not: the details'
   rows ([Editing an item](#editing-an-item)) and a selection's, the orders a grid
-  offers, but for the one in force, and the suggestions of keys and values. A typed
+  offers (`sortable`) and a slideshow's `sorts`, but for the one in force or saved,
+  and the suggestions of keys and values. `sortable` is then what is offered, not
+  what is taken: `set_order` takes any built-in field, hidden or not, so an order
+  remembered for a place is put back on a new grid. A typed
   query is parsed as before. The details, grids and suggestions already read again
   at `fields_changed`, and read the hidden list with the fields.
 - **The order** needs nothing new of them: they list custom fields "as `GET
-  /api/fields` orders them".
+  /api/fields` orders them", which is no longer by name; `vm-fields` strikes "(by
+  name)" where [Editing an item](#editing-an-item) says it.
+- **`set_hidden`** sends the one key, as `hide` or `show`.
 
 ## What stays out
 

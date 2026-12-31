@@ -2419,21 +2419,33 @@ heading under Fields is built, and changes only where this says so.
 | `GET /api/fields` | `view` | As built, but in the library's order (`position`), not by name |
 | `GET /api/fields/{id}` | `define_fields` | The `Field`, with `value_count`: the items that have a value for it, trashed, processing and hidden ones included; and for a choice field each choice's `value_count` |
 | `PATCH /api/fields/{id}` | `define_fields` | Gains `before` (a field's ID, or null for the end): moves the field in the order; and `order_choices` (every choice's ID, in the new order), applied after choices are removed, renamed and added. A `before` that is the field itself or no field, and an `order_choices` that is not exactly the field's choices, are `invalid_request` |
+| `DELETE /api/fields/{id}` | `define_fields` | Gains `?if_unused=true`: when any item has a value, nothing is deleted and the answer is `in_use` with `items` |
 | `GET /api/fields/hidden` | `view` | The keys of the built-in fields that are hidden, as a JSON array |
-| `PUT /api/fields/hidden` | `define_fields` | Body `{"keys": […]}`: sets which are hidden; 200 with the array. A key that is not `rating`, `artist`, `album`, `source` or `date` is `invalid_request` |
+| `PATCH /api/fields/hidden` | `define_fields` | Body `{"hide": […], "show": […]}`: hides and shows the keys named and leaves the others, so two admins do not undo each other; 200 with the array. A key that is not `rating`, `artist`, `album`, `source` or `date`, and one in both lists, is `invalid_request` |
 
 - **The order** is `fields.position`, integers with gaps as a collection's
   ([Collections](#collections)); the migration gives the fields that exist their
   order by name, and a new field goes last.
-- **`in_use` says how many**: from a type's change, `items`, the field's
-  `value_count`; from a choice's removal, `items` for that choice.
+- **`in_use` says how many**: from a type's change and a deletion `if_unused`,
+  `items`, the field's `value_count`; from a choice's removal, `items` for that
+  choice. These counts are of every item, trashed, processing and hidden ones
+  included, unlike a tag's: they are what stands in the way, they go only to someone
+  who may define fields, and [auth.md](auth.md#sensitive-items) already accepts that
+  `in_use` tells of hidden items.
+- **A refusal says which part.** `name_taken` from `POST /api/fields` and `PATCH
+  /api/fields/{id}` gains `field`: `name`, `key` or `choice`, with the choice's name;
+  `invalid_request` from them gains the same `field` where one part is at fault.
+- **`order_choices` with `add_choices`** in one request is `invalid_request`: a new
+  choice has no ID to name.
+- **A type becomes `choice`** by `type` and `add_choices` in one request, as built.
 - **Hidden is the clients' to apply.** The library keeps the list (in the `library`
   row) and changes nothing else: a hidden field is still filled by `probe`, still
   answered in an item, still searched, sorted and summarised. A client leaves it out
   of what it shows.
-- **Announced.** `PUT /api/fields/hidden`, a move and a reorder of choices publish
+- **Announced.** `PATCH /api/fields/hidden`, a move and a reorder of choices publish
   `fields_changed`, as every change of a field does.
-- **Export and import** carry the order and the hidden list ([Export](#export)).
+- **Export and import** carry the order and the hidden list ([Export](#export)),
+  whichever of them is built second.
 
 ### Tags
 
@@ -3258,7 +3270,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
   | `slideshows_changed` (designed, not built: [Slideshows](#slideshows)) | `device`: a saved slideshow was saved, changed, renamed or deleted, or lost or had rewritten what it names |
   | `problems_changed`, `people_changed`, `devices_changed`, `library_changed` (designed, not built: [Library settings](#library-settings)) | `count`, the library's failed jobs, to the streams of those who may administer; `device`: users, devices or invites changed, to the same streams; `device`: a device of the receiving user was added, renamed or removed; `device`: the library was renamed, to every stream |
-  | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
+  | `fields_changed` | `device`: field definitions changed (designed, not built: also moved in the order, choices reordered, a built-in field hidden or shown) (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
   | `reset` | Nothing: events were missed, so what is shown is fetched again |
@@ -3725,7 +3737,8 @@ directory, optionally archived:
   [original](data-model.md#items-and-their-files) and its conversion both, so an import
   converts nothing again;
 - documented JSON describing items, their pages, versions and attachments, tags and
-  aliases, collections, fields and state, at full fidelity;
+  aliases, collections, fields with their order and the built-in ones hidden
+  ([Managing fields](#managing-fields), designed) and state, at full fidelity;
 - optionally, users and device enrolments, so paired devices keep working against the
   new server and only need its address.
 

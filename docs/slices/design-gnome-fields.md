@@ -85,7 +85,8 @@ The owner's answers of 2026-12-30:
 Approved by the owner, 2026-12-30. Steps 1 to 7 are done: the owner approved the design
 on 2026-12-30. Decision 0207.
 
-finish-slice: review not yet run.
+finish-slice: the review ran on the extra-large model (one pass, 12 findings); all
+fixed in this slice's files, not reviewed again.
 
 ## Next step
 

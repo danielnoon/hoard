@@ -492,8 +492,10 @@ A `GtkPopover` from the header's button
 - **Sort** (1): one radio item for each order the place offers, as the core lists them
   ([interaction.md](interaction.md#a-grid)): the built-in fields in the data model's
   order (Title, Description, Artist and the rest, to Pages), then the library's custom
-  fields, then Random, with nothing left out or reordered (owner, 2026-12-11, as on
-  Android; the mockup draws a shorter list). A regular collection adds "Collection
+  fields in the library's order, then Random, with nothing left out or reordered
+  (owner, 2026-12-11, as on Android; the mockup draws a shorter list), but a built-in
+  field the library hides ([Fields](#fields)), which is listed only while the place
+  is in its order. A regular collection adds "Collection
   Order" first and starts on it, and the Trash adds "Date Trashed" first and starts on
   it, newest first. The list scrolls inside the popover, at most 360 px
   high (owner and orchestrator, 2026-12-11).
@@ -1343,7 +1345,7 @@ the role change; a field renamed keeps its row, which moves to its place with it
 | (no heading) | An `AdwPreferencesGroup` of two rows that are always there: [Title and Description](#title-and-description) (1) |
 | Tags | [The tag entry](#tags-in-the-details), always there (2) |
 | Collections | As in the other form: chips that go to their place, left out when the item is in no collection (3). From M3 it is always there, with a plus and a × on each chip ([Filing from the details](#filing-from-the-details)) |
-| Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Album, Source, Created, each custom field by its name, then Added and Changed, which nobody edits (4, 5) |
+| Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Album, Source, Created, but those the library hides ([Fields](#fields)), each custom field by its name, in the library's order, then Added and Changed, which nobody edits (4, 5) |
 | File | As in the other form |
 
 - **Every field has its row on every item**, in the same order (owner), so that going
@@ -2662,7 +2664,7 @@ the width that is left.
 |---|---|
 | (no heading) | One line, dimmed: "12 items selected", "1 item selected" (2) |
 | Tags | The tag entry, with a chip for each tag every selected item carries (3), and under it the entry "Remove a tag" (4) |
-| Fields | An `AdwPreferencesGroup` with a row for every field a person sets, in the order of one item's form: Rating, Artist, Album, Source, Created, then each custom field (5 to 7) |
+| Fields | An `AdwPreferencesGroup` with a row for every field a person sets, in the order of one item's form: Rating, Artist, Album, Source, Created, but those the library hides, then each custom field (5 to 7) |
 
 - There is no Title and no Description, no Collections, no Added or Changed and no
   File section: the first two are one item's
@@ -3617,7 +3619,7 @@ slideshow, for someone who may manage slideshows.
   | Row | Widget | Values |
   |---|---|---|
   | Order | `AdwComboRow` | "As in Its Source", "Shuffled", "Sorted" |
-  | Sort By, only while Order is Sorted (6) | `AdwComboRow` | The fields a grid of the source can be sorted by, as [View Options](#view-options) lists them, without Random and Collection Order |
+  | Sort By, only while Order is Sorted (6) | `AdwComboRow` | The fields a grid of the source can be sorted by, as [View Options](#view-options) lists them, without Random and Collection Order; a hidden field ([Fields](#fields)) only while the slideshow is sorted by it |
   | Direction, only while Order is Sorted | `AdwComboRow` | The two directions, worded for the field as View Options words them |
   | Seconds per Slide, Repeat, Transition, Play Item Sound, Longest Video or Sound, Soundtrack | As in Slideshow Options | |
 
@@ -5573,7 +5575,7 @@ groups.
 - **Custom** (2), with a flat button "New…" with `list-add-symbolic` at the end of its
   header (3), which pushes [New Field](#a-fields-page): a row for each custom field in
   the library's order, an `AdwActionRow` with a `list-drag-handle-symbolic` handle at
-  its start (4), the field's name, its type as subtitle ("Text", "Number", "Date",
+  its start (4; the mockups draw it as three dots), the field's name, its type as subtitle ("Text", "Number", "Date",
   "Web address", "Single choice", "Yes or no"), and `go-next-symbolic`. A row pushes
   [the field's page](#a-fields-page). A field of a type this version does not know
   shows the library's word for the type, and its page offers the name, the key and
@@ -5596,14 +5598,25 @@ the field's name; New Field is the same page, titled "New Field", with a pill bu
 - **Name** (2), an `AdwEntryRow`, with its apply button on a field that exists.
 - **Name in Searches** (3), an `AdwEntryRow` holding the key, with the group's
   description under it: "Find items by it with medium:oil", written with the key as
-  it stands and a sample of the type. On New Field it follows the name as it is
-  typed (lowercase; a run of what a query cannot write becomes one `_`; none at the
-  ends) until it is edited by hand. On a field that exists it changes only by hand,
+  it stands and a sample of the type: `medium:oil` for a choice (its first) or
+  text, `price:>100` for a number, `bought:2026` for a date, `link:example.org` for
+  a web address, `signed:yes` for a yes or no. On New Field it follows the name as
+  it is typed, as the core makes it ([core.md](core.md#fields)): lowercase; a run of
+  what a query cannot write becomes one `_`; none at the ends, and no `-` at the
+  start; at most 64 characters; and `_field` after a word that is a built-in
+  field's, the query language's or a sort's, so "Rating" gives `rating_field`. A
+  name with nothing a query can write leaves it empty. A key another field has is
+  offered as it is, and refused when the field is added. It stops following once it
+  is edited by hand. On a field that exists it changes only by hand,
   with its apply button.
 - **Type** (4), an `AdwComboRow` of the six types, starting at "Text" on New Field.
   On a field that exists it is offered while no item has a value; otherwise it is a
   row in the `property` style with the subtitle "214 items have a value, so the type
-  can't change" (5).
+  can't change" (5), read again whenever fields change and when a change is
+  refused. Choosing "Single choice" shows the Choices group with one empty row, and
+  the type is saved with the first choice, when that is applied. Choosing another
+  type for a choice field takes its choices away with it, without asking: no item
+  has one.
 - **Choices** (6), a group shown for Single choice: a row for each choice in its
   order, an `AdwEntryRow` with a drag handle at its start and a flat
   `user-trash-symbolic` button, tooltip "Remove Choice", at its end; and a last row
@@ -5613,17 +5626,22 @@ the field's name; New Field is the same page, titled "New Field", with a pill bu
   empty row, and Add Field is unavailable until the name, the key and, for a choice
   field, one choice are filled.
 - **Removing a choice** that no item has takes the row away. One that items have is
-  refused: the dialog's toast says "12 items have “Oil”. Give them another choice
-  first." The last choice has no Remove button.
+  refused: the dialog's toast says "12 items have “Oil”, counting the Trash and any
+  you don't see. Give them another choice first." The last choice has no Remove
+  button.
 - **Refusals** show in the row, with the `error` style, and a toast: "Another field
   is called Medium"; "Another field is found by medium"; "A search can't write that
-  name" for a key with a space, a quote, a colon or a bracket, or one that is a
-  built-in field's, a word of the query language or a sort's; "Two choices can't have
-  the same name".
+  name" for a key with a space, a quote, a colon or a bracket, one that starts with
+  `-` or is over 64 characters, or one that is a built-in field's, a word of the
+  query language or a sort's; "Two choices can't have the same name"; "That name
+  can't be used" for a name or a choice that is blank, too long or holds a control
+  character.
 - **Delete Field…** (7), an `AdwButtonRow` in the `destructive-action` style in a
   group of its own at the foot, on a field that exists. A field no item has a value
-  for is deleted at once. Otherwise an `AdwAlertDialog` asks: "Delete “Medium”?",
-  "214 items lose their value for it. This can't be undone.", Cancel and Delete
+  for is deleted at once: the app asks the library to delete it only if that is so,
+  and the library's refusal, with its count, brings the question instead. Otherwise
+  an `AdwAlertDialog` asks: "Delete “Medium”?", "214 items lose their value for it,
+  counting the Trash and any you don't see. This can't be undone.", Cancel and Delete
   (destructive) (8). Then the page pops and a toast says "“Medium” was deleted".
 - **A field deleted from elsewhere** while its page is open pops the page with the
   same toast.
@@ -5635,8 +5653,8 @@ the field's name; New Field is the same page, titled "New Field", with a pill bu
   library's order. A row leaves while it is being edited only once its edit is saved
   or thrown away.
 - [View Options](#view-options) leaves a hidden field out of Sort, but for the one
-  the place is in, and lists the custom fields in the library's order. This changes
-  "nothing left out" there for hidden fields alone.
+  the place is in, and lists the custom fields in the library's order; a slideshow's
+  [Sort By](#a-slideshows-page) does the same.
 - [Suggestions](#suggestions) leave a hidden field's key and values out.
 
 #### Fields in a narrow window
@@ -5664,6 +5682,8 @@ bottom ([narrow-dialogs](mockups/gnome/narrow-dialogs.png)).
 | Withdrawing | Couldn't withdraw the invite; Mira has already joined |
 | A problem | Couldn't try again; Couldn't dismiss the problem |
 | Someone not allowed any more | You can no longer change these settings |
+| Fields | Couldn't add the field; Couldn't rename the field; Couldn't change its name in searches; Couldn't change the type; Couldn't change the choices; Couldn't move the field; Couldn't delete the field; That field is gone |
+| A type that items took a value for meanwhile | 3 items have a value now, so the type can't change |
 
 ## Share With Other Devices
 

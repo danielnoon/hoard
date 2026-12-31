@@ -77,7 +77,8 @@ view-models and in every app.
 - A badge on a tile says what is not a still image: a video's or a sound's length, a
   page count, an animation ([gnome/library](mockups/gnome/library.png) (7)).
 - **Order** is chosen outside the query text, per place, and remembered per place on
-  that device. All, the Inbox and tags start newest added first. A regular
+  that device. A place offers every field but the built-in ones the library
+  [hides](#fields). All, the Inbox and tags start newest added first. A regular
   collection starts in its own order; a smart collection in its saved sort; the Trash
   most recently trashed first. Every search starts newest added first, but one in the
   Trash, which starts most recently trashed first, and an order
@@ -181,7 +182,8 @@ slice, which starts from these.
   library has. Defining fields, filing into collections, and marking an item
   sensitive, triaged or trashed are not edits of the details in M2.
 - **Every field has its place** in the details of someone who may edit, whether the
-  item has a value for it or not, in one order on every item.
+  item has a value for it or not, in one order on every item: the built-in ones, but
+  those the library [hides](#fields), then the custom ones in the library's order.
 - **Each edit saves itself.** Something picked (a rating, a date, a choice, a yes or
   no, a tag added or removed) is saved when it is picked. Text that is typed is saved
   when it is confirmed or left, never half typed. Nothing says that a save worked, and
@@ -417,7 +419,8 @@ GNOME's screen is in [gnome-screens.md](gnome-screens.md#the-details-of-a-select
   the mode, and neither does an edit: the selection stays, to be edited again or
   acted on.
 - **What can be edited.** Tags, and the fields a person sets: the built-in ones
-  (rating, artist, album, source, created) and every custom field. Not the title and
+  (rating, artist, album, source, created), but those the library [hides](#fields),
+  and every custom field. Not the title and
   not the description, which are one item's
   ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
 - **It shows what the selected items have in common, and nothing else**
@@ -1226,8 +1229,8 @@ item its values is [the details'](#editing-in-the-details).
   an item or of a selection, is not offered as an order, and is not suggested in
   search. Nothing is lost by hiding: the values stay, a file that carries one still
   fills it, and a search or a saved search that names the field by hand still finds
-  by it. A place that is in a hidden field's order stays so, and shows that order
-  until another is chosen. Shown again, it is as it was.
+  by it. A place or a slideshow that is in a hidden field's order stays so, on this
+  visit and the next, and shows that order until another is chosen. Shown again, it is as it was.
 - **A custom field** has a name, a type and, for a single choice, its choices. The
   types are text, number, date, web address, single choice and yes or no
   ([data-model.md](data-model.md#fields)).
@@ -1236,13 +1239,19 @@ item its values is [the details'](#editing-in-the-details).
   later leaves it alone, so searches keep working; changing it rewrites the saved
   searches and orders that name it.
 - **The type is chosen when the field is made** and changes only while no item has a
-  value for it. Where items have, the type is shown, not offered, with how many.
+  value for it. Where items have, the type is shown, not offered, with how many. A
+  field that becomes a single choice is given its first choice in the same change,
+  and one that stops being one loses its choices.
+- **How many** items have a value, or a choice, counts every item of the library,
+  those in the Trash and those the admin does not see included, and says so: it is
+  what stands in the way, and whoever may define fields may know it.
 - **Choices** are added, renamed, put in order and removed. A rename shows on every
   item that has the choice. One that items have cannot be removed until they have
   another or none; the refusal says how many. A choice field keeps at least one.
 - **The order of custom fields is the admin's**: a new field goes last, and any is
   moved. The details, a selection's details, the orders a place offers and the
-  suggestions all list custom fields in it, after the built-in ones.
+  suggestions all list custom fields in it, after the built-in ones. So do the
+  fields a slideshow can be sorted by.
 - **Deleting a field** takes its value off every item. It asks first, saying how many
   items have one, and has no undo. A field no item has a value for is deleted without
   the question. A saved search that names it says so where it is shown, as one that
@@ -2211,6 +2220,23 @@ For [a saved slideshow](#a-saved-slideshow) (GNOME M3; designed, not built,
 Nothing of the list is kept on disk. An upload interrupted by the app being quit is
 not resumed when it is next opened (owner, 2026-12-08); the app warns before a quit
 that would interrupt one.
+
+### Fields (M3)
+
+Designed by `design-gnome-fields`, not built ([core.md](core.md#fields)).
+
+- The custom fields in the library's order (name, key, type) and which built-in
+  fields are hidden; both follow the library.
+- One field in full: its choices, how many items have a value for it and for each
+  choice, read again when fields change and when a command is refused.
+- The key a name would be given, as it is typed.
+- Commands: make a field (name, key, type, choices); rename it; change its key; change
+  its type, with the first choice when it becomes a single choice; move it before
+  another or last; delete it, either only if no item has a value or whatever has;
+  add, rename, order and remove a choice; hide or show a built-in field. Each says
+  why when it fails: no answer, not allowed, gone, which of the name, the key or a
+  choice is taken or refused, or in use by how many items.
+- The core leaves hidden fields out of the details, the orders and the suggestions.
 
 ### Library settings (M3)
 

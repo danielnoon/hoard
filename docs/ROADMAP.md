@@ -652,16 +652,22 @@ Built from `design-gnome-fields`
 through the server, the core and the app:
 
 - [ ] `manage-fields` (medium): the order of fields with `before`, `order_choices`,
-  `GET /api/fields/{id}` with its counts, `items` in `in_use`, and the hidden built-in
-  fields ([server.md](design/server.md#managing-fields)); export and import carry
-  both. Closes issue #49.
+  `GET /api/fields/{id}` with its counts, `items` in `in_use`, `if_unused`, `field` in
+  a refusal, and the hidden built-in fields
+  ([server.md](design/server.md#managing-fields)). Whichever of this and `export` is
+  built second makes the export carry the order and the hidden list. Closes issue
+  #49.
 - [ ] `vm-fields` (medium; after `manage-fields`): the list of fields and its
   commands, `key_for`, and hidden fields left out of the details, the orders and the
-  suggestions ([core.md](design/core.md#fields)); their commands in the developer
-  client.
-- [ ] `gnome-fields` (medium; after `vm-fields` and `gnome-settings-people`): the
+  suggestions ([core.md](design/core.md#fields)), the suggested values of
+  `vm-suggest-values` included, whichever of the two is built second; their commands
+  in the developer client.
+- [ ] `gnome-fields` (large; after `vm-fields` and `gnome-settings-people`): the
   Fields group and page, a field's page and New Field, reordering fields and
-  choices, Delete Field.
+  choices, Delete Field. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of rows dragged
+  inside a preferences group, and comes back to the owner where the design does not
+  hold.
 
 What needs no such design:
 

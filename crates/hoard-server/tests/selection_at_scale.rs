@@ -279,6 +279,10 @@ async fn a_filing_of_100_000_of_a_million_items() {
         })
         .await
         .unwrap();
+    // A renumbering of the others is not undone with the filing.
+    let spaced = "UPDATE collection_items SET position = 1024 * \
+                  ((SELECT added_at - 1700000000000 FROM items WHERE id = item_id) / 600000 + 1) \
+                  WHERE collection_id = 2";
     let from = json!({"collection": 1});
     let all = |within: Value| json!({"all": {"in": within, "until": i64::MAX}});
     let items = json!({"items": every_tenth()});
@@ -299,6 +303,9 @@ async fn a_filing_of_100_000_of_a_million_items() {
             let (mut filed, mut unfiled) = (Vec::new(), Vec::new());
             let (mut undone, mut put) = (Vec::new(), Vec::new());
             for _ in 0..RUNS {
+                if before == Some(&last) {
+                    server.sql(spaced, vec![]).await;
+                }
                 let (took, answer) = edit(&server, json!({"of": of, "file": file})).await;
                 filed.push(took);
                 let undo = json!({"refile": {
@@ -340,6 +347,7 @@ async fn a_filing_of_100_000_of_a_million_items() {
     println!("  its undo, refile with put: {}", shown(undone));
 
     // One item before the last, with no room between that and the one before it.
+    server.sql(spaced, vec![]).await;
     server
         .sql(
             "UPDATE collection_items SET position = 1024 * 100000 - 1 \

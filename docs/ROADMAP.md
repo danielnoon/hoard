@@ -102,7 +102,7 @@ in its own session; how many run at once is the owner's call.
 | `server-library-settings` | `library-people`, `library-problems` | `design-gnome-library`, `backlog-server` |
 | `core-library-settings` | `vm-settings-people`, `vm-settings-problems`, `vm-device-code` | `server-library-settings`, `core-selection` |
 | `gnome-library-settings` | `gnome-settings-dialog`, `gnome-settings-devices`, `gnome-settings-people`, `gnome-settings-problems` | `core-library-settings`, `gnome-selection` |
-| `fields` | `manage-fields`, `vm-fields`, `gnome-fields` | `gnome-library-settings` |
+| `custom-fields` | `manage-fields`, `vm-fields`, `gnome-fields` | `gnome-library-settings` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |

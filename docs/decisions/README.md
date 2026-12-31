@@ -65,7 +65,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted; one exception to sending once is added by 0104 |
 | [0022](0022-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
 | [0023](0023-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
-| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted; the chips builder staying in M3 is superseded by 0154 |
+| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted; the chips builder staying in M3 is superseded by 0154; the dialog moves into Library Settings by 0205 |
 | [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |
 | [0026](0026-advisories-read-in-the-hygiene-pass.md) | Advisories are read in the hygiene pass, not checked on every pull request | Accepted |
 | [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Superseded by 0033 |

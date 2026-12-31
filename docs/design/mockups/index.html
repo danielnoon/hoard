@@ -834,6 +834,65 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>A layout is shares of the page, so it plays in any window as it was made.</li>
   <li>Under 500 sp a view's options are a sheet from the bottom, and the toolbar drops its count.</li></ol>
 </section>
+<section><h3>GNOME: Library Settings, its first page<small>gnome/settings-library.html</small></h3>
+<div class="pic"><img src="gnome/settings-library.png" alt="GNOME: Library Settings, its first page" loading="lazy"></div>
+<ol><li>An <code>AdwPreferencesDialog</code> from the main menu, of the library being shown. Everything deeper is a page pushed onto it.</li>
+  <li>The library's name: an entry with an apply button for an admin.</li>
+  <li>Who the person is here: name and role. For an admin the row opens their own page.</li>
+  <li>The devices paired as this person. This one can be renamed, another removed; the last row adds one.</li>
+  <li>Sharing, for an admin: the switch, on the computer that holds the library, and the addresses.</li>
+  <li>People, for an admin: everyone in the library, the owner first. A row opens the person's page.</li>
+  <li>Problems, for an admin: how many of the library's jobs failed; the row opens the list.</li>
+  <li>Invite… makes a new person.</li>
+  <li>An invite that is waiting, seen by every admin, with Withdraw.</li>
+  <li>Someone who is not an admin sees the name without an entry, who they are, and their own devices. Nothing else is there.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, a person&#x27;s page<small>gnome/settings-person.html</small></h3>
+<div class="pic"><img src="gnome/settings-person.png" alt="GNOME: Library Settings, a person&#x27;s page" loading="lazy"></div>
+<ol><li>Pushed from People, with the dialog's back button, and titled with the person's name.</li>
+  <li>Their name. A name someone else has is refused in the row.</li>
+  <li>Their role. Choosing another changes it at once.</li>
+  <li>Whether they may see sensitive items. They still turn them on for each device, in that app's own settings.</li>
+  <li>Their devices, each with Remove Device.</li>
+  <li>Remove From Library…, absent for the owner and on one's own page.</li>
+  <li>The library's owner is always an admin: the role is shown, not offered. The computer that holds the library is never removed.</li>
+  <li>Removing a person asks, saying how many devices stop working. It has no undo.</li>
+  <li>Removing a device asks too.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, inviting someone<small>gnome/settings-invite.html</small></h3>
+<div class="pic"><img src="gnome/settings-invite.png" alt="GNOME: Library Settings, inviting someone" loading="lazy"></div>
+<ol><li>A name and a role, then Create Invite. A name someone in the library has is refused in the row.</li>
+  <li>The invite as a code to scan and a link to copy. It works once, for 24 hours. The link is shown only now.</li>
+  <li>Going back leaves the invite waiting, listed under People to every admin, where it can be withdrawn.</li>
+  <li>When the person joins while the page shows, it says so and with which device.</li>
+  <li>A code needs the library shared. The owner turns sharing on from here.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, devices and sharing<small>gnome/settings-devices.html</small></h3>
+<div class="pic"><img src="gnome/settings-devices.png" alt="GNOME: Library Settings, devices and sharing" loading="lazy"></div>
+<ol><li>This device, which can be renamed.</li>
+  <li>When the library last heard from a device, by the day.</li>
+  <li>Remove Device, on any other device. It asks first.</li>
+  <li>Add a Device pushes its page.</li>
+  <li>The page M2's dialog held: a code as a QR code and a link, kept fresh, and a toast naming the device that used it.</li>
+  <li>With sharing off there is no code: the page says so, with the button that turns sharing on. Only the owner, at the library's computer, sees this.</li>
+  <li>Sharing, as M2's dialog had it: the switch, and a row for each address.</li>
+  <li>Anywhere else an admin sees the addresses and no switch: turning sharing off from here would cut this device off.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, problems<small>gnome/settings-problems.html</small></h3>
+<div class="pic"><img src="gnome/settings-problems.png" alt="GNOME: Library Settings, problems" loading="lazy"></div>
+<ol><li>A job that failed for good: what it was doing, the item it was for, and when. An item the person does not see, or that is gone, is not named.</li>
+  <li>Try Again, where what the job was for still exists, and Dismiss.</li>
+  <li>Opened, a row shows the error in the library's own words, with Copy.</li>
+  <li>Dismiss All forgets every problem. The library forgets one by itself after 30 days.</li>
+  <li>Nothing has failed.</li>
+  <li>While the library holds a problem, an admin sees a dot on the main menu's button and the count beside Library Settings.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings in a narrow window<small>gnome/settings-narrow.html</small></h3>
+<div class="pic"><img src="gnome/settings-narrow.png" alt="GNOME: Library Settings in a narrow window" loading="lazy"></div>
+<ol><li>In a narrow window the dialog fills the window and scrolls; rows keep their shape.</li>
+  <li>Questions are sheets from the bottom.</li>
+  <li>The code keeps its size, which 360 sp holds.</li></ol>
+</section>
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>
 <div class="pic"><img src="android/pairing.png" alt="Android: pairing with a library" loading="lazy"></div>

@@ -99,6 +99,9 @@ in its own session; how many run at once is the owner's call.
 | `gnome-saved-slideshows` | `gnome-slideshows-list`, `gnome-saved-slideshow-page`, `gnome-save-slideshow` | `core-saved-slideshows`, `gnome-slideshows` |
 | `core-slideshow-layouts` | `slideshow-views`, `vm-slideshow-views`, `vm-layout-edit` | `core-saved-slideshows` |
 | `gnome-slideshow-layouts` | `gnome-layout-playing`, `gnome-layout-edit`, `gnome-layout-saved` | `core-slideshow-layouts`, `gnome-saved-slideshows` |
+| `server-library-settings` | `library-people`, `library-problems` | `design-gnome-library`, `backlog-server` |
+| `core-library-settings` | `vm-settings-people`, `vm-settings-problems`, `vm-device-code` | `server-library-settings`, `core-selection` |
+| `gnome-library-settings` | `gnome-settings-dialog`, `gnome-settings-devices`, `gnome-settings-people`, `gnome-settings-problems` | `core-library-settings`, `gnome-selection` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -601,6 +604,42 @@ after everything above, and free to move to a later milestone
 - [ ] `gnome-layout-saved` (medium; after `gnome-layout-edit` and
   `gnome-save-slideshow`): a saved slideshow's page with Views and the picture of
   the layout, Edit Layout… from the page, and Save Slideshow… for several views.
+
+Built from `design-gnome-library-settings`
+([interaction.md](design/interaction.md#library-settings),
+[gnome-screens.md](design/gnome-screens.md#library-settings)), approved on 2026-12-30:
+
+- [ ] `library-people` (medium): `PATCH /api/library` with the name kept in the
+  library, `GET /api/invites` and `DELETE /api/invites/{id}` for any admin, and the
+  notices `people_changed`, `library_changed` and `me_changed` for a device added or
+  removed ([server.md](design/server.md#library-settings)).
+- [ ] `library-problems` (large; after `library-people`): `GET /api/problems`, retrying,
+  dismissing one and all, forgetting after 30 days, `problem_count` in `me` and
+  `problems_changed`. Large for a retry that races the runner and a job's own
+  recovery. Closes issue #41.
+- [ ] `vm-settings-people` (medium; after `library-people`): the lists of one's own
+  devices, of people with the invites that are waiting and of a person's devices, and
+  their commands with `SettingsFailure` ([core.md](design/core.md#library-settings));
+  their commands in the developer client.
+- [ ] `vm-settings-problems` (medium; after `vm-settings-people` and
+  `library-problems`): the list of problems, its commands, and `problem_count` in the
+  shell's state.
+- [ ] `vm-device-code` (medium; after `vm-settings-people`): the add-a-device code of
+  the active library, and an admin's read of the addresses from another device.
+- [ ] `gnome-settings-dialog` (large; after `vm-settings-people`): Library Settings and
+  the ways to it, the library's name, You, and Your Devices with renaming this device
+  and removing another. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of a preferences
+  dialog with pushed pages, and comes back to the owner where the design does not
+  hold.
+- [ ] `gnome-settings-devices` (medium; after `gnome-settings-dialog` and
+  `vm-device-code`): the Sharing group and the Add a Device page; the dialog Share
+  With Other Devices goes, and the menu's item and Preferences' row open Library
+  Settings.
+- [ ] `gnome-settings-people` (medium; after `gnome-settings-devices`): People, a
+  person's page with its questions, Invite Someone and the invites that are waiting.
+- [ ] `gnome-settings-problems` (medium; after `gnome-settings-dialog` and
+  `vm-settings-problems`): the Problems page and the sign on the main menu.
 
 What needs no such design:
 

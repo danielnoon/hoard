@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: Library Settings in a narrow window</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.dim { color: var(--dim); }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.vhead { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0)); height: 64px; align-items: flex-start; padding-top: 6px; color: #fff; }
+.vhead .title { padding-top: 5px; }
+.vhead .title small { color: rgba(255,255,255,.6); }
+.sbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; }
+.sbar .gap { width: 10px; }
+.sbar .prog { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.2); }
+.sbar .prog b { display: block; height: 100%; border-radius: 2px; background: #fff; }
+.opts { padding: 8px; }
+.opts .boxed { margin: 0; }
+.opts .arow { min-height: 46px; padding: 6px 12px; }
+.spin { display: flex; align-items: center; gap: 0; background: var(--fill); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.spin span { padding: 4px 10px; }
+.spin b { padding: 4px 9px; font-weight: 400; box-shadow: -1px 0 var(--border); }
+.combo { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.combo i[data-i] { width: 12px; height: 12px; }
+.sound { display: grid; justify-items: center; gap: 14px; color: #fff; }
+.sound .art { width: 200px; height: 200px; border-radius: 14px; background: #8f7ab3; display: grid; place-items: center; }
+.sound .art i[data-i] { width: 72px; height: 72px; }
+.playwide { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; margin: 8px; border-radius: 9px; background: var(--fill); font-weight: 700; }
+
+.dlg { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 6px 18px rgba(0,0,0,.22); overflow: hidden; position: relative; }
+.dlg .dbody { padding: 6px 20px 20px; display: flex; flex-direction: column; gap: 18px; overflow: hidden; }
+.dlg .group h5 { margin: 0 0 8px 2px; display: flex; align-items: center; }
+.dlg .group h5 .spacer { flex: 1; }
+.dlg .group h5 .btn { height: 28px; font-weight: 400; gap: 5px; padding: 0 8px; font-size: 13px; }
+.dlg .group h5 .btn i[data-i] { width: 14px; height: 14px; }
+.dlg .group p.desc { margin: -4px 2px 8px; color: var(--dim); font-size: 12.5px; }
+.prop small { display:block; color: var(--dim); font-size: 12.5px; }
+.prop b { font-weight: 400; }
+.av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; flex: none; }
+.av.dimmed { opacity: .45; }
+.erow { min-height: 50px; padding: 6px 12px; display: flex; align-items: center; gap: 12px; }
+.erow + .arow, .arow + .erow, .erow + .erow { border-top: 1px solid var(--border); }
+.erow .t { flex: 1; }
+.erow .t small { display: block; color: var(--dim); font-size: 12px; }
+.erow.err { box-shadow: inset 0 0 0 2px var(--destructive); border-radius: 12px 12px 0 0; }
+.erow.err small { color: var(--destructive); }
+.go { opacity: .5; }
+.flat { color: var(--fg); opacity: .75; }
+.brow { min-height: 50px; display: grid; place-items: center; font-weight: 700; }
+.brow.destr { color: var(--destructive); }
+.qrcard { align-self: center; background: var(--card-bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--border); padding: 14px; }
+.qr { width: 190px; height: 190px; background: #fff; border-radius: 10px; display: grid; place-items: center; color: #111; }
+.qr i[data-i] { width: 150px; height: 150px; }
+.center { text-align: center; }
+.mono { font: 12px monospace; color: var(--dim); padding: 10px 12px; border-top: 1px solid var(--border); display: flex; gap: 10px; align-items: flex-start; }
+.mono span { flex: 1; word-break: break-word; }
+.dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #e5a50a; }
+.wpill { background: #e5a50a; color: #000; border-radius: 99px; padding: 0 7px; font-size: 12px; font-weight: 700; margin-left: 8px; }
+.alert { width: 340px; padding: 24px 24px 18px; gap: 10px; text-align: center; }
+.alert h2 { margin: 0; font-size: 20px; font-weight: 800; }
+.alert p { margin: 0; }
+.alert .acts { display: flex; gap: 10px; margin-top: 14px; }
+.alert .acts .btn { flex: 1; justify-content: center; }
+.tst { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: #2e2e32; color: #fff; border-radius: 99px; padding: 8px 18px; white-space: nowrap; z-index: 30; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="109">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:26px;padding:6px;overflow:visible;align-items:flex-start;max-width:1500px">
+<div class="panel"><p class="cap">The first page at 360 sp</p><div class="win dlg" style="width:360px;height:720px"><div class="content"><div class="headerbar"><span class="btn" style="visibility:hidden"><i data-i="close"></i></span><span class="title">Library Settings</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="dbody"><div class="group"><h5>Library<span class="spacer"></span></h5><div class="boxed"><div class="erow"><span class="t"><small>Name</small>lounge</span></div></div></div><div class="group"><h5>You<span class="spacer"></span></h5><div class="boxed"><div class="arow"><span class="av" style="background:hsl(212 45% 48%)">D</span><span class="t">Daniel<small>Admin · Owner of the library</small></span><i data-i="right" style="opacity:.5"></i></div></div></div><div class="group"><h5>Your Devices<span class="spacer"></span></h5><div class="boxed"><div class="arow"><i data-i="pc" style="opacity:.7"></i><span class="t">lounge<small>This computer</small></span><span class="btn flat"><i data-i="edit"></i></span></div><div class="arow"><i data-i="phone" style="opacity:.7"></i><span class="t">Pixel 9<small>Last seen today</small></span><span class="btn flat"><i data-i="trash"></i></span></div><div class="arow"><span class="t">Add a Device</span><i data-i="right" style="opacity:.5"></i></div></div></div><div class="group"><h5>People<span class="spacer"></span><span class="btn"><i data-i="plus"></i>Invite…</span></h5><div class="boxed"><div class="arow"><span class="av" style="background:hsl(212 45% 48%)">D</span><span class="t">Daniel<small>Owner · Admin · You</small></span><i data-i="right" style="opacity:.5"></i></div><div class="arow"><span class="av" style="background:hsl(330 45% 48%)">M</span><span class="t">Mira<small>Editor</small></span><i data-i="right" style="opacity:.5"></i></div><div class="arow"><span class="av" style="background:hsl(140 45% 48%)">S</span><span class="t">Sam<small>Viewer</small></span><i data-i="right" style="opacity:.5"></i></div><div class="arow"><span class="av dimmed" style="background:hsl(28 45% 48%)">J</span><span class="t">Jun<small>Invited as an editor · runs out in 23 hours</small></span><span class="btn text flat">Withdraw</span></div></div></div></div></div></div><b class="co" style="left:6px;top:36px">1</b></div><div class="panel"><p class="cap">A question is a sheet</p><div class="win dlg" style="width:360px;height:720px"><div class="content"><div class="headerbar"><span class="btn "><i data-i="left"></i></span><span class="title">Mira</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="dbody"><div class="group"><div class="boxed"><div class="erow"><span class="t"><small>Name</small>Mira</span></div><div class="arow"><span class="t">Role</span><span class="combo">Editor<i data-i="down"></i></span></div></div></div><div class="group"><div class="boxed"><div class="arow"><span class="t">May See Sensitive Items<small>They choose on each of their devices whether to show them</small></span><span class="switch on"></span></div></div></div><div class="group"><h5>Devices<span class="spacer"></span></h5><div class="boxed"><div class="arow"><i data-i="phone" style="opacity:.7"></i><span class="t">Pixel 9<small>Last seen today</small></span><span class="btn flat"><i data-i="trash"></i></span></div></div></div></div></div><div class="scrim" style="place-items:end center"><div class="dialog alert" style="width:360px;border-radius:15px 15px 0 0"><h2>Remove “Pixel 9”?</h2><p>It stops working at once, and must be added again to reach this library.</p><div class="acts"><span class="btn text" style="background:var(--fill)">Cancel</span><span class="btn text destructive">Remove</span></div></div></div></div><b class="co" style="left:6px;top:520px">2</b></div><div class="panel"><p class="cap">Add a Device</p><div class="win dlg" style="width:360px;height:720px"><div class="content"><div class="headerbar"><span class="btn "><i data-i="left"></i></span><span class="title">Add a Device</span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="dbody"><p class="center" style="margin:0">Scan this with Hoard on the device. It becomes one of your devices.</p><div class="qrcard"><div class="qr"><i data-i="qr"></i></div></div><p class="center dim" style="margin:0">Works once, for the next 10 minutes</p><div style="display:flex;gap:10px;justify-content:center"><span class="btn text" style="background:var(--fill)">Copy Link</span><span class="btn text" style="background:var(--fill)">New Code</span></div></div></div></div><b class="co" style="left:320px;top:250px">3</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>In a narrow window the dialog fills the window and scrolls; rows keep their shape.</li>
+  <li>Questions are sheets from the bottom.</li>
+  <li>The code keeps its size, which 360 sp holds.</li>
+</ol>
+</body>
+</html>

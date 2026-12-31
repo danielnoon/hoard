@@ -443,6 +443,26 @@ async fn smart_queries_follow_a_move_and_a_restore() {
 }
 
 #[tokio::test]
+async fn a_smart_query_follows_when_two_of_one_name_trade_parents() {
+    let server = TestServer::start().await;
+    let one = make(&server, "one", None).await;
+    let two = make(&server, "two", None).await;
+    let first = make(&server, "same", Some(one)).await;
+    let second = make(&server, "same", Some(two)).await;
+    let s = smart(&server, "s", None, "in:one/same").await;
+
+    let was = moved(
+        &server,
+        json!({"restore": [{"id": first, "parent": two, "position": 5},
+                           {"id": second, "parent": one, "position": 7}]}),
+    )
+    .await;
+    assert_eq!(get(&server, s).await["query"], "in:two/same");
+    moved(&server, json!({"restore": was})).await;
+    assert_eq!(get(&server, s).await["query"], "in:one/same");
+}
+
+#[tokio::test]
 async fn deleting_several_takes_what_is_beneath_and_passes_over_what_is_gone_or_named_twice() {
     let server = TestServer::start().await;
     let a = make(&server, "a", None).await;
@@ -501,21 +521,29 @@ async fn both_need_to_arrange_and_are_told_once_when_something_changed() {
     }
     let admin = server.device(&admin);
     // Refused, and nothing to change.
-    for (method, path, body) in [
-        (
+    let reply = admin
+        .send(
             Method::PATCH,
             MOVE,
-            json!({"collections": [a], "parent": a}),
-        ),
-        (
+            Some(json!({"collections": [a], "parent": a})),
+        )
+        .await;
+    assert_error(&reply, 400, "invalid_request");
+    let reply = admin
+        .send(
             Method::PATCH,
             MOVE,
-            json!({"collections": [inner], "parent": a}),
-        ),
-        (Method::POST, DELETE, json!({"collections": [b + 100]})),
-        (Method::POST, DELETE, json!({"collections": []})),
+            Some(json!({"collections": [inner], "parent": a})),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json(), json!({"was": []}));
+    for body in [
+        json!({"collections": [b + 100]}),
+        json!({"collections": []}),
     ] {
-        admin.send(method, path, Some(body)).await;
+        let reply = admin.send(Method::POST, DELETE, Some(body)).await;
+        assert_eq!(reply.status, 204, "{reply:?}");
     }
     stream.quiet(&server).await;
 
@@ -528,6 +556,20 @@ async fn both_need_to_arrange_and_are_told_once_when_something_changed() {
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(stream.data().await, told);
+    let was = reply.json()["was"].clone();
+    // A restore is told of once when it changes something, and not when it changes nothing.
+    let reply = admin
+        .send(Method::PATCH, MOVE, Some(json!({"restore": was})))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_ne!(reply.json()["was"], json!([]));
+    assert_eq!(stream.data().await, told);
+    let reply = admin
+        .send(Method::PATCH, MOVE, Some(json!({"restore": was})))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json(), json!({"was": []}));
+    stream.quiet(&server).await;
     let reply = admin
         .send(Method::POST, DELETE, Some(json!({"collections": [a, b]})))
         .await;
@@ -547,11 +589,13 @@ async fn a_collection_counts_those_beneath_it_at_every_depth() {
     make(&server, "other", Some(a)).await;
     let s = smart(&server, "s", None, "title:cats").await;
     assert_eq!(get(&server, a).await["collection_count"], 3);
+    smart(&server, "within", Some(a), "title:cats").await;
+    assert_eq!(get(&server, a).await["collection_count"], 4);
     assert_eq!(get(&server, inner).await["collection_count"], 1);
     assert_eq!(get(&server, s).await["collection_count"], 0);
     let path = format!("/api/collections/{a}");
     let reply = server
         .send(Method::PATCH, &path, json!({"name": "A"}))
         .await;
-    assert_eq!(reply.json()["collection_count"], 3, "{reply:?}");
+    assert_eq!(reply.json()["collection_count"], 4, "{reply:?}");
 }

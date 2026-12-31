@@ -106,23 +106,11 @@ Each is shown through the API in `tests/arranging.rs` unless it says otherwise.
 Approved by the owner, 2026-12-30. Built (c971552c, f2e69a12, 38197981). finish-slice:
 acceptance checks shown (`tests/arranging.rs`, 14 passed, run by the orchestrator), scope and
 documents compared, the review has run (once, large model) and found nothing that breaks.
-Not verified: the review fixes below are not reviewed again; the two `hoard-dev` commands
-were not run against a server.
+The four
+review fixes are made; `tests/arranging.rs` 15 passed, and `hoard-dev collections-move` and
+`collections-delete` were run against a scratch server. Not verified: those fixes are not
+reviewed again.
 
 ## Next step
 
-The implementer makes these and nothing else:
-
-1. `tests/arranging.rs`: `both_need_to_arrange_and_are_told_once_when_something_changed`
-   asserts the answer of each request that is refused or changes nothing; a `restore` that
-   changes something is announced once and one that changes nothing is not; a smart query
-   `in:one/same` follows when two collections of one name trade parents; `collection_count`
-   counts a smart collection beneath a regular one.
-2. server.md, "A restore": exact unless a position was first put near the bound
-   (`POSITIONS`), and a `was` of more than `SELECTION_IDS` collections, those renumbered
-   counted, is refused as any list of more is.
-3. core.md: `collections-move` in the list of `hoard-dev` commands that take JSON, and beside
-   `CollectionError` that the library answers the ID for `NameTaken` in `ApiError.collection`,
-   which `ClientError::Refused` does not carry until `vm-collections` adds it.
-4. Run `hoard-dev collections-move` and `collections-delete` against a scratch server
-   started for it, and stop it.
+The orchestrator closes the slice.

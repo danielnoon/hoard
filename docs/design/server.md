@@ -2781,8 +2781,10 @@ all of it or none, and needs `arrange_collections`.
 - **A restore** puts each collection under the parent and at the position named, which is
   `collections.position` handed back as it was given (no more than `hoard_api::POSITIONS`
   from 0). Sent the `was` of a move, it puts the tree back exactly, after a renumbering
-  and after a step too, and answers `was` in turn. A `restore` whose collection or parent
-  is gone since is `not_found`.
+  and after a step too, and answers `was` in turn: exactly, unless a position was first put
+  near the bound (`POSITIONS`), past which none is taken back. A `was` of more than
+  `hoard_api::SELECTION_IDS` collections, those renumbered counted, is refused as any list
+  of more is. A `restore` whose collection or parent is gone since is `not_found`.
 - **Refused:** a collection named, a `parent`, or a parent in a `restore` that is no
   collection is `not_found`. `invalid_request`: a smart parent; a parent that is one of
   them or beneath one, by the tree as the whole request would leave it; a `before` that is

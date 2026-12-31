@@ -226,7 +226,7 @@ slice of its track above:
   /api/items` with what each answers, `restore`, and `POST /api/items/summary`
   ([server.md](design/server.md#many-items-at-once)), each measured at 100,000 items.
   Large for the values a field's change must answer and put back exactly.
-- [ ] `vm-selection-edits` (large; after `vm-selection-commands` and `edit-items`): the
+- [x] `vm-selection-edits` (large; after `vm-selection-commands` and `edit-items`): the
   selection's summary in the grid's state, read again as the selection and the library
   change, and the edits over a selection with their undo
   ([core.md](design/core.md#a-selection)). Large for a read that must not answer for a

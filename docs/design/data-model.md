@@ -408,7 +408,7 @@ another type was given the first free key of `album_custom`, `album_custom_2`,
 query on the renamed field was not rewritten: it now reads the built-in album.
 
 **Hidden built-in fields and the order of custom ones** (owner's choice, 2026-12-30,
-[decision 0207](../decisions/0207-a-hidden-built-in-field-keeps-its-values.md);
+[decision 0209](../decisions/0209-a-hidden-built-in-field-keeps-its-values.md);
 designed by `design-gnome-fields`, not built): a library keeps which of `rating`,
 `artist`, `album`, `source` and `date` it hides. Hiding is what the apps show
 ([interaction.md](interaction.md#fields)); nothing about the values, the probe or a

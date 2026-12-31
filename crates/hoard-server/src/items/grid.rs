@@ -207,13 +207,21 @@ impl Statements<'_> {
         limit: &str,
         offset: &str,
     ) -> String {
+        format!(
+            "{} LIMIT {limit} OFFSET {offset}",
+            self.ordered(columns, ordering, bound, "")
+        )
+    }
+
+    /// The range's query without its limit, `and` following its conditions.
+    fn ordered(&self, columns: &str, ordering: &Ordering, bound: &str, and: &str) -> String {
         let value = if columns == ID_COLUMNS {
             String::new()
         } else {
             format!(", {}", ordering.value)
         };
         format!(
-            "SELECT {columns}{value} {} ORDER BY {} LIMIT {limit} OFFSET {offset}",
+            "SELECT {columns}{value} {}{and} ORDER BY {}",
             self.clauses(&ordering.join, Some(bound)),
             ordering.order_by,
         )
@@ -309,6 +317,37 @@ pub(super) fn holds(
     } else {
         statements.conditions(Some(&bound))
     })
+}
+
+/// Of the items for which `among`, a condition over `items`, holds, those that the grid of
+/// `place` in `sort` holds within the snapshot `until`, in its order. The place and the
+/// sort are checked as [`grid`] checks them.
+pub(super) fn ids_among(
+    connection: &Connection,
+    place: Place,
+    sort: Option<&Sort>,
+    until: i64,
+    actor: Actor,
+    among: &str,
+) -> Result<Vec<ItemId>, Error> {
+    let resolved = check(connection, place, sort)?;
+    let mut parameters = Vec::new();
+    let place_parameter = place
+        .bound_id()
+        .map(|id| bind(&mut parameters, Value::Integer(id)));
+    let statements = Statements {
+        place,
+        snapshot: snapshot_of(place, &resolved),
+        sees_sensitive: actor.sees_sensitive,
+        place_parameter: place_parameter.as_deref(),
+    };
+    let bound = bind(&mut parameters, Value::Integer(until));
+    let ordering = resolved.sql(&mut parameters);
+    let sql = statements.ordered(ID_COLUMNS, &ordering, &bound, &format!(" AND {among}"));
+    Ok(connection
+        .prepare(&sql)?
+        .query_map(params_from_iter(&parameters), |row| id_from(row, 0))?
+        .collect::<Result<_, _>>()?)
 }
 
 /// A range of a place's grid as `actor` sees it: the sensitive filter is applied to the

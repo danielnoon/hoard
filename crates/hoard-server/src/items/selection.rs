@@ -38,6 +38,14 @@ pub enum Error {
     Tags(tags::Error),
     /// As an edit of fields refuses.
     Fields(fields::Error),
+    /// As a filing refuses.
+    Collections(collections::Error),
+}
+
+impl From<collections::Error> for Error {
+    fn from(error: collections::Error) -> Self {
+        Error::Collections(error)
+    }
 }
 
 impl From<tags::Error> for Error {
@@ -79,6 +87,7 @@ impl fmt::Display for Error {
             Error::Trash => f.write_str("everything in the Trash needs the triage capability"),
             Error::Tags(error) => error.fmt(f),
             Error::Fields(error) => error.fmt(f),
+            Error::Collections(error) => error.fmt(f),
         }
     }
 }
@@ -94,6 +103,7 @@ impl From<Error> for ApiFailure {
             Error::Trash => ApiFailure::new(ErrorCode::Forbidden, error.to_string()),
             Error::Tags(error) => error.into(),
             Error::Fields(error) => error.into(),
+            Error::Collections(error) => error.into(),
         }
     }
 }
@@ -128,13 +138,7 @@ pub fn resolve(
             condition
         }
         Selection::All(all) => {
-            let trash = Within::Place {
-                place: Place::Trash,
-            };
-            if all.r#in == trash && !may_triage {
-                return Err(Error::Trash);
-            }
-            let mut condition = everything(connection, all, actor, &mut parameters)?;
+            let mut condition = everything(connection, all, actor, may_triage, &mut parameters)?;
             if !all.except.is_empty() {
                 let except = list("except", &all.except, &mut parameters)?;
                 condition.push_str(&format!(" AND items.id NOT IN {except}"));
@@ -149,7 +153,7 @@ pub fn resolve(
 }
 
 /// What narrows a condition over `items` to those `actor` sees.
-fn seen(actor: Actor, may_triage: bool) -> &'static str {
+pub(crate) fn seen(actor: Actor, may_triage: bool) -> &'static str {
     match (actor.sees_sensitive, may_triage) {
         (true, true) => "",
         (false, true) => " AND items.sensitive = 0",
@@ -176,16 +180,68 @@ fn everything(
     connection: &Connection,
     all: &Everything,
     actor: Actor,
+    may_triage: bool,
     parameters: &mut Vec<Value>,
 ) -> Result<String, Error> {
-    let sort = all
-        .sort
-        .as_deref()
-        .map(str::parse::<Sort>)
-        .transpose()
-        .map_err(invalid)?;
+    let (grid, sort) = named(connection, &all.r#in, all.sort.as_deref(), may_triage)?;
     let (sort, until) = (sort.as_ref(), all.until);
-    let place = match &all.r#in {
+    Ok(match grid {
+        Grid::Place(place) => grid::holds(connection, place, sort, until, actor, parameters)?,
+        Grid::Search { within, .. } => {
+            search::holds(connection, &within, sort, until, actor, parameters)?
+        }
+    })
+}
+
+/// The items of `temp.edited` that the grid `within` holds in `sort` for `actor` within the
+/// snapshot `until`, in its order. The grid is refused as [`resolve`] refuses everything in
+/// it.
+pub(crate) fn edited_in_order(
+    connection: &Connection,
+    within: &Within,
+    sort: Option<&str>,
+    until: i64,
+    actor: Actor,
+    may_triage: bool,
+) -> Result<Vec<ItemId>, Error> {
+    let among = "items.id IN (SELECT id FROM temp.edited)";
+    let (grid, sort) = named(connection, within, sort, may_triage)?;
+    let sort = sort.as_ref();
+    Ok(match grid {
+        Grid::Place(place) => grid::ids_among(connection, place, sort, until, actor, among)?,
+        Grid::Search { within, saved_sort } => {
+            let saved = saved_sort.as_deref();
+            search::ids_among(connection, &within, sort, saved, until, actor, among)?
+        }
+    })
+}
+
+/// What a [`Within`] names.
+enum Grid {
+    Place(grid::Place),
+    /// A search, or a smart collection with its saved sort.
+    Search {
+        within: SearchWithin,
+        saved_sort: Option<String>,
+    },
+}
+
+/// The grid `within` names and the sort `sort` spells, which is checked where it is used.
+/// The Trash is refused unless `may_triage`.
+fn named(
+    connection: &Connection,
+    within: &Within,
+    sort: Option<&str>,
+    may_triage: bool,
+) -> Result<(Grid, Option<Sort>), Error> {
+    let trash = Within::Place {
+        place: Place::Trash,
+    };
+    if *within == trash && !may_triage {
+        return Err(Error::Trash);
+    }
+    let sort = sort.map(str::parse::<Sort>).transpose().map_err(invalid)?;
+    let place = match within {
         Within::Place { place } => match place {
             Place::All => grid::Place::All,
             Place::Inbox => grid::Place::Inbox,
@@ -198,7 +254,7 @@ fn everything(
             query,
             utc_offset,
         } => match (collections::smart_query(connection, *collection)?, query) {
-            (Some((stored, _)), Some(query)) => {
+            (Some((stored, saved_sort)), Some(query)) => {
                 if stored != *query {
                     return Err(Error::ResultChanged);
                 }
@@ -207,8 +263,7 @@ fn everything(
                     scope: SearchScope::All,
                     utc_offset: *utc_offset,
                 };
-                let held = search::holds(connection, &within, sort, until, actor, parameters)?;
-                return Ok(held);
+                return Ok((Grid::Search { within, saved_sort }, sort));
             }
             (Some(_), None) => {
                 return Err(invalid(
@@ -218,18 +273,19 @@ fn everything(
             (None, None) => grid::Place::Collection(*collection),
             (None, Some(_)) => {
                 let place = grid::Place::Collection(*collection);
-                grid::check(connection, place, sort)?;
+                grid::check(connection, place, sort.as_ref())?;
                 return Err(invalid("a regular collection has no query"));
             }
         },
         Within::Search { search } => {
-            let held = search::holds(connection, search, sort, until, actor, parameters)?;
-            return Ok(held);
+            let grid = Grid::Search {
+                within: search.clone(),
+                saved_sort: None,
+            };
+            return Ok((grid, sort));
         }
     };
-    Ok(grid::holds(
-        connection, place, sort, until, actor, parameters,
-    )?)
+    Ok((Grid::Place(place), sort))
 }
 
 /// A change of state to every item of a selection.
@@ -363,7 +419,8 @@ pub(crate) const OWN_VALUE: &str =
 impl<'t> Edited<'t> {
     fn begin(tx: &'t Transaction<'t>, actor: Actor, limit: usize) -> rusqlite::Result<Self> {
         tx.execute_batch(
-            "CREATE TEMP TABLE edited (id BLOB PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID",
+            "CREATE TEMP TABLE edited (id BLOB PRIMARY KEY, value ANY, \
+             moved INTEGER NOT NULL DEFAULT 0) STRICT, WITHOUT ROWID",
         )?;
         Ok(Edited {
             tx,
@@ -427,24 +484,42 @@ impl<'t> Edited<'t> {
         Ok(edited)
     }
 
-    /// Ends the edit: sets the items' changed date and changed by, and with them `set`,
-    /// assignments that each end in a comma, given what binds their values.
+    /// The items a change has written already, each once and with whether it was only moved
+    /// in an order, which is no edit of the item: its changed date and changed by stay.
+    pub fn written(
+        tx: &'t Transaction<'t>,
+        items: impl IntoIterator<Item = (ItemId, bool)>,
+        actor: Actor,
+    ) -> rusqlite::Result<Self> {
+        let mut edited = Edited::begin(tx, actor, SELECTION_IDS)?;
+        let mut insert = tx.prepare("INSERT INTO temp.edited (id, moved) VALUES (?1, ?2)")?;
+        for (item, moved) in items {
+            edited.count += insert.execute(params![item.as_bytes().as_slice(), moved])?;
+        }
+        Ok(edited)
+    }
+
+    /// Ends the edit: sets the changed date and changed by of the items but those only
+    /// moved, and with them `set`, assignments that each end in a comma, given what binds
+    /// their values.
     pub fn changed(self, set: impl FnOnce(&mut Vec<Value>) -> String) -> rusqlite::Result<Changed> {
         let (sql, parameters) = self.changed_sql(set);
         let mut changed = Changed::new(self.limit);
-        let mut statement = self.tx.prepare(&sql)?;
-        let mut rows = statement.query(params_from_iter(&parameters))?;
-        while let Some(row) = rows.next()? {
-            let state = State {
-                inbox: row.get(1)?,
-                sensitive: row.get(2)?,
-                trashed_at: row.get(3)?,
-                processing: row.get(4)?,
-            };
-            changed.add(id_from(row, 0)?, &state, &state);
+        let moved = "SELECT id, inbox, sensitive, trashed_at, processing FROM items \
+                     WHERE id IN (SELECT id FROM temp.edited WHERE moved)";
+        for (sql, parameters) in [(sql.as_str(), parameters), (moved, vec![])] {
+            let mut statement = self.tx.prepare(sql)?;
+            let mut rows = statement.query(params_from_iter(&parameters))?;
+            while let Some(row) = rows.next()? {
+                let state = State {
+                    inbox: row.get(1)?,
+                    sensitive: row.get(2)?,
+                    trashed_at: row.get(3)?,
+                    processing: row.get(4)?,
+                };
+                changed.add(id_from(row, 0)?, &state, &state);
+            }
         }
-        drop(rows);
-        drop(statement);
         self.tx.execute_batch("DROP TABLE temp.edited")?;
         Ok(changed)
     }
@@ -454,7 +529,7 @@ impl<'t> Edited<'t> {
         let set = set(&mut parameters);
         let sql = format!(
             "UPDATE items SET {set}changed_at = ?1, changed_by = ?2 \
-             WHERE id IN (SELECT id FROM temp.edited) \
+             WHERE id IN (SELECT id FROM temp.edited WHERE NOT moved) \
              RETURNING id, inbox, sensitive, trashed_at, processing"
         );
         (sql, parameters)
@@ -525,7 +600,7 @@ struct Touched {
 }
 
 impl Changed {
-    fn new(limit: usize) -> Changed {
+    pub(crate) fn new(limit: usize) -> Changed {
         Changed {
             count: 0,
             ids: Some(Vec::new()),
@@ -536,7 +611,7 @@ impl Changed {
     }
 
     /// Adds an item that was changed from `before` to `after`.
-    fn add(&mut self, id: ItemId, before: &State, after: &State) {
+    pub(crate) fn add(&mut self, id: ItemId, before: &State, after: &State) {
         self.count += 1;
         match &mut self.ids {
             Some(ids) if ids.len() < self.limit => ids.push(id),

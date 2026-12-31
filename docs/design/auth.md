@@ -196,7 +196,7 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   can withdraw an unused code. Designed and not built: every admin sees the invites
   that are waiting and may withdraw one, by `GET /api/invites` and `DELETE
   /api/invites/{id}`, which show no code (owner's choice, 2026-12-30,
-  [decision 0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md),
+  [decision 0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md),
   [server.md](server.md#library-settings)). Rows whose `expires_at` is at least 24 hours in the past
   (`codes::PRUNE_AFTER_MS`, guaranteeing at least 24 hours after both use and expiry)
   are pruned at `Server::open` and on the hourly sweep in `Server::run` (owner's choice,
@@ -375,10 +375,12 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `DELETE /api/uploads/{id}` | `edit_items` | tus termination: removes the upload and its bytes; 204 |
 | `GET /api/items/{id}/files/{blob}` | `view` | One of the item's files, byte for byte, with single-range requests; `HEAD` too ([server.md](server.md#media)) |
 | `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` for an item that has none, and for a processing item until it is made |
+| `PATCH /api/collections` | `arrange_collections` | Moves several collections into a parent, or puts them back where they were ([server.md](server.md#several-collections-at-once)). Every collection is seen by whoever may view them |
+| `POST /api/collections/delete` | `arrange_collections` | Deletes several collections with everything beneath them; their items stay |
 | `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |
 | `POST`, `GET /api/fetches`, `DELETE /api/fetches/{id}` | `edit_items` | Designed, not built: has the library fetch one file from an address, lists the caller's fetches, stops or forgets one. A private address is fetched only for someone who may `administer`, loopback for nobody ([server.md](server.md#fetching-from-an-address)) |
 | `/api/export`, `/api/export/estimate`, `/api/import`, `/api/import/look` | `administer`, over the local socket alone | Designed, not built: export the library to a folder and import an export into an empty library ([server.md](server.md#export-and-import-from-the-app)) |
-| `PATCH /api/items` | `triage` or `edit_items` | Changes one thing for every item of a selection in one write; 200 with `{count, changed}`. `inbox`, `sensitive` and `trashed` need `triage`; `add_tag`, `remove_tag`, `field` and `restore` need `edit_items`, and a tag name no tag has `create_tags_and_collections` as well. Everything in the Trash needs `triage` whatever is changed. An item the caller does not see, a trashed one without `triage` included, is passed over, and nothing in the answer says so. `result_changed` ([server.md](server.md#many-items-at-once)) |
+| `PATCH /api/items` | `triage` or `edit_items` | Changes one thing for every item of a selection in one write; 200 with `{count, changed}`. `inbox`, `sensitive` and `trashed` need `triage`; `add_tag`, `remove_tag`, `field`, `restore`, `file`, `unfile` and `refile` need `edit_items`, and a tag name no tag has `create_tags_and_collections` as well. Everything in the Trash needs `triage` whatever is changed. An item the caller does not see, a trashed one without `triage` included, is passed over, and nothing in the answer says so. `result_changed` ([server.md](server.md#many-items-at-once)) |
 | `POST /api/items/summary` | `view` | What the items of a selection the caller sees have in common: their count, the tags all of them carry, and each field's value where they agree. The Trash needs `triage`, as above. `result_changed` ([server.md](server.md#many-items-at-once)) |
 | `GET /api/items/processing` | `empty_trash` | The number of items still processing, in every place and whoever may see them: `{count}`, nothing else ([server.md](server.md#items)) |
 | `DELETE /api/items/{id}` | `empty_trash` | Deletes for good one item that is in the Trash, and the files nothing else refers to; 204. `not_trashed` for an item that is not in it ([server.md](server.md#trash)) |

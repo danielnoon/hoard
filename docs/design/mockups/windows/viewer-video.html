@@ -30,7 +30,7 @@
       <span class="btn osd round side" style="left:16px"><i data-i="left"></i></span><span class="btn osd round side" style="right:16px"><i data-i="right"></i></span>
       <div class="osd-bar" style="position:absolute;left:50%;transform:translateX(-50%);bottom:20px;width:720px"><span class="btn subtle icon"><i data-i="pause"></i></span><span class="time">0:47</span><div class="scale"><b style="width:34%"></b></div><span class="time">2:18</span><span class="btn subtle icon"><i data-i="volume"></i></span><span class="btn subtle icon"><i data-i="subtitles"></i></span><span class="btn subtle icon active"><i data-i="settings"></i></span><span class="btn subtle icon"><i data-i="fullscreen"></i></span></div>
       <div class="flyout" style="right:250px;bottom:76px;width:220px"><div class="menu-title">Speed</div><div class="menu-item">0.5×</div><div class="menu-item checked">Normal</div><div class="menu-item">1.5×</div><div class="menu-item">2×</div><div class="menu-sep"></div><div class="menu-item">Audio track<i data-i="right" style="margin-left:auto;width:10px;height:10px"></i></div><div class="menu-item">Repeat</div></div>
-      <div class="open-mark" style="left:8px;top:8px;right:8px;bottom:8px"><span>Open: spike-windows-playback</span></div>
+      <div class="ring" style="position:absolute;left:50%;top:50%;margin:-28px 0 0 -28px;width:56px;height:56px;border-width:5px"></div>
     </div>
   </div>
   <div class="dark" style="position:absolute;right:28px;top:64px;width:300px;border-radius:8px;background:#2c2c2c;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 8px 16px rgba(0,0,0,.4);padding:14px;display:flex;gap:12px;align-items:center;z-index:46"><div class="media" style="--h:215;width:56px;height:56px;border-radius:4px;flex:none"></div><div style="flex:1;line-height:1.3;min-width:0"><b style="font-weight:600">Harbour at dusk.webm</b><br><small class="dim">Hoard</small></div><i data-i="pause" style="width:20px;height:20px"></i></div>
@@ -44,7 +44,7 @@
   <li>Subtitles when the item has any, playback options, full screen (F11, F, a double-click).</li>
   <li>Playback options: speed, for this item only; the audio track when there is more than one; Repeat, which is remembered.</li>
   <li>Windows' own media controls (the flyout over the taskbar, the keyboard's media keys) show what is playing, with play and pause. Drawn here over the window to show what they carry; they are Windows', not the app's.</li>
-  <li>Which player plays the set of formats, what it does while it waits and seeks, and which of these menus it can fill wait on spike-windows-playback. What a person is meant to see is drawn.</li>
+  <li>While it waits or seeks, a ring over the picture, which stays. A video whose playing stops well before its length says that the rest could not be played.</li>
 </ol>
 </body>
 </html>

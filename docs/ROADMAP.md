@@ -246,12 +246,12 @@ Built from `design-gnome-collections`
 ([interaction.md](design/interaction.md#collections),
 [gnome-screens.md](design/gnome-screens.md#collections)):
 
-- [ ] `file-items` (large; after `edit-items`): the changes `file`, `unfile` and
+- [x] `file-items` (large; after `edit-items`): the changes `file`, `unfile` and
   `refile` of `PATCH /api/items`, and what `PATCH /api/collections/{id}/items` now
   answers ([server.md](design/server.md#arranging-and-filing-many)), each measured at
   100,000 items. Large for positions that an undo must put back exactly, and a move
   between two collections in one write.
-- [ ] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
+- [x] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
   with its `restore`, `POST /api/collections/delete`, and a collection's
   `collection_count`.
 - [ ] `vm-filing` (large; after `file-items` and `vm-selection-edits`): filing a
@@ -688,7 +688,7 @@ track through the core and the app:
   start changes under every app.
 - [ ] `gnome-token-store` (large; after `vm-libraries-desktop`): `KeyringSecretStore`
   over libsecret ([gnome.md](design/gnome.md#tokens),
-  [decision 0208](decisions/0208-the-gnome-app-keeps-device-tokens-with-libsecret.md)),
+  [decision 0210](decisions/0210-the-gnome-app-keeps-device-tokens-with-libsecret.md)),
   with its build dependencies and its tests against a stand-in Secret Service. Large
   because it holds the tokens, and because it first shows, with a throwaway Flatpak
   as the spikes of 2026-12-06 did, that a token written inside the sandbox is read
@@ -715,7 +715,7 @@ Built from `design-gnome-moving-in`
 - [ ] `fetch-address` (large): `POST`, `GET` and `DELETE /api/fetches`, the `fetch`
   job and `fetches_changed` ([server.md](design/server.md#fetching-from-an-address)).
   Large for the check of which addresses are fetched for whom
-  ([decision 0209](decisions/0209-the-library-fetches-private-addresses-only-for-an-admin.md)),
+  ([decision 0211](decisions/0211-the-library-fetches-private-addresses-only-for-an-admin.md)),
   a security check: the server's own interfaces, resolved addresses, redirects, and
   the connection made only to an address that was judged. It first puts to the owner
   the server's TLS library, its certificate roots and a resolver whose answer can be
@@ -786,7 +786,7 @@ screens' design, was approved on 2026-12-24.
   server and ffmpeg behind a throwaway window, its version, its firewall rules, its start at
   sign-in and its link scheme, and a trial submission to the Store. The owner opens the
   developer account first. It needs no bindings.
-- [ ] `spike-windows-playback` (medium): one file of every video and audio format in the
+- [x] `spike-windows-playback` (medium): one file of every video and audio format in the
   set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
   it fails. It needs no bindings and no Hoard server.
 - [ ] `spike-windows-bindings` (large; after `core-on-windows`, and after a release of

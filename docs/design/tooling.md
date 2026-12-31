@@ -226,7 +226,8 @@ The server and the core are built and tested on Windows; the app is designed and
   ([path filters](#path-filters)). It fetches nasm, which rav1e's assembly needs and the
   runner lacks, and an ffmpeg for the tests, each pinned by hash
   ([dependencies.md](dependencies.md#windows)). The app will be built with MSBuild, not
-  `dotnet build`, whose resource step fails on WinUI projects. The runner is Windows Server with a
+  `dotnet build`, whose resource step was read to fail on WinUI projects; the playback spike's
+  unpackaged one was built there with `dotnet publish` and `EnableMsixTooling` (2026-12-30). The runner is Windows Server with a
   software graphics card and no Store extensions: it proves the build and the tests,
   not playback.
 - **Its tests run from PowerShell.** The workflow's default shell is Git's bash, whose

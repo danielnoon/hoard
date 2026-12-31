@@ -1,4 +1,4 @@
-# 0208: The GNOME app keeps device tokens with libsecret
+# 0210: The GNOME app keeps device tokens with libsecret
 
 - Date: 2026-12-30
 - Status: Accepted

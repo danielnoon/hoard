@@ -1,4 +1,4 @@
-# 0204: An admin sees a sign of failed jobs outside Library Settings
+# 0206: An admin sees a sign of failed jobs outside Library Settings
 
 - Date: 2026-12-30
 - Status: Accepted

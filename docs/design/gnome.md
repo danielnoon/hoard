@@ -383,7 +383,7 @@ renewed.
 Designed by `design-gnome-libraries` on 2026-12-30, and **not built** (issue #72). A
 paired library's device token is kept with **libsecret**, through the `libsecret`
 crate's bindings to the library the GNOME runtime ships (owner's choice, 2026-12-30,
-[decision 0208](../decisions/0208-the-gnome-app-keeps-device-tokens-with-libsecret.md),
+[decision 0210](../decisions/0210-the-gnome-app-keeps-device-tokens-with-libsecret.md),
 [dependencies.md](dependencies.md)). `KeyringSecretStore` in `hoard-gnome` implements
 the core's `SecretStore` ([core.md](core.md#platform-seams)).
 

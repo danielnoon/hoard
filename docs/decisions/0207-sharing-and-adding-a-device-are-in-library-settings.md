@@ -1,4 +1,4 @@
-# 0205: Sharing and adding a device are in Library Settings
+# 0207: Sharing and adding a device are in Library Settings
 
 - Date: 2026-12-30
 - Status: Accepted

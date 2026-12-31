@@ -20,7 +20,7 @@ Read only the area you are working on.
 | [gnome.md](gnome.md) | The GNOME app: Flatpak packaging, installing and updating from the remote, the bundled server's lifetime, the grid, images and playback, what was measured on the owner's desktop, the development copy |
 | [android-screens.md](android-screens.md) | Any screen of the Android app: the component of each part, the layout from a phone held upright to a wide window, touch, back and keys, states, icons and starting copy, for everything M2 builds |
 | [android.md](android.md) | The Android app: building the core into it, 16 KB pages, the HTTP trait in Kotlin, network permissions, what was observed on the owner's phone |
-| [windows-screens.md](windows-screens.md) | Any screen of the Windows app, designed and not yet built: the control of each part, keys, states and starting copy for the basic app, written by reference to gnome-screens.md, with what waits on the grid's and the player's spikes marked |
+| [windows-screens.md](windows-screens.md) | Any screen of the Windows app, designed and not yet built: the control of each part, keys, states and starting copy for the basic app, written by reference to gnome-screens.md, with what waits on the grid's spike marked |
 | [windows.md](windows.md) | The Windows app, designed and not yet built: its parts in C# and Rust, the Store package, the bundled server's lifetime, ffmpeg, tokens, pictures and playback, the spikes that must confirm each |
 | [dependencies.md](dependencies.md) | Which library fills which slot, why, and what was ruled out |
 | [tooling.md](tooling.md) | The build environment, what a development session runs into, `cargo xtask check`, how a test waits, CI, the Flatpak remote CI publishes, branch protection, how pull requests merge |
@@ -63,8 +63,7 @@ view-model or app code with no approved design behind it stops and says so.
 
 The Windows app's screens are [windows-screens.md](windows-screens.md), written on
 Linux by reference to the GNOME app's, with drawn mockups nobody has seen on Windows.
-Its grid and its player stay open there until `spike-windows-grid` and
-`spike-windows-playback` report. Where gnome-screens.md and android-screens.md say
+Its grid stays open there until `spike-windows-grid` reports. Where gnome-screens.md and android-screens.md say
 "both apps" they mean GNOME and Android.
 
 ## Open questions
@@ -76,9 +75,9 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 |---|---|
 | What of the GNOME screens nobody has seen with the real widgets, and the grid measurements of issue #204 | Not scheduled ([gnome-screens.md](gnome-screens.md#not-confirmed)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
-| Whether the C# bindings, a grid of 100k items, playback of the whole set and the Store's certification hold on Windows | The four Windows spikes, M3 ([windows.md](windows.md#open)) |
+| Whether the C# bindings, a grid of 100k items and the Store's certification hold on Windows | The three Windows spikes left, M3 ([windows.md](windows.md#open)) |
 | Which networks the Windows firewall rules cover | `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |
 | Whether a library should outlive the desktop app that hosts it | Not scheduled (issue #322) |
-| What the Windows app's grid and player look like, beyond the intended look that is drawn | `spike-windows-grid` and `spike-windows-playback`, M3 ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)) |
+| What the Windows app's grid looks like, beyond the intended look that is drawn | `spike-windows-grid`, M3 ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

@@ -5346,7 +5346,7 @@ it ([below](#library-settings-in-a-narrow-window)).
 - **The ways there**: Library Settings in [the main menu](#the-main-menu), above
   Preferences, for everyone. Share With Other Devices in the main menu, and
   Preferences' row of that name, open it with [Add a Device](#add-a-device) pushed
-  ([decision 0205](../decisions/0205-sharing-and-adding-a-device-are-in-library-settings.md)).
+  ([decision 0207](../decisions/0207-sharing-and-adding-a-device-are-in-library-settings.md)).
   It has no key.
 - **With no library to show**, and for the library on this computer while it is
   stopped or could not start, the menu's items are absent and an open dialog closes,
@@ -5537,7 +5537,7 @@ Someone".
   is shown." There is no New Code: an invite is made on purpose, one at a time.
 - **Going back** leaves the invite waiting in [People](#people) (3). Its link cannot
   be shown again: the library keeps only its hash
-  ([decision 0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md)).
+  ([decision 0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)).
 - **When it is used while the page shows** (4), the card gives way to an
   `AdwStatusPage`: `emblem-ok-symbolic`, "Mira Joined", "With “Pixel 9”." and a
   button "Done" that goes back. Used after the page was left, the dialog's toast
@@ -5600,7 +5600,7 @@ Someone".
 #### The sign outside
 
 ([settings-problems](mockups/gnome/settings-problems.png) (6);
-[decision 0204](../decisions/0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md))
+[decision 0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md))
 While the library holds a problem, an admin sees:
 
 - **A dot on the main menu's button**, 8 sp across in the `warning` colour, at its top
@@ -5856,7 +5856,7 @@ What M2 built, and what the app shows until `gnome-settings-devices` is built: t
 switch and the code then live in [Library Settings](#library-settings), as its
 [Sharing](#sharing) group and its [Add a Device](#add-a-device) page, this dialog goes,
 and the menu's item and Preferences' row open Library Settings instead
-([decision 0205](../decisions/0205-sharing-and-adding-a-device-are-in-library-settings.md)).
+([decision 0207](../decisions/0207-sharing-and-adding-a-device-are-in-library-settings.md)).
 
 Pictures: [share](mockups/gnome/share.png). An `AdwDialog` from the main menu, 520 sp
 wide and as tall as its content, scrolling only in a window too short for it (1), a

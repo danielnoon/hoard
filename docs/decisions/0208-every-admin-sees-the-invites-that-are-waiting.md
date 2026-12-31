@@ -1,4 +1,4 @@
-# 0206: Every admin sees the invites that are waiting
+# 0208: Every admin sees the invites that are waiting
 
 - Date: 2026-12-30
 - Status: Accepted

@@ -1132,8 +1132,8 @@ after slideshows of one view
 
 The rules every app shares for what belongs to a library as a whole (owner,
 2026-12-30, decisions
-[0204](../decisions/0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
-[0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md)). Designed by
+[0204](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
+[0206](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)). Designed by
 `design-gnome-library-settings` and not built, but for sharing and adding a device,
 which M2 built in a dialog of their own. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#library-settings); Android's and Windows' are M4's
@@ -1184,7 +1184,7 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
 - **Invites that are waiting** are listed with the people, to every admin: the name,
   the role and when it runs out. Any admin withdraws one. Its link is not shown
   again, since the library does not keep it: withdraw it and invite again
-  ([decision 0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md)).
+  ([decision 0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)).
 - **Sensitive items** are seen by a person an admin has allowed, on the devices where
   that person turned them on ([auth.md](auth.md#sensitive-items)). The first is here,
   with the person; the second is in each app's own settings.
@@ -1200,7 +1200,7 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
 - **A sign outside.** While any problem is not dismissed, an admin sees a small sign
   on the way to library settings, in the main window, so a failure is noticed without
   being looked for
-  ([decision 0204](../decisions/0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md)).
+  ([decision 0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md)).
   It says nothing of which, and goes when the last problem is dismissed, tried again
   or forgotten. Nobody else sees it.
 - **Changes from elsewhere** show at once: another admin's change to people, invites
@@ -1211,7 +1211,7 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
 ### Fields
 
 The rules every app shares for defining fields (owner, 2026-12-30,
-[decision 0207](../decisions/0207-a-hidden-built-in-field-keeps-its-values.md)).
+[decision 0209](../decisions/0209-a-hidden-built-in-field-keeps-its-values.md)).
 Designed by `design-gnome-fields` and not built, but for the library's side of
 defining a custom field, which is. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#fields); what it asks of the library and the core
@@ -1279,7 +1279,7 @@ Designed by `design-gnome-moving-in` on 2026-12-30
 - **Addresses at home** (the home network, a tailnet) are fetched only for an admin,
   and the library's own computer for nobody; a public address that redirects to one
   at home is not followed
-  ([decision 0209](../decisions/0209-the-library-fetches-private-addresses-only-for-an-admin.md)).
+  ([decision 0211](../decisions/0211-the-library-fetches-private-addresses-only-for-an-admin.md)).
 - **No limit of size**, as for a file. A fetch ends when the address stops sending or
   the library's disk is nearly full.
 
@@ -1695,7 +1695,7 @@ Share With Other Devices, from the main menu
 
 Inviting another person, the list of devices and revoking one are M3's, designed in
 [Library settings](#library-settings), which takes the switch and the code into its own
-screen ([decision 0205](../decisions/0205-sharing-and-adding-a-device-are-in-library-settings.md)):
+screen ([decision 0207](../decisions/0207-sharing-and-adding-a-device-are-in-library-settings.md)):
 the dialog described here is what M2 built and stays until `gnome-settings-devices`
 replaces it. Its detail is in
 [gnome-screens.md](gnome-screens.md#share-with-other-devices).
@@ -1890,8 +1890,7 @@ As on GNOME ([browsing](#browsing-a-grid), [search](#search-1), [viewing](#viewi
 [Inbox and Trash](#inbox-and-trash), [adding](#adding-files),
 [sharing](#sharing-and-adding-a-device)), with these differences:
 
-- **The grid** waits on `spike-windows-grid`, and **the player** on
-  `spike-windows-playback`
+- **The grid** waits on `spike-windows-grid`
   ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)).
 - **The viewer's buttons are in the window's title bar**
   ([windows/viewer](mockups/windows/viewer.png)). The details are a pane beside the
@@ -1899,9 +1898,7 @@ As on GNOME ([browsing](#browsing-a-grid), [search](#search-1), [viewing](#viewi
 - **What plays keeps playing while the window is minimised or behind another**, shows
   in Windows' media controls with play and pause, and stops when the viewer moves on
   or the window is closed
-  ([windows/viewer-video](mockups/windows/viewer-video.png) (6)). The media controls
-  are kept only if the player `spike-windows-playback` chooses makes them small to
-  fill.
+  ([windows/viewer-video](mockups/windows/viewer-video.png) (6)).
 - **A message at the window's foot**, the app's own, says what was done, with Undo or
   Show, where GNOME has a toast ([windows/trash](mockups/windows/trash.png) (8)).
 - **A question that destroys** (Delete permanently, Empty Trash, Stop adding files)

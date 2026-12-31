@@ -173,7 +173,7 @@ Approving it cuts the slices that build it.
   a later milestone.
 - [x] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
   who may see sensitive items, and failed jobs. Designs issue #41, which `library-problems` closes.
-- [ ] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
+- [x] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
   and hiding built-in ones. Takes issue #49.
 - [ ] `design-gnome-libraries` (after `design-gnome-library-settings`): pairing the desktop
   with other libraries, switching between them, and where their tokens are kept. Takes

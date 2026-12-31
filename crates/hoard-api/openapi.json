@@ -310,6 +310,93 @@
             ]
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Moves several collections into `parent`, or to the top level with null, in the order\ngiven, before the sibling `before` or at the end; with `keep` in the order they have, and\nthen `to` may step them among their siblings. Or with `restore` alone puts collections\nback where an earlier answer says they were. All or none. Answers `was`: where each\ncollection whose parent or position changed was.",
+        "operationId": "move_collections",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionsMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Where the changed collections were",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionsMoved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "arrange_collections"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/collections/delete": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Deletes several collections, each with every collection beneath it, in one write. Their\nitems stay in the library and in any other collection. An ID that is no collection is\npassed over.",
+        "operationId": "delete_collections",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionsDelete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The collections are deleted"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "arrange_collections"
+            ]
+          }
+        ]
       }
     },
     "/api/collections/{id}": {
@@ -3415,6 +3502,17 @@
             "$ref": "#/components/schemas/ErrorCode",
             "description": "What went wrong, as a stable code. Clients decide what to show from this."
           },
+          "collection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "For `name_taken` from a move of several collections, one of those the request moved\nto where the name is taken; left out otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message": {
             "type": "string",
             "description": "A description in English for developers and logs. Never shown to users, and not\nstable."
@@ -3682,6 +3780,12 @@
           "path"
         ],
         "properties": {
+          "collection_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many collections are beneath it, at every depth; 0 for a smart one, and from\na server that answered before it was added.",
+            "minimum": 0
+          },
           "id": {
             "$ref": "#/components/schemas/CollectionId"
           },
@@ -3863,6 +3967,37 @@
           "smart"
         ]
       },
+      "CollectionPlace": {
+        "type": "object",
+        "description": "Where a collection is in the tree.",
+        "required": [
+          "id",
+          "parent",
+          "position"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CollectionId"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "The collection it is in; null at the top level."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its place among its siblings: a number handed back as it was given, no more than\n2^53 from 0 ([`POSITIONS`])."
+          }
+        },
+        "additionalProperties": false
+      },
       "CollectionRange": {
         "type": "object",
         "description": "A range of a collection's children, or of the top-level collections, in their manual\norder.",
@@ -3942,6 +4077,103 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "CollectionsDelete": {
+        "type": "object",
+        "description": "What `POST /api/collections/delete` deletes: each collection named, with every\ncollection beneath it.",
+        "required": [
+          "collections"
+        ],
+        "properties": {
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionId"
+            },
+            "description": "At most 100,000 ([`SELECTION_IDS`]). One that is no collection is passed over."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CollectionsMove": {
+        "type": "object",
+        "description": "What `PATCH /api/collections` does: it moves several collections, with `collections`\nand `parent`, or puts them back where they were, with `restore` alone. All or none.",
+        "properties": {
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "The sibling to put them before, as the move leaves the siblings; null, or left out,\nputs them at the end. It is not among `collections`, but with `keep` it may be, when\nit is in `parent` already, and then means the first sibling after it that is not."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collections": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CollectionId"
+            },
+            "description": "The collections to move, at most 100,000 ([`SELECTION_IDS`]); one named twice is\nmoved once. Without `keep` they take the order given."
+          },
+          "keep": {
+            "type": "boolean",
+            "description": "They take the order they have: those of one parent in their order there, the\nparents in the order `collections` first names one of theirs."
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "The regular collection to put them in; null for the top level. Required with\n`collections`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restore": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CollectionPlace"
+            },
+            "description": "The `was` of an earlier move: each collection goes back under its parent, at its\nposition. Alone."
+          },
+          "to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MoveTo",
+                "description": "Where to, in place of `before`; only with `keep`, for collections that are in\n`parent` already."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CollectionsMoved": {
+        "type": "object",
+        "description": "What a move of several collections did.",
+        "required": [
+          "was"
+        ],
+        "properties": {
+          "was": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionPlace"
+            },
+            "description": "Every collection whose parent or position the write changed, those renumbered to\nmake room included, with the parent and position it had. Sent back as `restore` of\na [`CollectionsMove`], they undo it."
           }
         }
       },

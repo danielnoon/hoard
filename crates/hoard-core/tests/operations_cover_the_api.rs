@@ -8,11 +8,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsQuery,
-    CommitRequest, DeviceChange, FieldChange, FieldId, FieldType, GridQuery, InviteRequest,
-    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion, NewCollection,
-    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, Selection, SelectionChange,
-    SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsQuery, UseCode, UserChange,
+    CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsDelete,
+    CollectionsMove, CollectionsQuery, CommitRequest, DeviceChange, FieldChange, FieldId,
+    FieldType, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
+    ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope,
+    Selection, SelectionChange, SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsQuery,
+    UseCode, UserChange,
 };
 use hoard_core::api::{ApiClient, GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 use hoard_core::http::{
@@ -242,6 +243,12 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
                     parent: None,
                     smart: None,
                 })
+                .await,
+        ),
+        "move_collections" => drop(client.move_collections(CollectionsMove::default()).await),
+        "delete_collections" => drop(
+            client
+                .delete_collections(CollectionsDelete::default())
                 .await,
         ),
         "get_collection" => drop(client.collection(collection).await),

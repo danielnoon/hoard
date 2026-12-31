@@ -1155,7 +1155,9 @@ pub struct Collection {
     /// beneath it, each counted once; for a smart collection, how many its query matches
     /// (dates read in UTC), null while the query has mistakes.
     pub item_count: Option<u64>,
-    /// How many collections are beneath it, at every depth; 0 for a smart one.
+    /// How many collections are beneath it, at every depth; 0 for a smart one, and from
+    /// a server that answered before it was added.
+    #[serde(default)]
     pub collection_count: u64,
     /// A smart collection's query, as it was given; null for a regular one.
     pub query: Option<String>,

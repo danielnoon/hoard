@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
     ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
-    CollectionsQuery, CommitRequest, DeviceChange, ErrorCode, FieldChange, FieldId, GridQuery,
-    InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion,
-    NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, SelectionChange,
-    ServerEvent, SmartQuery, Sort, SummaryRequest, TagChange, TagChoice, TagId,
-    TagSuggestionsQuery, TagsQuery, UserChange,
+    CollectionsDelete, CollectionsMove, CollectionsQuery, CommitRequest, DeviceChange, ErrorCode,
+    FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange,
+    ItemTagsChange, ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role,
+    SearchQuery, SearchScope, SelectionChange, ServerEvent, SmartQuery, Sort, SummaryRequest,
+    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -359,6 +359,16 @@ enum Command {
     },
     Collection {
         id: i64,
+    },
+    /// Moves several collections, or puts them back; BODY is a `CollectionsMove` as JSON,
+    /// for example '{"collections":[3,4],"parent":null}'.
+    CollectionsMove {
+        body: String,
+    },
+    /// Deletes several collections, with every collection beneath them.
+    CollectionsDelete {
+        #[arg(required = true)]
+        ids: Vec<i64>,
     },
     /// Changes a collection; BODY is a `CollectionChange` as JSON, for example
     /// '{"name":"Trips","parent":null,"before":7}'.
@@ -968,6 +978,18 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
                 .await?,
         ),
         Command::Collection { id } => value(&client.collection(CollectionId(id)).await?),
+        Command::CollectionsMove { body } => {
+            let request: CollectionsMove = json_arg(&body)?;
+            value(&client.move_collections(request).await?)
+        }
+        Command::CollectionsDelete { ids } => {
+            let collections = ids.into_iter().map(CollectionId).collect();
+            done(
+                client
+                    .delete_collections(CollectionsDelete { collections })
+                    .await,
+            )
+        }
         Command::CollectionChange { id, body } => {
             let change: CollectionChange = json_arg(&body)?;
             value(&client.change_collection(CollectionId(id), change).await?)

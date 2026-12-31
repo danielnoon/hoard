@@ -3,13 +3,13 @@
 use hoard_api::{
     CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
     CollectionItemsChange, CollectionItemsChanged, CollectionItemsQuery, CollectionRange,
-    CollectionsQuery, CommitRequest, Committed, Device, DeviceChange, Field, FieldChange, FieldId,
-    GridIds, GridOnly, GridQuery, GridRange, InviteRequest, Item, ItemFieldsChange, ItemId,
-    ItemStateChange, ItemTagsChange, ItemsChanged, ItemsDeletion, Me, NewCollection, NewField,
-    NewTag, PairedDevice, ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange,
-    SelectionSummary, ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId,
-    TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User,
-    UserChange,
+    CollectionsDelete, CollectionsMove, CollectionsMoved, CollectionsQuery, CommitRequest,
+    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
+    GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
+    ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
+    ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, SelectionSummary,
+    ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId, TagRange, TagRef,
+    TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -65,6 +65,8 @@ pub const OPERATIONS: &[&str] = &[
     "commit_uploads",
     "list_collections",
     "make_collection",
+    "move_collections",
+    "delete_collections",
     "get_collection",
     "change_collection",
     "delete_collection",
@@ -414,6 +416,22 @@ impl ApiClient {
     /// `make_collection`
     pub async fn make_collection(&self, new: NewCollection) -> Result<Collection, ClientError> {
         self.call(Post, "/api/collections", json_body(&new)?).await
+    }
+
+    /// `move_collections`: moves several collections in one write, or puts back those of
+    /// an earlier answer with `restore`.
+    pub async fn move_collections(
+        &self,
+        request: CollectionsMove,
+    ) -> Result<CollectionsMoved, ClientError> {
+        self.call(Patch, "/api/collections", json_body(&request)?)
+            .await
+    }
+
+    /// `delete_collections`: deletes several collections with everything beneath them.
+    pub async fn delete_collections(&self, request: CollectionsDelete) -> Result<(), ClientError> {
+        self.call_empty(Post, "/api/collections/delete", json_body(&request)?)
+            .await
     }
 
     /// `get_collection`

@@ -1259,6 +1259,53 @@ item its values is [the details'](#editing-in-the-details).
 - **Changes show at once** on every device: a form that is open gains, loses or
   reorders its rows in place.
 
+### Adding from an address
+
+Designed by `design-gnome-moving-in` on 2026-12-30
+([gnome-screens.md](gnome-screens.md#add-from-an-address),
+[server.md](server.md#fetching-from-an-address)), not built.
+
+- **One file, by its address.** The person gives the web address of one picture,
+  video or sound, and the library fetches it. A page that shows the file is not the
+  file, and is refused as that.
+- **The library fetches, not the device**: from where the library is, with no sign-in
+  and no cookie. An address only the device can reach is downloaded there and added
+  as a file.
+- **It is added as a file is**: to the place being shown as [adding files](#adding-files)
+  goes there, with the same tags and collections on offer, the same progress in the
+  list of files being added, the same end. It can be stopped while it is fetched.
+- **The item's source is the address.**
+- **Addresses at home** (the home network, a tailnet) are fetched only for an admin,
+  and the library's own computer for nobody
+  ([decision 0209](../decisions/0209-the-library-fetches-private-addresses-only-for-an-admin.md)).
+- **No limit of size**, as for a file. A fetch ends when the address stops sending or
+  the library's disk is nearly full.
+
+### Export and import
+
+Designed by `design-gnome-moving-in` on 2026-12-30
+([gnome-screens.md](gnome-screens.md#export-and-import),
+[server.md](server.md#export-and-import-from-the-app)), not built.
+
+- **Where:** in Library settings, for an admin, in the app on the computer that holds
+  the library, and nowhere else.
+- **An export is a folder** at a place the admin chooses, holding the whole library:
+  every item, sensitive ones and the Trash included, unencrypted. The app says so,
+  and how large it will be, before it starts. The library stays in use meanwhile.
+- **People and devices are a choice**, off to start: with them a library that moves
+  keeps its people and its paired devices; whoever holds such an export can act as
+  them, and the app says that too.
+- **An import is taken only by an empty library**: a new one, with no item, nobody
+  but its owner and no device paired. The app shows what an export holds (the
+  library's name, when it was made, how many items, how large, whether it has people
+  and devices) before anything is taken.
+- **While an import runs the library is not used**: the app shows the import alone.
+  Stopping it empties the library again.
+- **Neither is resumed.** One that was cut short is said to have been, and is done
+  again.
+- **The wtag import has no screen**: it is a command
+  ([server.md](server.md#wtag-import)).
+
 ### Several libraries
 
 A device can be paired with more than one library, and a desktop app may have its
@@ -1386,7 +1433,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Slideshow | Playing a place, a search or a selection ([A slideshow](#a-slideshow)), and [saved slideshows](#a-saved-slideshow) with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | A page of its own, started from the header, the action bar, the viewer and a collection's menu; saved ones in the sidebar, each with a page: M3 ([gnome-screens.md](gnome-screens.md#a-slideshow)); layouts of several views after the rest | M4 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code, in a dialog of their own: M2. Both in [library settings](#library-settings), and invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching ([Several libraries](#several-libraries)) | The library button at the head of the sidebar, pairing by link and a Libraries dialog: M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
-| Library settings | The library's name, people and roles, invites, devices, who may see sensitive items, sharing, problems ([Library settings](#library-settings)); custom fields, export, import, wtag import | A dialog from the main menu, for everyone, cut to the role: M3 ([gnome-screens.md](gnome-screens.md#library-settings)) | What an admin needs away from the desk: M4 | M4 |
+| Library settings | The library's name, people and roles, invites, devices, who may see sensitive items, sharing, problems ([Library settings](#library-settings)); custom fields ([Fields](#fields)); export and import, on the library's computer ([Export and import](#export-and-import)); the wtag import is a command | A dialog from the main menu, for everyone, cut to the role: M3 ([gnome-screens.md](gnome-screens.md#library-settings)) | What an admin needs away from the desk: M4 | M4 |
 | App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
 
 ### Collections and the tag manager
@@ -2346,6 +2393,14 @@ Designed by `design-gnome-library-settings`, not built
   still being added to that library; a link of the device's own library is known as
   that; and [the upload list](#the-upload-list-gnome-m2) counts each library's files
   by themselves.
+
+- Moving in (M3, designed, not built; [core.md](core.md#moving-in)): add a file by
+  its address, which is then a row of [the upload list](#the-upload-list-gnome-m2)
+  like any other, with what it has received, its end and its stopping; for an admin
+  on the library's computer, how large an export would be, start one into a folder
+  with or without people and devices, its progress and end, stop it; look at an
+  export, start its import, its progress and end, stop it; and that the library is
+  importing, told to every screen.
 
 ## Findings that bear on this
 

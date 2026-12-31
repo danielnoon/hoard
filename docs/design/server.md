@@ -3479,7 +3479,8 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
 
 - Files arrive by upload from a client.
 - **Add by URL**, built in M3: the server fetches a direct file URL itself and records it
-  as the item's source. Page-scraping extractors are out of scope.
+  as the item's source ([Fetching from an address](#fetching-from-an-address),
+  designed). Page-scraping extractors are out of scope.
 - On commit the server hashes the bytes, resolves [duplicates](data-model.md#duplicates),
   creates the item in the Inbox, processing, and enqueues probing and metadata
   extraction, which lead to a conversion when the file's format is outside the set and
@@ -3487,7 +3488,74 @@ As built (`tus-uploads`), in `hoard_server::uploads` (the store) and `api::uploa
   those jobs have ended ([Items](#items)); a file that is not media, or cannot be
   converted, is refused then, and its item removed.
 
-**Open:** limits for URL fetches (maximum size, whether private addresses are allowed).
+### Fetching from an address
+
+Designed by `design-gnome-moving-in` on 2026-12-30, and **not built**. The library
+fetches one file from a web address and adds it as an upload is added. It reads no
+page for the files in it.
+
+| Operation | Capability | Does |
+|---|---|---|
+| `POST /api/fetches` | `edit_items` | Body `{"url", "tags", "collections", "time_zone"}`, the last three as [the commit](#the-commit) takes them. Answers 202 with the fetch |
+| `GET /api/fetches` | `edit_items` | The caller's fetches that are not forgotten, oldest first |
+| `DELETE /api/fetches/{id}` | `edit_items` | Stops a fetch of the caller's that is under way and removes what it had received, or forgets one that has ended; 204. Another person's is `not_found` |
+
+A fetch is `{"id", "url", "name", "state", "received", "size", "outcome", "item",
+"reason", "detail"}`: `state` is `waiting`, `fetching`, `processing`, `done` or
+`failed`; `size` is null until the address has said it, and stays null when it never
+does; `outcome` and `item` are the commit's, once `done`; `reason` is why it failed.
+
+- **What is refused at once**, before anything is fetched: text that is not an
+  address, a scheme other than `http` and `https`, an address with a user name or a
+  password in it, and one longer than 2,048 characters, each `invalid_request` with
+  `field` `url`; tags and collections as the commit refuses them.
+- **Which addresses are fetched for whom** (owner, 2026-12-30,
+  [decision 0209](../decisions/0209-the-library-fetches-private-addresses-only-for-an-admin.md)).
+  The host's name is resolved, every address it resolves to is judged, and the
+  connection is made to an address that was judged, never by resolving again.
+
+  | An address that is | Is fetched for |
+  |---|---|
+  | Loopback (`127.0.0.0/8`, `::1`), unspecified, link-local (`169.254.0.0/16`, `fe80::/10`), multicast or broadcast | Nobody |
+  | Private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), shared (`100.64.0.0/10`, where a tailnet's addresses are) or unique local (`fc00::/7`) | Someone who may `administer` |
+  | Any other | Anyone who may add |
+
+  An IPv4 address written inside an IPv6 one is judged as the IPv4 address. A name
+  that resolves to addresses of more than one row is judged by the strictest. The
+  role is the asker's when the fetch was asked for.
+- **Redirects** are followed, five at most, and each is judged anew by the same
+  rules, the scheme and the address both.
+- **What is sent**: a `GET` with `User-Agent: Hoard/<version>` and `Accept: */*`. No
+  cookie, no sign-in, nothing of the library or the person.
+- **What is taken**: the body of a `200`, whatever its length. An answer whose
+  `Content-Type` is `text/html` or `application/xhtml+xml` is a page and is not taken.
+  Every other file is judged as an added file is, by its bytes
+  ([Formats](#formats)). The file's name is the answer's `Content-Disposition` file
+  name, else the last part of the address's path, cleaned as an upload's name is,
+  else "download"; its media type is the answer's.
+- **What ends a fetch** (owner, 2026-12-30: no fixed limit of size, as an upload has
+  none): no connection within 30 seconds; nothing received for 60 seconds; less than
+  1 GiB left free on the library's disk, checked before the fetch when the address
+  says its size and as the bytes arrive; more than five redirects; the person's
+  `DELETE`; the server stopping. What was received is removed, and nothing is fetched
+  again by itself.
+- **Then it is committed** as one upload of that person's is: the same duplicates, the
+  same outcomes, the same jobs, and the fetch is `processing` until the item is ready
+  or refused, as an upload's row is in the app. A new item's `source` is the address
+  as it was asked for, in full; an item that already held the bytes keeps its own.
+- **Failures** are the fetch's `reason`, with `detail` where there is something to
+  say (the host, the status): `not_allowed` (an address fetched for nobody),
+  `admin_only`, `no_answer`, `status`, `page` (not a file), `stalled`, `no_space`,
+  `redirects`, `refused` (the library does not take the file, with the reason an
+  upload's has), `stopped` (the server stopped) and `failed`. A failed fetch is told
+  to the person who asked and is no [problem](#library-settings) of the library's.
+- **How it runs**: as a job of kind `fetch`, two at a time, never retried.
+- **Announced**: `fetches_changed` to that person's devices, when a fetch starts,
+  ends, or changes state, and at most once a second while bytes arrive.
+- **Forgotten**: a fetch that has ended is forgotten by its `DELETE`, and after 24
+  hours.
+- **The log** names the host of an address and never its path or query, which may
+  hold a key.
 
 ### The commit
 
@@ -3749,6 +3817,48 @@ export writes every item, processing or ready; an import makes each item it make
 jobs end.
 Export and import are the supported way to back up and to move a library.
 
+### Export and import from the app
+
+Designed by `design-gnome-moving-in` on 2026-12-30, and **not built**. The command
+line's `export` and `import` and these operations do the same work. The operations
+are answered **over the local socket alone** (owner, 2026-12-30: on the library's
+computer), to someone who may `administer`; over the network each is `forbidden`.
+
+| Operation | Does |
+|---|---|
+| `GET /api/export/estimate` | `{"items", "bytes"}`: what an export would hold now |
+| `POST /api/export` | Body `{"folder", "people"}`: starts an export into a new folder inside `folder`, named "Hoard export of <library> <date>"; 202. `busy` while an export or an import runs; `invalid_request` for a folder that is not there or cannot be written; `no_space`, with `needed` and `free`, when it would not fit |
+| `GET /api/export` | The last export: `{"state", "folder", "done", "total", "ended_at", "reason"}`, `state` being `none`, `running`, `done`, `cancelled` or `failed` |
+| `DELETE /api/export` | Cancels the one running and removes what it wrote; 204 |
+| `POST /api/import/look` | Body `{"folder"}`: reads an export's description and uses nothing: `{"library", "exported_at", "version", "items", "bytes", "people", "devices"}`, the last two null when it holds none. Refusals below |
+| `POST /api/import` | Body `{"folder", "people"}`: starts the import; 202. Refusals below |
+| `GET /api/import` | As `GET /api/export` |
+| `DELETE /api/import` | Cancels the one running and empties the library again; 204 |
+
+- **An export is of the library as it was when it began.** The library stays in use;
+  what is added or changed meanwhile is not in it. It holds every item, sensitive
+  ones and the Trash included, and nothing in it is encrypted.
+- **It is written as `<name>.incomplete`** and renamed when it is whole. A cancelled
+  one is removed; one that failed, or that the server's stopping cut short, is left
+  under that name, and the next start reports it as `failed` with `stopped`.
+- **`people`** adds the people and their devices' enrolments
+  ([Export](#export)). Whoever holds such an export can act as any of them.
+- **An import is taken only by an empty library** (owner, 2026-12-30): no item, in
+  the Trash either, nobody but the owner, and no device paired. Otherwise
+  `not_empty`. Its other refusals: `not_an_export`; `incomplete` (a folder still
+  named `.incomplete`, or one whose description does not match its files);
+  `update_server` (an export made by a newer Hoard); `no_space`.
+- **The import replaces** the library's name, fields, tags, collections and settings
+  with the export's, and with `people` its people and devices, the owner becoming
+  the export's owner. Without `people`, everything a person did is the owner's.
+- **While it runs the library answers nothing else**: every other operation is
+  `importing` (503), and `server-info` says `"importing": true`. The files are
+  copied, so the export stays as it was.
+- **Announced**: `export_changed` and `import_changed`, to the devices on the local
+  socket, at each change of state and at most once a second of progress.
+- Both run as jobs, one at a time, never retried.
+
+
 ## wtag import
 
 Built in M3. A separate tool pulls a library from a running wtag server through its API.
@@ -3763,6 +3873,24 @@ Built in M3. A separate tool pulls a library from a running wtag server through 
   take is left out and reported.
 - Each item is made [processing](#items) with its `probe` job, as a commit's is, and
   appears as its jobs end.
+
+**Running it** (designed by `design-gnome-moving-in`, 2026-12-30: a command, with no
+screen in any app, owner's choice):
+
+- `hoard-import-wtag --from <the wtag server's address> [--socket <path>]
+  [--dry-run] [--report <file>]`. It signs in to wtag with a name and a password it
+  asks for on the terminal, never taken as arguments, and adds to a running Hoard
+  library over its local socket, as the owner. With the Flatpak it is run while the
+  app is open: `flatpak run --command=hoard-import-wtag dev.beaw.Hoard --from …`
+  (that a second run of the Flatpak reaches the first one's socket is not confirmed).
+- It adds through the same operations an app uses, so the library need not be
+  empty, and an item whose bytes the library already holds is found and not added
+  again: a run that was stopped is run again.
+- It prints a line of progress every hundred items and, at the end, how many were
+  imported, how many the library already held, and each file left out with its
+  reason; `--report` writes the same to a file. `--dry-run` reads wtag and reports
+  what would be done, adding nothing.
+- The items appear in the app as any added items do.
 
 ## Building on the server
 

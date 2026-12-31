@@ -21,8 +21,9 @@ keyboard, focus, every state, the icons and the starting copy.
   [Add as One Item](#add-as-one-item) and [Combining](#combining)),
   [Versions](#versions), [Attachments](#attachments) and
   [Editing a picture](#editing-a-picture), [slideshows](#a-slideshow) and
-  [Library Settings](#library-settings) and [Libraries](#libraries): designed, and
-  not built. For
+  [Library Settings](#library-settings), [Libraries](#libraries),
+  [Add From an Address](#add-from-an-address) and
+  [Export and Import](#export-and-import): designed, and not built. For
   the others the screens leave room as
   [interaction.md](interaction.md#every-area-of-v1) lays them out.
 
@@ -4162,7 +4163,7 @@ An `AdwSplitButton` ([add-menu](mockups/gnome/add-menu.png)).
 | Part | Does |
 |---|---|
 | The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from while Hoard runs (owner, 2026-12-16) |
-| The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add From an Address… above the separator |
+| The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds [Add From an Address…](#add-from-an-address) above the separator (designed, not built) |
 | Add Folder… | The system's chooser for folders, several at once, titled "Add Folder". One chooser cannot offer files and folders together, which is why this is its own item |
 
 What is chosen starts uploading at once. A folder is read through to the files inside
@@ -4181,7 +4182,8 @@ makes nothing in the library.
 - **Paste:** Ctrl+V with focus anywhere but a text field adds the files on the
   clipboard, or a copied picture, which becomes a PNG named for the local date and time as
   GNOME's Screenshot names its files, "Pasted Image 2026-12-16 14-03-22.png" (owner,
-  2026-12-16). Text on the clipboard does nothing in M2.
+  2026-12-16). Text on the clipboard does nothing in M2; from M3 a web address opens
+  [Add From an Address](#add-from-an-address).
 - An open dialog takes neither, except Add With Options, which gathers what is dropped
   or pasted onto it, and, as designed, [Add Version](#versions), which takes one
   dropped file as its file.
@@ -4280,6 +4282,63 @@ decisions
 - **No file is "Already in the library"**: several files always make a new item.
 - The batch's toast counts the item, "1 item added", with Show; its failures are in
   the list, as always.
+
+### Add From an Address
+
+Designed by `design-gnome-moving-in` on 2026-12-30 from
+[interaction.md](interaction.md#adding-from-an-address), and **not built**.
+Pictures: [moving-address](mockups/gnome/moving-address.png).
+
+**Add From an Address…** in [the add menu](#the-add-button-and-its-menu), under Add
+With Options…, opens an `AdwDialog`, 460 sp wide, a sheet from the bottom in a narrow
+window. It has no key.
+
+- **Header:** "Cancel" at the start (Escape), the title "Add From an Address", and a
+  suggested "Add" at the end (Ctrl+Enter, and Return in the row), unavailable while
+  the row is empty (1).
+- **The address** (2): an `AdwEntryRow`, "Address", with a flat `edit-paste-symbolic`
+  button, tooltip "Paste". A web address on the clipboard when the dialog opens is
+  filled in already; the clipboard is read then and at Paste. Under the group: "The
+  address of one picture, video or sound. The library fetches the file itself, not a
+  page that shows it."
+- **Tags and Collections** (3): the two rows of [Add With Options](#add-with-options),
+  filled in as that dialog fills them for the place being shown.
+- **Add** (4) closes the dialog at once and the fetch is a row of
+  [the list of files being added](#progress).
+- **Refused in the dialog**, under the row, which takes the `error` style, with the
+  dialog left open (5): "That isn't a web address"; "Only http and https addresses
+  can be fetched"; "Hoard doesn't sign in to fetch a file. Download it and add it as
+  a file." for an address with a name or a password in it; "That address is too
+  long".
+- **Text pasted or dropped on the window** that is one web address, and a link
+  dragged from a browser, open this dialog with it filled in; nothing is fetched
+  until Add. Text that is anything else does nothing, as before.
+
+**In the list** (6) a fetch is a row like a file's: its name is the address until
+the library says the file's, then the file's; under it "Fetching… 12 MB of 40 MB", or
+"Fetching… 12 MB" when the address does not say how large the file is, and then what
+a file's row says. The batch's bar counts a fetch's bytes when its size is known, and
+the time left is left out while one of unknown size is fetched. The row's button
+stops it. A fetch goes on when the window and the app are closed, since the library
+does it, and its row is there again when the app opens.
+
+**When it fails** (7) the row says why, with Try Again where trying again can help:
+
+| What happened | The row says | Try Again |
+|---|---|---|
+| A home-network or tailnet address, and the person is no admin | Only an admin can add from an address on the home network | |
+| An address of the library's own computer | Hoard doesn't fetch from the library's own computer | |
+| No answer | No answer from example.org | Yes |
+| The address answered with an error | example.org says the file isn't there (404); otherwise "example.org refused (403)", with the number it gave | Yes |
+| A page, not a file | That address is a web page, not a file | |
+| Nothing arrived for a minute | example.org stopped sending | Yes |
+| The library's disk is nearly full | The library's disk is nearly full | Yes |
+| Too many redirects | That address leads in circles | |
+| The library stopped while it fetched | The fetch was interrupted | Yes |
+| The library does not take the file | What a file's row says | |
+
+For a paired library the dialog is the same; the fetch is made from where that
+library is.
 
 ### Progress
 
@@ -5665,6 +5724,93 @@ the field's name; New Field is the same page, titled "New Field", with a pill bu
 rest of Library Settings. A row's drag handle stays; with no pointer, the keys move
 it.
 
+### Export and Import
+
+Designed by `design-gnome-moving-in` on 2026-12-30 from
+[interaction.md](interaction.md#export-and-import), and **not built**. Pictures:
+[moving-export](mockups/gnome/moving-export.png),
+[moving-import](mockups/gnome/moving-import.png) and
+[moving-narrow](mockups/gnome/moving-narrow.png).
+
+A group "Export and Import" at the foot of the first page (1), for someone who may
+administer, only while the library shown is the one on this computer: two rows, each
+with a chevron.
+
+- **Export** pushes [its page](#the-export-page). Its subtitle is "Write the whole
+  library to a folder"; while one runs, "Exporting… 25%"; after one, "Exported
+  yesterday" or "The last export did not finish", until Hoard is next started.
+- **Import** pushes [its page](#the-import-page). Its subtitle is "Bring in a library
+  that was exported". While the library is not empty the row is unavailable and its
+  subtitle is "Only a new, empty library can take an import" (2).
+
+#### The Export page
+
+([moving-export](mockups/gnome/moving-export.png)) Pushed, titled "Export".
+
+- **What it will hold** (3): a line at the top, "12,304 items, about 48 GB", read as
+  the page opens, and under it "Everything in the library, sensitive items and the
+  Trash included. Nothing in an export is encrypted."
+- **"Folder"** (4), an `AdwActionRow` whose subtitle is the folder chosen, or "None
+  chosen", with the button "Choose…", which opens the system's chooser for a folder
+  (`GtkFileDialog`, "Choose a Folder"). The export is a new folder inside it, named
+  for the library and the day.
+- **"Include People and Devices"** (5), an `AdwSwitchRow`, off: "So that paired
+  devices keep working after a move. Anyone who has the export can then act as
+  them."
+- **Export** (6), a suggested pill under the groups, unavailable until a folder is
+  chosen. It starts the export and the page shows it running.
+- **While it runs** (7) the groups are replaced by a row "Exporting… 3,120 of 12,304
+  items" with a `GtkProgressBar` and the button "Cancel". The dialog can be closed
+  and Hoard used: the export is of the library as it was when it began. Cancel asks
+  nothing and removes what was written.
+- **When it ends** (8), a toast in the window and, with the window closed, a
+  notification: "Library exported", with "Show Folder", which opens the folder in the
+  system's file manager. The page returns to its rows.
+- **When it cannot start or stops**, a row in the `error` style above Export says
+  why (9): "Not enough room there: 48 GB needed, 31 GB free"; "Hoard can't write to
+  that folder"; "The export stopped: the disk filled up"; "The export was
+  interrupted", after the library stopped during one. What a stopped export wrote is
+  left in a folder whose name ends ".incomplete", and the row says so.
+- **Closing Hoard** during an export is
+  [closing while files are being added](#closing-while-files-are-being-added): with
+  Run in Background on it goes on; otherwise the question there names the export,
+  "An export is still running. Quitting stops it."
+
+#### The Import page
+
+([moving-import](mockups/gnome/moving-import.png)) Pushed, titled "Import".
+
+- **"Export to Import"** (1), a row with "Choose…", the system's chooser for a
+  folder. Hoard then reads what the export says of itself, with a spinner in the row.
+- **What it holds** (2), a group of rows in the `property` style once it is read:
+  "Library" (its name), "Exported" (the day), "Items" ("12,304, 48 GB") and "People
+  and Devices" ("3 people, 5 devices", or "Not in this export").
+- **"Bring People and Devices"** (3), an `AdwSwitchRow`, there only when the export
+  has them, and on: "This library gets the export's people, and their devices keep
+  working once they can reach this computer."
+- Under the groups: "This library becomes “Home”: its name, tags, collections and
+  fields are the export's." and the suggested pill **Import** (4).
+- **Refused** (5), in the `error` style under the first row: "That folder isn't a
+  Hoard export"; "That export was not finished"; "That export was made by a newer
+  Hoard. Update Hoard to import it."; "Not enough room on this computer: 48 GB
+  needed, 31 GB free"; "This library is no longer empty".
+- **While it runs** (6) the dialog closes and the window shows the import in place
+  of the library, as [a starting state](#starting): an `AdwStatusPage` with an
+  `AdwSpinnerPaintable`, "Importing Home…", "3,120 of 12,304 items", a
+  `GtkProgressBar` and the button "Cancel". Add, search and the main menu's Library
+  Settings are unavailable. Cancel asks in an `AdwAlertDialog`: "Stop Importing?",
+  "What was imported so far is removed, and the library is empty again.", "Keep
+  Importing" and the destructive "Stop" (7).
+- **When it ends** the window shows the library at All, its items appearing as they
+  are made ready, and a toast says "Library imported". **When it fails** the page
+  becomes "The Import Stopped", the reason in a sentence, "The library is empty
+  again.", and the button "Close", which shows the empty library.
+- **An empty library's first page** ([Starting](#starting), "Add Your First Files")
+  gains, under its button, the flat button "Import a Library…" (8) for someone who
+  may administer on the library's computer; it opens Library Settings at this page.
+- Closing Hoard during an import is as during an export, and stopping the library
+  ends the import with the library empty again.
+
 ### Library Settings in a narrow window
 
 ([settings-narrow](mockups/gnome/settings-narrow.png)) Under 450 sp of width the
@@ -5686,6 +5832,7 @@ bottom ([narrow-dialogs](mockups/gnome/narrow-dialogs.png)).
 | Someone not allowed any more | You can no longer change these settings |
 | Fields | Couldn't add the field; Couldn't rename the field; Couldn't change its name in searches; Couldn't change the type; Couldn't change the choices; Couldn't move the field; Couldn't delete the field; That field is gone |
 | A type that items took a value for meanwhile | 3 items have a value now, so the type can't change |
+| Export and Import | Export and Import; Export; Write the whole library to a folder; Import; Bring in a library that was exported; Include People and Devices; Bring People and Devices; Choose…; Library exported; Show Folder; Library imported; Importing Home…; Stop Importing?; The Import Stopped |
 
 ## Share With Other Devices
 
@@ -6191,6 +6338,13 @@ desktop.
   `AdwPreferencesDialog` with five pushed pages and its toasts over a pushed page; an
   `AdwEntryRow`'s apply button beside the `error` style; an `AdwExpanderRow` with two
   buttons at its end; and an `AdwBanner` inside a preferences dialog's page.
+- Of [Export and Import](#export-and-import) and
+  [Add From an Address](#add-from-an-address), designed and not built, nothing has
+  been seen: whether the bundled server, in the Flatpak's sandbox, can write to and
+  read from a folder the app was given by the system's chooser, which reaches the
+  app through the document portal; `OpenDirectory` on such a folder; a
+  `GtkProgressBar` in an `AdwStatusPage`; and a link dragged from a browser arriving
+  as text the drop target can read.
 - Of [Libraries](#libraries), designed and not built, nothing has been seen: a
   `GtkMenuButton` as the title of the sidebar's header, with a long name, in both
   header styles; a `GtkListBox` and buttons in its popover with the keyboard; an

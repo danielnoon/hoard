@@ -2897,6 +2897,73 @@ is described below, and are what the screens use. Asked beyond them:
 The state of the connection is known for the library shown alone, which with the
 mark above is all these screens show.
 
+### Moving in
+
+Designed by `design-gnome-moving-in`
+([gnome-screens.md](gnome-screens.md#add-from-an-address),
+[server.md](server.md#fetching-from-an-address)), not built.
+
+```rust
+impl UploadQueue {
+    /// Asks the active library to fetch `address`. The row it makes is in the
+    /// list at once.
+    pub fn add_address(&self, address: String, options: AddOptions) -> Result<(), AddressError>;
+}
+
+pub enum AddressError { NotAnAddress, NotWeb, HasSignIn, TooLong }
+
+pub struct TransferState {          // an export's, or an import's
+    pub phase: TransferPhase,       // None, Running, Done, Cancelled, Failed
+    pub folder: Option<String>,
+    pub done: u64,
+    pub total: u64,
+    pub failure: Option<TransferFailure>,
+}
+
+pub enum TransferFailure {
+    NoSpace { needed: u64, free: u64 }, FolderRefused, Busy, NotEmpty, NotAnExport,
+    Incomplete, UpdateServer, Stopped, NotAllowed, NoAnswer, Failed { detail: String },
+}
+
+pub struct ExportLook {
+    pub library: String, pub exported_at: i64, pub version: String,
+    pub items: u64, pub bytes: u64, pub people: Option<u32>, pub devices: Option<u32>,
+}
+
+impl MovingModel {                  // HoardCore::moving(), of the bundled library
+    pub fn state(&self) -> MovingState;   // export, import: TransferState each
+    pub fn watch(&self, listener: Arc<dyn MovingListener>) -> u64;
+    pub fn unwatch(&self, id: u64);
+    pub async fn estimate(&self) -> Result<(u64, u64), TransferFailure>;  // items, bytes
+    pub async fn export(&self, folder: String, people: bool) -> Result<(), TransferFailure>;
+    pub async fn cancel_export(&self) -> Result<(), TransferFailure>;
+    pub async fn look(&self, folder: String) -> Result<ExportLook, TransferFailure>;
+    pub async fn import(&self, folder: String, people: bool) -> Result<(), TransferFailure>;
+    pub async fn cancel_import(&self) -> Result<(), TransferFailure>;
+}
+```
+
+- **A fetch is a row.** `add_address` checks only what the library would refuse at
+  once (the four `AddressError`s), sends `POST /api/fetches` and makes an `UploadRow`
+  whose `name` is the address until the library says the file's, whose `size` may be
+  unknown (`UploadRow::size` becomes an `Option`), and which carries `address`.
+  `Uploading { sent }` is what it has received. The row follows the library's
+  `fetches_changed`; its `Failed` carries a `FetchFailure` (`NotAllowed`,
+  `AdminOnly`, `NoAnswer { host }`, `Status { host, code }`, `Page`, `Stalled { host }`,
+  `NoSpace`, `Redirects`, `Stopped`, `Failed`) beside an upload's own reasons, and
+  `can_retry` is true for all but the first two and `Page`. Cancelling it is the
+  list's cancel; retrying asks for the fetch anew.
+- **Fetches outlive the app.** When the list is first watched for a library, and at
+  each `fetches_changed`, the core reads `GET /api/fetches` and shows as rows those
+  under way and those that ended and were not yet forgotten; removing a finished row
+  forgets it there.
+- **`moving()`** is `SharingError::NotBundled`'s like without a bundled library, and
+  its commands answer `NotAllowed` to someone who may not administer. Its state
+  follows `export_changed` and `import_changed`.
+- **The shell says when the library is importing**: `ShellState::connection` gains
+  `Importing { done, total }`, from `server-info` and `import_changed`, and every
+  other model treats the library as not ready meanwhile.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

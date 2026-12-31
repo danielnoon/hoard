@@ -96,7 +96,7 @@ platform, and leaves rendering and navigation to each toolkit.
   parse before it is sent. `change_collection_items` answers the `CollectionItemsChanged`
   that `refile` of `change_items` undoes. The developer client has a command for each call; a change with many
   optional parts (`tag-change`, `collection-change`, `collections-move`,
-  `collection-items-change`, `items-change`, `items-summary`, `trash-delete`, `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
+  `tags-move`, `collection-items-change`, `items-change`, `items-summary`, `trash-delete`, `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
   mistakes prints them. `item-tags` adds tags by ID with `--add <id>` and by name or
   alias with `--add-name <name>` (made when missing), so a tag named `1984` can be
   added; `commit` and `add` split `--tag` and `--tag-name` the same way. An answer

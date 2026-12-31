@@ -2471,8 +2471,6 @@ mod tests {
     use super::*;
     use serde_json::{Value, json};
 
-    /// A date is an integer, and an integer is also a decimal: a validating client must
-    /// accept it by one branch at least, which a `oneOf` of both would refuse.
     #[test]
     fn a_tag_from_an_older_server_has_no_counts_of_its_own() {
         let tag: Tag = serde_json::from_value(json!({
@@ -2493,6 +2491,8 @@ mod tests {
         );
     }
 
+    /// A date is an integer, and an integer is also a decimal: a validating client must
+    /// accept it by one branch at least, which a `oneOf` of both would refuse.
     #[test]
     fn a_field_values_schema_is_any_of_its_branches() {
         use utoipa::PartialSchema;

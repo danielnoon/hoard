@@ -336,6 +336,10 @@ channels that only say some hidden item exists are accepted:
 - `GET /api/items/processing`, an admin's, counts the hidden items being processed.
 - Tag suggestions break ties by how many items carry each tag, unfiltered, so a hidden
   item can move their order ([server.md](server.md#tags)).
+- `GET /api/tags/{id}` answers `in_use`, which counts trashed, processing and hidden items
+  for whoever may view (owner's choice, 2026-12-31), and the `tags_in_use` refusal of
+  `POST /api/tags/delete`, an admin's operation, answers `more` for the same items
+  ([server.md](server.md#managing-tags)).
 - A range of the Trash tells an admin who does not see sensitive items that it holds
   one, as `unseen` ([server.md](server.md#grids),
   [decision 0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)).

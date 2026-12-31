@@ -195,6 +195,30 @@ async fn a_blank_text_is_an_empty_range_and_a_wrong_one_is_refused() {
     }
 }
 
+#[tokio::test]
+async fn a_text_range_counts_the_items_the_caller_sees() {
+    let server = TestServer::start().await;
+    owner_sees_sensitive(&server).await;
+    let cats = make(&server, "Cats", None).await;
+    let kittens = make(&server, "Kittens", Some(cats)).await;
+    tagged(&server, ItemSpec::titled("a"), &[cats]).await;
+    tagged(&server, ItemSpec::titled("b"), &[kittens]).await;
+    tagged(&server, ItemSpec::titled("s").sensitive(), &[cats]).await;
+    tagged(&server, ItemSpec::titled("t").trashed_at(1), &[cats]).await;
+    tagged(&server, ItemSpec::titled("p").processing(), &[cats]).await;
+
+    assert_eq!(
+        range(&server, "text=cats").await["tags"][0]["item_count"],
+        3
+    );
+    let admin = blind_admin(&server).await;
+    let reply = server
+        .device(&admin)
+        .get(&format!("{TAGS}?text=cats"))
+        .await;
+    assert_eq!(reply.json()["tags"][0]["item_count"], 2, "{reply:?}");
+}
+
 // Moving.
 
 async fn moved(server: &TestServer, body: Value) -> Value {
@@ -350,7 +374,9 @@ async fn deleting_only_unused_tags_is_refused_with_what_uses_them() {
     let used = make(&server, "used", None).await;
     let other = make(&server, "other", None).await;
     let holder = make(&server, "holder", None).await;
-    make(&server, "held", Some(holder)).await;
+    let held = make(&server, "held", Some(holder)).await;
+    // On a tag not named: in none of `items`.
+    tagged(&server, ItemSpec::titled("held"), &[held]).await;
     tagged(&server, ItemSpec::titled("both"), &[used, other]).await;
     tagged(&server, ItemSpec::titled("one"), &[used]).await;
     tagged(&server, ItemSpec::titled("sensitive").sensitive(), &[used]).await;
@@ -374,7 +400,7 @@ async fn deleting_only_unused_tags_is_refused_with_what_uses_them() {
     assert_eq!(tree(&server).await, before);
     assert_eq!(
         server.sql_integer("SELECT count(*) FROM item_tags").await,
-        4
+        5
     );
 
     // Trashed and processing items are in `more` alone.
@@ -574,6 +600,12 @@ async fn managing_needs_the_capability_and_is_told_once_when_something_changed()
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(stream.data().await, told);
+    let was = reply.json()["was"].clone();
+    let reply = admin
+        .send(Method::PATCH, TAGS, Some(json!({"restore": was})))
+        .await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(stream.data().await, told);
     // A deletion of tags no item carries says nothing of items.
     let reply = admin
         .send(Method::POST, DELETE, Some(json!({"tags": [a, b]})))
@@ -596,6 +628,9 @@ async fn a_deletion_that_took_tags_off_items_tells_of_them() {
     tagged(&server, ItemSpec::titled("p").processing(), &[two]).await;
     let lone = make(&server, "lone", None).await;
     let single = tagged(&server, ItemSpec::titled("l").triaged(), &[lone]).await;
+    let unseen = ItemSpec::titled("u").sensitive().triaged();
+    let unseen = tagged(&server, unseen, &[lone]).await;
+    tagged(&server, ItemSpec::titled("q").processing(), &[lone]).await;
     let device = admin.device.id;
     let told = json!({"type": "tags_changed", "device": device});
     let admin = server.device(&admin);
@@ -631,6 +666,10 @@ async fn a_deletion_that_took_tags_off_items_tells_of_them() {
     assert_eq!(
         stream.data().await,
         json!({"type": "items_changed", "items": [single], "places": ["all"], "device": device})
+    );
+    assert_eq!(
+        stream.data().await,
+        json!({"type": "items_changed", "items": [unseen], "places": ["all"], "device": device})
     );
     stream.quiet(&server).await;
 }

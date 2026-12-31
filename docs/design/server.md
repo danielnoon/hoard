@@ -1780,7 +1780,7 @@ resolves it), is one of:
 - **The limit on IDs.** `items` and `except` each take at most `hoard_api::SELECTION_IDS`
   IDs, 100,000; more is `invalid_request`. The routes of `PATCH /api/items`,
   `POST /api/items/summary`, `POST /api/trash/delete`,
-  `PATCH /api/collections/{id}/items` and `PATCH /api/collections` alone take a body larger than axum's default of
+  `PATCH /api/collections/{id}/items`, `PATCH /api/collections` and `PATCH /api/tags` alone take a body larger than axum's default of
   2 MB, which every other JSON body keeps: `hoard_api::SELECTION_BODY`,
   twice what [replaced values](#many-items-at-once) may weigh (`SELECTION_WAS`) and 64 KiB
   beside, 32 MiB in all. `all` has no limit on how many items it names. A client
@@ -3386,7 +3386,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 
   | `type` | Carries |
   |---|---|
-  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection, or of a collection's items, is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
+  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection, or of a collection's items, or a deletion of tags, is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
   | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted. `version_refused` is the same for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
@@ -3502,7 +3502,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   hidden })`, `hidden` the item's sensitivity. `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
   aliased or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
-  `PATCH /api/tags/{id}` and `DELETE /api/tags/{id}`, and so does a tag made for a name
+  `PATCH /api/tags/{id}`, `DELETE /api/tags/{id}`, `PATCH /api/tags` and
+  `POST /api/tags/delete` (the last two when they changed something), and so does a tag made for a name
   through `PATCH /api/items/{id}/tags` or a commit, whether or not the item is still
   processing; and a client showing a tag's items
   reads every `items_changed` as maybe changing them, since the notice names the item's
@@ -3518,7 +3519,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `PATCH` that changes nothing may). `PATCH /api/items` publishes at most two, made by
   `items::selection::Changed::notices`: one of the items sensitive both before and after,
   `hidden`, and one of the others, each `many` by its own number of items; its processing
-  items are in neither. Only it and `PATCH /api/collections/{id}/items` send `many`.
+  items are in neither. `DELETE /api/tags/{id}` and `POST /api/tags/delete` publish the
+  same notices, after `tags_changed`, for the items they took a tag off. Only these two,
+  `PATCH /api/items` and `PATCH /api/collections/{id}/items` send `many`.
   `PATCH /api/users/{id}` publishes `me_changed` for
   the changed user, and `PATCH /api/me/device` for the device's user, beside
   `accounts_changed`: `events.me_changed(user, device)` publishes with the user as the

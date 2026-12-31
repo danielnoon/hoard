@@ -148,20 +148,4 @@ reviewed again (for "Not verified").
 
 ## Next step
 
-The review's findings, for the implementer:
-
-1. auth.md, the accepted channels of a hidden item: add `GET /api/tags/{id}`'s `in_use`,
-   which counts trashed, processing and hidden items for whoever may view (owner's choice,
-   2026-12-31), and `more` of `tags_in_use`, an admin's.
-2. server.md, "The limit on IDs": `PATCH /api/tags` takes `SELECTION_BODY` too.
-3. server.md, "Events", "Publishing a change": `PATCH /api/tags` and `POST /api/tags/delete`
-   publish `tags_changed`, and both deletions of tags `items_changed`, `many` included; the
-   sentence that says who alone sends `many`, there and in the table, follows.
-4. `hoard-api`: the comment "A date is an integer…" goes back to
-   `a_field_values_schema_is_any_of_its_branches`, which it was split from.
-5. core.md, the developer client's commands with a JSON body: add `tags-move`.
-6. Tests in `managing_tags.rs`: the text range's `item_count`, as a caller who does and one
-   who does not see sensitive items; an item on `held`, so that `items` is shown to count
-   only what a named tag carries itself; a restore that moves something publishes one
-   `tags_changed`; `DELETE /api/tags/{id}` with a sensitive and a processing item sends the
-   notices apart and names no processing one.
+The review's six findings are fixed (2026-12-31). The orchestrator's: close the slice.

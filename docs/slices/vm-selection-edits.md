@@ -107,6 +107,30 @@ ranges' shared reads.
 
 Built, 2026-12-30: every step of the plan, its tests and its documents.
 
+finish-slice, 2026-12-31, on d6f44bc8:
+
+- Step 1: the orchestrator ran `--test selection` (26 pass). Android's build is CI's to show.
+- Steps 3 and 4 done: every changed file is the plan's; the departures are in core.md.
+- Step 5: the review ran and found no defect in behaviour. What is hardened is under Next step.
+  The pace of the summary's reads during an import is an issue of its own.
+
 ## Next step
 
-The orchestrator checks and reviews it (`finish-slice`).
+The implementer makes the review's fixes, and commits:
+
+1. **A summary's read that panics** leaves `out` true for good (`run_summary`): a guard clears it
+   and wants a read again, as the viewer's `ReadOut` does; the read must not repeat without end.
+2. **An edit over a selection that panics** tells no observer (`Sending::drop` in `states.rs`):
+   tell them as for an edit whose answer is not known.
+3. **A poisoned viewer lock** keeps the places of its edits in the library's queue
+   (`Sending::drop` in `viewer/mod.rs`), so every later command over a selection waits for
+   good: let the places go.
+4. **Tests missing**: a viewer's edit has the grid read its summary again (no test fails without
+   the call in `send_edits`); `me_changed`, and with "everything" a reload's first answer,
+   against a server.
+5. **Tests that could pass too early**: the "nothing was sent" lines at
+   `tests/selection.rs` 1696 and 2073 and `viewer/tests.rs` 987 are asserted before the
+   task that would send has surely run. Have each wait for something that comes after it.
+6. **interaction.md**, "Edits over a selection", says "not built": the core's part is.
+
+Then the orchestrator pushes, reads CI, and closes the slice.

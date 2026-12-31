@@ -244,7 +244,7 @@ Built from `design-gnome-collections`
   answers ([server.md](design/server.md#arranging-and-filing-many)), each measured at
   100,000 items. Large for positions that an undo must put back exactly, and a move
   between two collections in one write.
-- [ ] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
+- [x] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
   with its `restore`, `POST /api/collections/delete`, and a collection's
   `collection_count`.
 - [ ] `vm-filing` (large; after `file-items` and `vm-selection-edits`): filing a

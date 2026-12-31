@@ -181,7 +181,7 @@ Approving it cuts the slices that build it.
 - [x] `design-gnome-libraries` (after `design-gnome-library-settings`): pairing the desktop
   with other libraries, switching between them, and where their tokens are kept. Takes
   issue #72.
-- [ ] `design-gnome-moving-in` (after `design-gnome-library-settings`): adding by URL and
+- [x] `design-gnome-moving-in` (after `design-gnome-library-settings`): adding by URL and
   its limits, and the screens of export, import and the wtag import.
 
 Built from `design-gnome-selection`

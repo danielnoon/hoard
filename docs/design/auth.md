@@ -101,6 +101,11 @@ Every request becomes a **principal** at the boundary, the middleware in
 `hoard_server::api::boundary`: the user and the device asking, as the database has them
 at that moment.
 
+As designed and not built, an operation may also be declared **local only**: the
+boundary then refuses it as `forbidden` unless the connection came over the local
+socket, before the capability is looked at. Export and import are the first
+([server.md](server.md#export-and-import-from-the-app)).
+
 - A connection to the local socket is the owner on the local device. The listener says
   so (`auth::Peer::Local`); a header changes nothing.
 - A connection to the network listener is a network peer (`auth::Peer::Network`), from

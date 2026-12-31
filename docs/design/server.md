@@ -3138,6 +3138,10 @@ Every response whose status is not a success has a JSON body of one shape,
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, or another field has the key or name, or a field has another choice of the name, by Unicode case folding (uppercase, then lowercase) |
 | `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
 | `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
+| `busy`, `not_empty` (designed, not built: [Export and import from the app](#export-and-import-from-the-app)) | 409 | An export or an import is running; the library is not empty enough to take an import |
+| `no_space` (designed) | 507 | The work would not fit on the disk; the error carries `needed` and `free`, in bytes |
+| `not_an_export`, `incomplete`, `update_server` (designed) | 422 | The folder is no export, is one that was not finished, or was made by a newer Hoard |
+| `importing` (designed) | 503 | The library is taking an import and answers nothing else |
 | `permanent` | 409 | The change would remove or demote the library's owner, or revoke the local device |
 | `stopping` | 503 | The network listener was asked to open while the server is stopping. Logged at info level, not as a failure (owner's choice, 2026-12-13, with `server-connections`) |
 | `port_in_use` | 409 | The network listener cannot open because another program has its port. Any other refusal to open it but the server stopping (`stopping`) is `internal`, and logged with the port |
@@ -3270,6 +3274,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
   | `slideshows_changed` (designed, not built: [Slideshows](#slideshows)) | `device`: a saved slideshow was saved, changed, renamed or deleted, or lost or had rewritten what it names |
   | `problems_changed`, `people_changed`, `devices_changed`, `library_changed` (designed, not built: [Library settings](#library-settings)) | `count`, the library's failed jobs, to the streams of those who may administer; `device`: users, devices or invites changed, to the same streams; `device`: a device of the receiving user was added, renamed or removed; `device`: the library was renamed, to every stream |
+  | `fetches_changed` (designed, not built: [Fetching from an address](#fetching-from-an-address)) | `fetch`: the ID of a fetch of the receiving user's that started, ended or changed state; progress is live only |
+  | `export_changed`, `import_changed` (designed, not built: [Export and import from the app](#export-and-import-from-the-app)) | The state, as `GET /api/export` and `GET /api/import` give it; progress is live only |
   | `fields_changed` | `device`: field definitions changed (designed, not built: also moved in the order, choices reordered, a built-in field hidden or shown) (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |
@@ -3309,7 +3315,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   streams whose principal sees sensitive items, and so do an `item_refused` and a
   `converting` for a sensitive item, as its ready notice would have. A notice about an item marked or
   un-marked sensitive goes to every stream, so a grid that loses or gains it hears of it.
-  Job events go to every stream. A `code_used` goes only to the streams of the user who
+  Job events go to every stream. As designed, a `fetches_changed` goes only to the
+  streams of the user who asked, and `export_changed` and `import_changed` only to
+  the owner's streams whose principal may administer. A `code_used` goes only to the streams of the user who
   made the code (an admin's included, no one else's): the hub keeps its audience
   (`Published::for_user`) with the event in the ring, so a stream that resumes is
   filtered the same way
@@ -3498,64 +3506,95 @@ page for the files in it.
 |---|---|---|
 | `POST /api/fetches` | `edit_items` | Body `{"url", "tags", "collections", "time_zone"}`, the last three as [the commit](#the-commit) takes them. Answers 202 with the fetch |
 | `GET /api/fetches` | `edit_items` | The caller's fetches that are not forgotten, oldest first |
-| `DELETE /api/fetches/{id}` | `edit_items` | Stops a fetch of the caller's that is under way and removes what it had received, or forgets one that has ended; 204. Another person's is `not_found` |
+| `DELETE /api/fetches/{id}` | `edit_items` | Stops a fetch of the caller's that is `waiting` or `fetching` and removes what it had received; forgets one that has ended; leaves one that is `processing` to end and forgets it then. 204 each time. Another person's is `not_found` |
 
 A fetch is `{"id", "url", "name", "state", "received", "size", "outcome", "item",
 "reason", "detail"}`: `state` is `waiting`, `fetching`, `processing`, `done` or
 `failed`; `size` is null until the address has said it, and stays null when it never
-does; `outcome` and `item` are the commit's, once `done`; `reason` is why it failed.
+does; `item` is there from `processing` on and `outcome` once `done`, both the
+commit's; `reason` is why it failed. A fetch is its asker's on every device of
+theirs: on the library's computer the owner sees the fetches the owner asked for
+anywhere.
 
 - **What is refused at once**, before anything is fetched: text that is not an
   address, a scheme other than `http` and `https`, an address with a user name or a
   password in it, and one longer than 2,048 characters, each `invalid_request` with
-  `field` `url`; tags and collections as the commit refuses them.
+  `field` `url`; tags and collections as the commit refuses them. Any port is taken.
 - **Which addresses are fetched for whom** (owner, 2026-12-30,
   [decision 0209](../decisions/0209-the-library-fetches-private-addresses-only-for-an-admin.md)).
   The host's name is resolved, every address it resolves to is judged, and the
-  connection is made to an address that was judged, never by resolving again.
+  connection is made to an address that was judged, never by resolving again and
+  never through a proxy, whatever the environment names. The server lists its
+  interfaces for this. The first row that fits decides:
 
   | An address that is | Is fetched for |
   |---|---|
-  | Loopback (`127.0.0.0/8`, `::1`), unspecified, link-local (`169.254.0.0/16`, `fe80::/10`), multicast or broadcast | Nobody |
-  | Private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), shared (`100.64.0.0/10`, where a tailnet's addresses are) or unique local (`fc00::/7`) | Someone who may `administer` |
+  | One the server's own interfaces hold, loopback (`127.0.0.0/8`, `::1`), `0.0.0.0/8`, `::`, link-local (`169.254.0.0/16`, `fe80::/10`), multicast, broadcast, or reserved (`192.0.0.0/24`, `198.18.0.0/15`, `240.0.0.0/4`, `fec0::/10`, the documentation ranges) | Nobody |
+  | Private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), shared (`100.64.0.0/10`, where a tailnet's addresses are), unique local (`fc00::/7`), or inside a network one of the server's interfaces is on, whatever its range (a home network's global IPv6 prefix) | Someone who may `administer` |
   | Any other | Anyone who may add |
 
-  An IPv4 address written inside an IPv6 one is judged as the IPv4 address. A name
-  that resolves to addresses of more than one row is judged by the strictest. The
-  role is the asker's when the fetch was asked for.
-- **Redirects** are followed, five at most, and each is judged anew by the same
-  rules, the scheme and the address both.
+  An IPv6 address that carries an IPv4 one (IPv4-mapped and IPv4-compatible, NAT64
+  `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`) is
+  judged as both, by the stricter. A name that resolves to addresses of more than
+  one row is judged by the strictest. The role is read when the fetch is asked for
+  and again as it starts: someone who may no longer add, or was removed, has their
+  waiting fetches ended as `not_allowed`, and one no longer an admin has theirs
+  judged as anyone's.
+- **Redirects** are followed, five at most. Each `Location` is refused as an address
+  is at once (scheme, user name, length), and judged anew by the same rules. A
+  redirect never leads to a stricter row than the address that was asked for (owner,
+  2026-12-31): a public address that redirects to a private one ends as `admin_only`
+  for anyone, an admin included.
 - **What is sent**: a `GET` with `User-Agent: Hoard/<version>` and `Accept: */*`. No
   cookie, no sign-in, nothing of the library or the person.
 - **What is taken**: the body of a `200`, whatever its length. An answer whose
   `Content-Type` is `text/html` or `application/xhtml+xml` is a page and is not taken.
   Every other file is judged as an added file is, by its bytes
   ([Formats](#formats)). The file's name is the answer's `Content-Disposition` file
-  name, else the last part of the address's path, cleaned as an upload's name is,
-  else "download"; its media type is the answer's.
+  name, else the last part of the address's path, percent-decoded, else "download".
+  From either, only what follows the last `/` or `\` is kept, control characters are
+  dropped and it is cut to 255 bytes; a name left empty, `.` or `..` is "download".
+  Its media type is the answer's.
+- **Where the bytes go**: into an upload of the asker's, with a row as a client's
+  upload has, so the sweep of `uploads/` leaves it alone.
 - **What ends a fetch** (owner, 2026-12-30: no fixed limit of size, as an upload has
-  none): no connection within 30 seconds; nothing received for 60 seconds; less than
-  1 GiB left free on the library's disk, checked before the fetch when the address
-  says its size and as the bytes arrive; more than five redirects; the person's
-  `DELETE`; the server stopping. What was received is removed, and nothing is fetched
-  again by itself.
+  none): a name that does not resolve; no connection within 30 seconds; a
+  certificate that does not hold; nothing received for 60 seconds; less than 1 GiB
+  left free on the library's disk, checked before the fetch when the address says
+  its size and as the bytes arrive; more than five redirects; the person's `DELETE`;
+  the server stopping. What was received is removed, and nothing is fetched again by
+  itself.
 - **Then it is committed** as one upload of that person's is: the same duplicates, the
   same outcomes, the same jobs, and the fetch is `processing` until the item is ready
   or refused, as an upload's row is in the app. A new item's `source` is the address
-  as it was asked for, in full; an item that already held the bytes keeps its own.
+  as it was asked for **without its query and fragment** (owner, 2026-12-31): every
+  viewer of the item reads the field, and a link's key is in its query. An item that
+  already held the bytes keeps its own.
 - **Failures** are the fetch's `reason`, with `detail` where there is something to
-  say (the host, the status): `not_allowed` (an address fetched for nobody),
-  `admin_only`, `no_answer`, `status`, `page` (not a file), `stalled`, `no_space`,
-  `redirects`, `refused` (the library does not take the file, with the reason an
-  upload's has), `stopped` (the server stopped) and `failed`. A failed fetch is told
-  to the person who asked and is no [problem](#library-settings) of the library's.
-- **How it runs**: as a job of kind `fetch`, two at a time, never retried.
-- **Announced**: `fetches_changed` to that person's devices, when a fetch starts,
-  ends, or changes state, and at most once a second while bytes arrive.
+  say (the host, the status), never the path or the query: `not_allowed` (an address
+  fetched for nobody, or an asker who may no longer add), `admin_only`, `no_answer`
+  (no name, no connection, no certificate), `status`, `page` (not a file),
+  `stalled`, `no_space`, `redirects`, `refused` (the library does not take the file,
+  with the reason an upload's has), `stopped` (the server stopped) and `failed`. A
+  failed fetch is told to the person who asked and is no
+  [problem](#library-settings) of the library's.
+- **How it runs**: as a job of kind `fetch`, two at a time. The job never fails and
+  is never retried: whatever ends the fetch is written on the fetch and the job
+  succeeds, with no address in anything the job reports. A `fetch` job that is run
+  again after the server stopped or crashed fetches nothing: it removes what was
+  received and ends its fetch as `stopped`.
+- **Announced**: `fetches_changed`, with the fetch's ID, to its asker's devices when
+  a fetch starts, ends or changes state. While bytes arrive it is sent at most once
+  a second and **live only**, outside the ring, as `converting` is
+  ([Events](#events)).
 - **Forgotten**: a fetch that has ended is forgotten by its `DELETE`, and after 24
   hours.
 - **The log** names the host of an address and never its path or query, which may
   hold a key.
+- **The client that fetches** is the first thing in the server to speak HTTPS: which
+  TLS library, which certificate roots (the Flatpak's included) and a resolver whose
+  answer can be pinned are dependencies `fetch-address` puts to the owner
+  ([dependencies.md](dependencies.md), issue #31).
 
 ### The commit
 
@@ -3823,41 +3862,71 @@ Designed by `design-gnome-moving-in` on 2026-12-30, and **not built**. The comma
 line's `export` and `import` and these operations do the same work. The operations
 are answered **over the local socket alone** (owner, 2026-12-30: on the library's
 computer), to someone who may `administer`; over the network each is `forbidden`.
+The boundary learns this as a second thing an operation may declare beside its
+capability, "local only", checked against the peer the connection came from
+([auth.md](auth.md#the-boundary)).
 
 | Operation | Does |
 |---|---|
 | `GET /api/export/estimate` | `{"items", "bytes"}`: what an export would hold now |
-| `POST /api/export` | Body `{"folder", "people"}`: starts an export into a new folder inside `folder`, named "Hoard export of <library> <date>"; 202. `busy` while an export or an import runs; `invalid_request` for a folder that is not there or cannot be written; `no_space`, with `needed` and `free`, when it would not fit |
-| `GET /api/export` | The last export: `{"state", "folder", "done", "total", "ended_at", "reason"}`, `state` being `none`, `running`, `done`, `cancelled` or `failed` |
+| `POST /api/export` | Body `{"folder", "people"}`: starts an export into a new folder inside `folder`; 202. `busy` while an export or an import runs; `invalid_request` with `field` `folder` for a folder that is not there, cannot be written, or is inside the library's own directory; `no_space`, with `needed` and `free`, when it would not fit |
+| `GET /api/export` | The last export since the server started: `{"state", "folder", "done", "total", "ended_at", "reason"}`, `state` being `none`, `running`, `done`, `cancelled` or `failed` |
 | `DELETE /api/export` | Cancels the one running and removes what it wrote; 204 |
 | `POST /api/import/look` | Body `{"folder"}`: reads an export's description and uses nothing: `{"library", "exported_at", "version", "items", "bytes", "people", "devices"}`, the last two null when it holds none. Refusals below |
 | `POST /api/import` | Body `{"folder", "people"}`: starts the import; 202. Refusals below |
 | `GET /api/import` | As `GET /api/export` |
-| `DELETE /api/import` | Cancels the one running and empties the library again; 204 |
+| `DELETE /api/import` | Cancels the one running; 204 |
+
+`reason`, of an export or an import that failed: `no_space` (the disk filled while
+it ran), `folder` (the folder could no longer be read or written, as when a disk is
+taken away), `stopped` (the server stopped or crashed) and `failed`.
 
 - **An export is of the library as it was when it began.** The library stays in use;
   what is added or changed meanwhile is not in it. It holds every item, sensitive
-  ones and the Trash included, and nothing in it is encrypted.
+  ones and the Trash included, and nothing in it is encrypted. The export reads the
+  database in one read transaction and holds the blob store's gate against removal
+  ([Blob store](#blob-store)) until it ends, so a purge or a reconcile meanwhile
+  removes no file it has yet to copy.
+- **Its folder** is "Hoard export of <library> <date>", the library's name with
+  every character a folder's name cannot hold replaced by `_`, and " (2)", " (3)"
+  after it while a folder of that name, whole or `.incomplete`, is there.
 - **It is written as `<name>.incomplete`** and renamed when it is whole. A cancelled
   one is removed; one that failed, or that the server's stopping cut short, is left
-  under that name, and the next start reports it as `failed` with `stopped`.
+  under that name. The state of the last export is kept in the database, so after a
+  stop or a crash the next start answers `failed` with `stopped`; an `export` job
+  that is run again copies nothing.
 - **`people`** adds the people and their devices' enrolments
   ([Export](#export)). Whoever holds such an export can act as any of them. How a
   device is given a moved library's new address is not designed (issue #445).
-- **An import is taken only by an empty library** (owner, 2026-12-30): no item, in
-  the Trash either, nobody but the owner, and no device paired. Otherwise
-  `not_empty`; merging into a library that has items is issue #444. Its other refusals: `not_an_export`; `incomplete` (a folder still
-  named `.incomplete`, or one whose description does not match its files);
-  `update_server` (an export made by a newer Hoard); `no_space`.
+- **An import is taken only by an empty library** (owner, 2026-12-30): no item,
+  processing or in the Trash either; no upload or fetch unfinished; nobody but the
+  owner; no device paired; no invite or pairing code outstanding. Otherwise
+  `not_empty`; merging into a library that has items is issue #444. Tags,
+  collections, fields, saved searches and slideshows the owner made in it do not
+  stand in the way: they are replaced. Its other refusals: `busy` (an export or an
+  import runs); `not_an_export`; `incomplete` (a folder still named `.incomplete`,
+  or one whose description does not match its files); `update_server` (an export
+  made by a newer Hoard); `no_space`.
 - **The import replaces** the library's name, fields, tags, collections and settings
   with the export's, and with `people` its people and devices, the owner becoming
   the export's owner. Without `people`, everything a person did is the owner's.
+  Whether the library is shared on the network is this computer's and stays.
+- **All or nothing.** An import that is cancelled, fails, or is cut short by the
+  server stopping or crashing leaves the library as it was before it began: its
+  name, its fields, tags, collections and settings, its owner, and no item, person
+  or device of the export's. An `import` job that is run again after a stop only
+  finishes that undoing. The library can then take an import again.
 - **While it runs the library answers nothing else**: every other operation is
-  `importing` (503), and `server-info` says `"importing": true`. The files are
-  copied, so the export stays as it was.
-- **Announced**: `export_changed` and `import_changed`, to the devices on the local
-  socket, at each change of state and at most once a second of progress.
-- Both run as jobs, one at a time, never retried.
+  `importing`, and `server-info` says `"importing": true`. Answered as ever:
+  `server-info`, `GET /api/me`, `GET /api/events`, and `GET` and `DELETE
+  /api/import`. The export's devices are accepted only once the import has ended.
+  The files are copied, so the export stays as it was.
+- **Announced**: `export_changed` and `import_changed`, with the state as `GET`
+  gives it, to the owner's devices that may administer; an app that is not on the
+  local socket has no use for them. Changes of state are in the ring; progress is
+  sent at most once a second and live only, as `converting` is.
+- Both run as jobs, one at a time. The job never fails and is never retried: what
+  ended the work is in the export's or the import's state.
 
 
 ## wtag import

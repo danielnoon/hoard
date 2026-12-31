@@ -99,7 +99,10 @@ mockups were approved by the owner on 2026-12-30 (settled in the writing and app
 with it: a page is refused as not a file; a fetch stops under 1 GiB free; the window
 shows only an import while it runs, and stopping it empties the library; Import a
 Library… on an empty library's page; how the wtag tool is run). Issues #444 and #445
-filed. finish-slice: review not yet run.
+filed. finish-slice: the review ran on the extra-large model (one pass, 14 findings). Two
+were the owner's to settle, 2026-12-31, each the recommended option: an item's source
+is the address without its query, and a redirect never leads to a stricter kind of
+address. All were fixed in this slice's files, not reviewed again.
 
 ## Next step
 

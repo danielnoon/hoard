@@ -2910,10 +2910,18 @@ impl UploadQueue {
     pub fn add_address(&self, address: String, options: AddOptions) -> Result<(), AddressError>;
 }
 
-pub enum AddressError { NotAnAddress, NotWeb, HasSignIn, TooLong }
+pub enum AddressError { NoLibrary, NotAnAddress, NotWeb, HasSignIn, TooLong }
+
+/// Why the library did not fetch: a variant of `UploadFailure`, `Fetch { why }`.
+pub enum FetchFailure {
+    Nobody, AdminOnly, NoAnswer { host: String }, Status { host: String, code: u16 },
+    Page, Stalled { host: String }, NoSpace, Redirects, Stopped, Failed,
+}
+
+pub enum TransferPhase { None, Running, Done, Cancelled, Failed }
 
 pub struct TransferState {          // an export's, or an import's
-    pub phase: TransferPhase,       // None, Running, Done, Cancelled, Failed
+    pub phase: TransferPhase,
     pub folder: Option<String>,
     pub done: u64,
     pub total: u64,
@@ -2925,16 +2933,22 @@ pub enum TransferFailure {
     Incomplete, UpdateServer, Stopped, NotAllowed, NoAnswer, Failed { detail: String },
 }
 
+pub struct Estimate { pub items: u64, pub bytes: u64 }
+
 pub struct ExportLook {
     pub library: String, pub exported_at: i64, pub version: String,
     pub items: u64, pub bytes: u64, pub people: Option<u32>, pub devices: Option<u32>,
 }
 
+pub struct MovingState { pub export: TransferState, pub import: TransferState }
+
+pub trait MovingListener: Send + Sync { fn on_change(&self, state: MovingState); }
+
 impl MovingModel {                  // HoardCore::moving(), of the bundled library
-    pub fn state(&self) -> MovingState;   // export, import: TransferState each
+    pub fn state(&self) -> MovingState;
     pub fn watch(&self, listener: Arc<dyn MovingListener>) -> u64;
     pub fn unwatch(&self, id: u64);
-    pub async fn estimate(&self) -> Result<(u64, u64), TransferFailure>;  // items, bytes
+    pub async fn estimate(&self) -> Result<Estimate, TransferFailure>;
     pub async fn export(&self, folder: String, people: bool) -> Result<(), TransferFailure>;
     pub async fn cancel_export(&self) -> Result<(), TransferFailure>;
     pub async fn look(&self, folder: String) -> Result<ExportLook, TransferFailure>;
@@ -2944,25 +2958,36 @@ impl MovingModel {                  // HoardCore::moving(), of the bundled libra
 ```
 
 - **A fetch is a row.** `add_address` checks only what the library would refuse at
-  once (the four `AddressError`s), sends `POST /api/fetches` and makes an `UploadRow`
-  whose `name` is the address until the library says the file's, whose `size` may be
-  unknown (`UploadRow::size` becomes an `Option`), and which carries `address`.
-  `Uploading { sent }` is what it has received. The row follows the library's
-  `fetches_changed`; its `Failed` carries a `FetchFailure` (`NotAllowed`,
-  `AdminOnly`, `NoAnswer { host }`, `Status { host, code }`, `Page`, `Stalled { host }`,
-  `NoSpace`, `Redirects`, `Stopped`, `Failed`) beside an upload's own reasons, and
-  `can_retry` is true for all but the first two and `Page`. Cancelling it is the
-  list's cancel; retrying asks for the fetch anew.
-- **Fetches outlive the app.** When the list is first watched for a library, and at
-  each `fetches_changed`, the core reads `GET /api/fetches` and shows as rows those
-  under way and those that ended and were not yet forgotten; removing a finished row
-  forgets it there.
-- **`moving()`** is `SharingError::NotBundled`'s like without a bundled library, and
-  its commands answer `NotAllowed` to someone who may not administer. Its state
-  follows `export_changed` and `import_changed`.
-- **The shell says when the library is importing**: `ShellState::connection` gains
+  once (the `AddressError`s), sends `POST /api/fetches` and makes an `UploadRow` in
+  the active library's batch ([Libraries on GNOME](#libraries-on-gnome)), whose
+  `name` is the address until the library says the file's, whose `size` may be
+  unknown (`UploadRow::size` becomes an `Option`, and a batch with such a row has no
+  time left), and which carries `address`. `Uploading { sent }` is what it has
+  received, and `Processing` follows the item the fetch names. The row follows the
+  library's `fetches_changed`. Its `Failed` carries `UploadFailure::Fetch`, with
+  `can_retry` true for `NoAnswer`, `Status`, `Stalled`, `NoSpace`, `Stopped` and
+  `Failed`. Cancelling it is the list's cancel; retrying asks for the fetch anew.
+  The library's reasons map: `not_allowed` to `Nobody`, `admin_only`, `no_answer`,
+  `status`, `page`, `stalled`, `no_space`, `redirects`, `stopped` and `failed` to
+  their namesakes, and `refused` to the reason an upload's refusal has.
+- **Fetches outlive the app, and are the person's.** When the list is first watched
+  for a library, and at each `fetches_changed`, the core reads `GET /api/fetches`.
+  A fetch this device did not ask for in this run (one from before a restart, or
+  one the same person asked for on another device) is a row only while it is
+  waiting, fetching or processing; it joins the batch's count, and when it ends it
+  raises no summary of its own and is forgotten by the device that asked. Removing
+  a finished row of this device's forgets it at the library.
+- **`moving()`** answers `SharingError::NotBundled`'s like without a bundled
+  library, and its commands `NotAllowed` to someone who may not administer. Its
+  state follows `export_changed` and `import_changed`. The library's `reason`s map:
+  `no_space`, `folder` to `FolderRefused`, `stopped`, and `failed` to `Failed`.
+- **The shell says when the library is importing**: `ShellConnection` gains
   `Importing { done, total }`, from `server-info` and `import_changed`, and every
-  other model treats the library as not ready meanwhile.
+  other model treats the library as not ready meanwhile. A device that is not on
+  the local socket learns it from `server-info` when a request is answered
+  `importing`, and asks again as it does for a library that does not answer;
+  Android shows it as its page for a library that cannot be reached, in the slice
+  that adds the variant.
 
 ## What stays out
 

@@ -4300,7 +4300,7 @@ window. It has no key.
   button, tooltip "Paste". A web address on the clipboard when the dialog opens is
   filled in already; the clipboard is read then and at Paste. Under the group: "The
   address of one picture, video or sound. The library fetches the file itself, not a
-  page that shows it."
+  page that shows it. The address, up to any “?”, is kept as the item's source."
 - **Tags and Collections** (3): the two rows of [Add With Options](#add-with-options),
   filled in as that dialog fills them for the place being shown.
 - **Add** (4) closes the dialog at once and the fetch is a row of
@@ -4312,29 +4312,34 @@ window. It has no key.
   long".
 - **Text pasted or dropped on the window** that is one web address, and a link
   dragged from a browser, open this dialog with it filled in; nothing is fetched
-  until Add. Text that is anything else does nothing, as before.
+  until Add. Text that is anything else does nothing.
 
 **In the list** (6) a fetch is a row like a file's: its name is the address until
 the library says the file's, then the file's; under it "Fetching… 12 MB of 40 MB", or
 "Fetching… 12 MB" when the address does not say how large the file is, and then what
 a file's row says. The batch's bar counts a fetch's bytes when its size is known, and
 the time left is left out while one of unknown size is fetched. The row's button
-stops it. A fetch goes on when the window and the app are closed, since the library
-does it, and its row is there again when the app opens.
+stops it. The library fetches, so a paired library's fetch goes on when Hoard is
+closed and its row is there again when Hoard opens, as is one the same person asked
+for on another device, while it runs. A fetch of the library on this computer goes on
+only while that library runs: [closing](#closing-while-files-are-being-added) counts
+it among the files not yet added, and quitting stops it.
 
-**When it fails** (7) the row says why, with Try Again where trying again can help:
+**When it fails** (7) the row says why, after "Couldn't be added:" as a file's row
+does (the mockup leaves that out), with Try Again where trying again can help:
 
 | What happened | The row says | Try Again |
 |---|---|---|
-| A home-network or tailnet address, and the person is no admin | Only an admin can add from an address on the home network | |
+| A home-network or tailnet address, and the person is no admin; or a public address that redirects to one, for anyone | Only an admin can add from an address on the home network | |
 | An address of the library's own computer | Hoard doesn't fetch from the library's own computer | |
-| No answer | No answer from example.org | Yes |
+| No answer: no such name, no connection, or a certificate that does not hold | No answer from example.org | Yes |
 | The address answered with an error | example.org says the file isn't there (404); otherwise "example.org refused (403)", with the number it gave | Yes |
 | A page, not a file | That address is a web page, not a file | |
 | Nothing arrived for a minute | example.org stopped sending | Yes |
 | The library's disk is nearly full | The library's disk is nearly full | Yes |
 | Too many redirects | That address leads in circles | |
 | The library stopped while it fetched | The fetch was interrupted | Yes |
+| Anything else | The library couldn't fetch it | Yes |
 | The library does not take the file | What a file's row says | |
 
 For a paired library the dialog is the same; the fetch is made from where that
@@ -5730,7 +5735,9 @@ Designed by `design-gnome-moving-in` on 2026-12-30 from
 [interaction.md](interaction.md#export-and-import), and **not built**. Pictures:
 [moving-export](mockups/gnome/moving-export.png),
 [moving-import](mockups/gnome/moving-import.png) and
-[moving-narrow](mockups/gnome/moving-narrow.png).
+[moving-narrow](mockups/gnome/moving-narrow.png): in a narrow window Add From an
+Address is a sheet from the bottom ((1) there) and the two pages fill the window with
+the rest of Library Settings ((2) there).
 
 A group "Export and Import" at the foot of the first page (1), for someone who may
 administer, only while the library shown is the one on this computer: two rows, each
@@ -5738,7 +5745,9 @@ with a chevron.
 
 - **Export** pushes [its page](#the-export-page). Its subtitle is "Write the whole
   library to a folder"; while one runs, "Exporting… 25%"; after one, "Exported
-  yesterday" or "The last export did not finish", until Hoard is next started.
+  yesterday" or "The last export did not finish", for as long as the library
+  remembers its last export: one cut short by the library stopping is said so at
+  the next start, and any is forgotten at the start after.
 - **Import** pushes [its page](#the-import-page). Its subtitle is "Bring in a library
   that was exported". While the library is not empty the row is unavailable and its
   subtitle is "Only a new, empty library can take an import" (2).
@@ -5768,8 +5777,10 @@ with a chevron.
   system's file manager. The page returns to its rows.
 - **When it cannot start or stops**, a row in the `error` style above Export says
   why (9): "Not enough room there: 48 GB needed, 31 GB free"; "Hoard can't write to
-  that folder"; "The export stopped: the disk filled up"; "The export was
-  interrupted", after the library stopped during one. What a stopped export wrote is
+  that folder", also for one inside the library's own; "Something else is being
+  exported or imported"; "The export stopped: the disk filled up"; "The export
+  stopped: the folder is gone"; "The export was interrupted", after the library
+  stopped during one; "The export stopped" for anything else. What a stopped export wrote is
   left in a folder whose name ends ".incomplete", and the row says so.
 - **Closing Hoard** during an export is
   [closing while files are being added](#closing-while-files-are-being-added): with
@@ -5795,7 +5806,8 @@ with a chevron.
   Hoard. Update Hoard to import it."; "Not enough room on this computer: 48 GB
   needed, 31 GB free"; "This library is no longer empty".
 - **While it runs** (6) the dialog closes and the window shows the import in place
-  of the library, as [a starting state](#starting): an `AdwStatusPage` with an
+  of the library, as [a starting state](#starting), whose table gains it and the
+  button below when this is built: an `AdwStatusPage` with an
   `AdwSpinnerPaintable`, "Importing Home…", "3,120 of 12,304 items", a
   `GtkProgressBar` and the button "Cancel". Add, search and the main menu's Library
   Settings are unavailable. Cancel asks in an `AdwAlertDialog`: "Stop Importing?",
@@ -5803,13 +5815,16 @@ with a chevron.
   Importing" and the destructive "Stop" (7).
 - **When it ends** the window shows the library at All, its items appearing as they
   are made ready, and a toast says "Library imported". **When it fails** the page
-  becomes "The Import Stopped", the reason in a sentence, "The library is empty
-  again.", and the button "Close", which shows the empty library.
+  becomes "The Import Stopped", the reason in a sentence, "The library is as it was
+  before.", and the button "Close", which shows the empty library.
 - **An empty library's first page** ([Starting](#starting), "Add Your First Files")
   gains, under its button, the flat button "Import a Library…" (8) for someone who
   may administer on the library's computer; it opens Library Settings at this page.
 - Closing Hoard during an import is as during an export, and stopping the library
-  ends the import with the library empty again.
+  ends the import with the library as it was before.
+- While a paired library is the one shown ([Libraries](#libraries)), the window
+  stays on it; the library button still switches, and the library on this computer
+  shows the import when it is chosen.
 
 ### Library Settings in a narrow window
 
@@ -5832,6 +5847,7 @@ bottom ([narrow-dialogs](mockups/gnome/narrow-dialogs.png)).
 | Someone not allowed any more | You can no longer change these settings |
 | Fields | Couldn't add the field; Couldn't rename the field; Couldn't change its name in searches; Couldn't change the type; Couldn't change the choices; Couldn't move the field; Couldn't delete the field; That field is gone |
 | A type that items took a value for meanwhile | 3 items have a value now, so the type can't change |
+| Add From an Address | Add From an Address…; Address; Add; and the sentences of its two tables |
 | Export and Import | Export and Import; Export; Write the whole library to a folder; Import; Bring in a library that was exported; Include People and Devices; Bring People and Devices; Choose…; Library exported; Show Folder; Library imported; Importing Home…; Stop Importing?; The Import Stopped |
 
 ## Share With Other Devices
@@ -6344,7 +6360,10 @@ desktop.
   read from a folder the app was given by the system's chooser, which reaches the
   app through the document portal; `OpenDirectory` on such a folder; a
   `GtkProgressBar` in an `AdwStatusPage`; and a link dragged from a browser arriving
-  as text the drop target can read.
+  as text the drop target can read; that the free space read at such a folder is its
+  disk's, that a folder can be renamed inside it, and that the folder's own name can
+  be had for the row; and that a second run of the Flatpak reaches the first one's
+  socket, for the wtag tool ([server.md](server.md#wtag-import)).
 - Of [Libraries](#libraries), designed and not built, nothing has been seen: a
   `GtkMenuButton` as the title of the sidebar's header, with a long name, in both
   header styles; a `GtkListBox` and buttons in its popover with the keyboard; an

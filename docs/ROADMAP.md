@@ -104,7 +104,8 @@ in its own session; how many run at once is the owner's call.
 | `gnome-library-settings` | `gnome-settings-dialog`, `gnome-settings-devices`, `gnome-settings-people`, `gnome-settings-problems` | `core-library-settings`, `gnome-selection` |
 | `custom-fields` | `manage-fields`, `vm-fields`, `gnome-fields` | `gnome-library-settings` |
 | `gnome-libraries` | `vm-libraries-desktop`, `gnome-token-store`, `gnome-libraries-window`, `gnome-pairing` | `gnome-library-settings` |
-| `moving-in` | `fetch-address`, `vm-moving-in`, `gnome-add-address`, `gnome-export-import` | `server-export`, `gnome-library-settings` |
+| `add-address` | `fetch-address`, `vm-fetches`, `gnome-add-address` | `gnome-libraries` |
+| `gnome-export-import` | `vm-moving`, `gnome-export-import` | `server-export`, `gnome-libraries` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -707,27 +708,35 @@ Built from `design-gnome-moving-in`
 ([interaction.md](design/interaction.md#adding-from-an-address),
 [gnome-screens.md](design/gnome-screens.md#add-from-an-address) and
 [its Export and Import](design/gnome-screens.md#export-and-import)), approved on
-2026-12-30, one track through the server, the core and the app. The export, the
-import and the wtag tool themselves are `server-export`'s
-(below, with what needs no such design), whose `export` and `import` also answer the app:
+2026-12-30, two tracks. The export, the import and the wtag tool themselves are
+`server-export`'s (below, with what needs no such design), whose `export` and
+`import` also answer the app. Track `add-address`:
 
 - [ ] `fetch-address` (large): `POST`, `GET` and `DELETE /api/fetches`, the `fetch`
   job and `fetches_changed` ([server.md](design/server.md#fetching-from-an-address)).
   Large for the check of which addresses are fetched for whom
   ([decision 0209](decisions/0209-the-library-fetches-private-addresses-only-for-an-admin.md)),
-  a security check: resolved addresses, redirects, and the connection made only to
-  an address that was judged.
-- [ ] `vm-moving-in` (medium; after `fetch-address` and `server-export`'s `import`):
-  `add_address` and a fetch as a row of the upload list, `moving()` with export and
-  import, and the shell's `Importing` ([core.md](design/core.md#moving-in)); their
-  commands in the developer client.
-- [ ] `gnome-add-address` (medium; after `vm-moving-in`): Add From an Address, a
-  fetch's row and its failures, and a pasted or dropped address.
-- [ ] `gnome-export-import` (medium; after `vm-moving-in` and
-  `gnome-settings-people`): the Export and Import group and pages, the window's
-  importing page, and Import a Library… on an empty library's page. It first
-  confirms that the bundled server reaches a folder the system's chooser gave the
-  app ([gnome-screens.md](design/gnome-screens.md#not-confirmed)).
+  a security check: the server's own interfaces, resolved addresses, redirects, and
+  the connection made only to an address that was judged. It first puts to the owner
+  the server's TLS library, its certificate roots and a resolver whose answer can be
+  pinned (issue #31).
+- [ ] `vm-fetches` (medium; after `fetch-address`): `add_address` and a fetch as a
+  row of the upload list, restored from the library
+  ([core.md](design/core.md#moving-in)); its command in the developer client.
+- [ ] `gnome-add-address` (medium; after `vm-fetches`): Add From an Address, a
+  fetch's row and its failures, a pasted or dropped address, and a fetch in the
+  closing question.
+
+Track `gnome-export-import`:
+
+- [ ] `vm-moving` (medium): `moving()` with export and import, and the shell's
+  `Importing`, with Android's page for it ([core.md](design/core.md#moving-in));
+  their commands in the developer client.
+- [ ] `gnome-export-import` (medium; after `vm-moving`): the Export and Import group
+  and pages, the window's importing page, and Import a Library… on an empty
+  library's page. It first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of a folder the
+  system's chooser gave the app.
 
 What needs no such design:
 
@@ -736,17 +745,20 @@ What needs no such design:
   which `backlog-android` leaves alone. Takes issue #46.
 - [ ] `gnome-metainfo` (medium; after `gnome-icon`): the Flatpak's AppStream metainfo, so
   that a software centre shows the app properly. Takes issue #126.
-- [ ] `export` (medium): the server writes a library out as
+- [ ] `export` (large): the server writes a library out as
   [server.md](design/server.md#export) describes, from its command line and, for the
   app, over the local socket
   ([Export and import from the app](design/server.md#export-and-import-from-the-app)).
+  Large because it copies a library that is in use: one read of the database, and
+  files held against a purge meanwhile.
 - [ ] `import` (large; after `export`): a server takes in an export, users and device
   enrolments included when they were exported, into an empty library only, from its
   command line and over the local socket, the library answering nothing else
   meanwhile. Large for the enrolments, which are a
   security check.
 - [ ] `wtag-import` (medium; after `import`): the tool that brings a wtag library in, as
-  [server.md](design/server.md#wtag-import) describes. Takes issue #42: it is built if
+  [server.md](design/server.md#wtag-import) describes. The Flatpak ships it as a second
+  command. Takes issue #42: it is built if
   two heavy kinds of job do compete, and closed if not.
 
 ### Windows basic

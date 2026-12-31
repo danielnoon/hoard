@@ -1274,9 +1274,11 @@ Designed by `design-gnome-moving-in` on 2026-12-30
 - **It is added as a file is**: to the place being shown as [adding files](#adding-files)
   goes there, with the same tags and collections on offer, the same progress in the
   list of files being added, the same end. It can be stopped while it is fetched.
-- **The item's source is the address.**
+- **The item's source is the address without what follows a "?"**, since everyone
+  who sees the item reads it and a link's key is there.
 - **Addresses at home** (the home network, a tailnet) are fetched only for an admin,
-  and the library's own computer for nobody
+  and the library's own computer for nobody; a public address that redirects to one
+  at home is not followed
   ([decision 0209](../decisions/0209-the-library-fetches-private-addresses-only-for-an-admin.md)).
 - **No limit of size**, as for a file. A fetch ends when the address stops sending or
   the library's disk is nearly full.

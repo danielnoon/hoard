@@ -312,6 +312,9 @@ pub struct GridItem {
     /// Whether the item's file was converted on adding, with the file as it was added
     /// kept beside it.
     pub has_original: bool,
+    /// Whether the item is sensitive. Only someone who sees sensitive items is ever given
+    /// a sensitive one.
+    pub sensitive: bool,
     /// `None` for an item with no page.
     pub thumbnail: Option<Thumbnails>,
     pub sort_value: Option<SortValue>,
@@ -330,6 +333,7 @@ impl GridItem {
             duration_ms: item.duration_ms,
             page_count: item.page_count,
             has_original: item.has_original,
+            sensitive: item.sensitive,
             thumbnail,
             sort_value: item.sort_value.map(Into::into),
         }
@@ -401,6 +405,57 @@ pub struct GridState {
     pub scoped_search: bool,
     /// The search last set; `None` while the grid shows its place.
     pub search: Option<SearchView>,
+    /// `None` while nothing is being selected. `Some` with a count of 0 is the mode with
+    /// nothing selected yet.
+    pub selection: Option<SelectionState>,
+    /// In the Trash, for someone who may empty it: it holds items hidden from them.
+    pub unseen: bool,
+}
+
+/// What is selected in a grid, apart from which tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct SelectionState {
+    /// The items picked; or, with `everything`, the grid's count less those taken out.
+    pub count: u64,
+    /// Everything in the result is selected, less what was taken out again.
+    pub everything: bool,
+    /// The items of a range made over tiles that are not loaded are still being read.
+    pub reading: bool,
+    /// A range could not be read as the person made it, and was given up. True until the
+    /// next call that changes the selection.
+    pub range_lost: bool,
+    /// What acting on a selection of this size takes.
+    pub size: SelectionSize,
+    /// Whether the selected items are sensitive, as far as the grid knows.
+    pub sensitive: SelectedSensitive,
+    /// Rises with every change of what is selected: a list asks `selected_in` again.
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SelectionSize {
+    /// The library answers the items it changed, so the change can be undone.
+    Fits,
+    /// "Everything", of more items than a request can name: it can be changed, and cannot
+    /// be undone. An app asks first.
+    BeyondUndo,
+    /// A set of more IDs than a request can name: it cannot be acted on.
+    TooMany,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SelectedSensitive {
+    None,
+    All,
+    /// Some are and some are not, or the grid does not know every item.
+    SomeOrUnknown,
+}
+
+/// Tiles next to each other: `count` of them from the position `first`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Run {
+    pub first: u64,
+    pub count: u64,
 }
 
 /// A search to run: the query text and where to run it.

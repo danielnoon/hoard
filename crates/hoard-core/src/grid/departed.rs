@@ -96,6 +96,13 @@ pub(super) struct Departed {
     carried: bool,
 }
 
+impl Departed {
+    #[cfg(test)]
+    pub(super) fn item(&self) -> ItemId {
+        self.item
+    }
+}
+
 /// This device's commands on one item, not yet answered.
 #[derive(Debug, Default)]
 pub(super) struct Out {
@@ -166,7 +173,7 @@ impl Data {
     }
 
     /// The library's offset of the run's `position`.
-    fn library_offset(&self, position: u64) -> u64 {
+    pub(super) fn library_offset(&self, position: u64) -> u64 {
         position - self.departed.range(..position).count() as u64
     }
 
@@ -363,6 +370,9 @@ impl Data {
         let watched = !self.viewers.is_empty();
         let position = self.position_of(item);
         let departed = self.departed_at(item);
+        if well && holds.loses_by(change) {
+            self.leave_selection(item, position.or(departed));
+        }
         if well {
             // One left alone was this command's, or an earlier one's, whose place this takes.
             if !left_alone && (stray || position.is_some() || departed.is_some()) {

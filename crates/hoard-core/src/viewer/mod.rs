@@ -389,6 +389,7 @@ impl Inner {
                         original: read.original,
                         in_inbox: Some(item.inbox),
                         trashed: Some(item.trashed_at.is_some()),
+                        sensitive: Some(item.sensitive),
                     };
                     if item.trashed_at.is_some() && !trash_ok {
                         let title = data.title_held(item.id, read.details.title);
@@ -677,6 +678,7 @@ fn from_tile(item: &GridItem) -> ViewerItem {
         original: None,
         in_inbox: None,
         trashed: None,
+        sensitive: None,
     }
 }
 
@@ -712,6 +714,10 @@ async fn follow_events(
 ) {
     while let Some(update) = updates.next().await {
         match update {
+            // Of more items than are named, any may be the one shown.
+            Update::Event(ServerEvent::ItemsChanged { many: true, .. }) => {
+                inner.update(|data| data.reread = true)
+            }
             Update::Event(ServerEvent::ItemsChanged { items, .. }) => inner.items_changed(&items),
             // Events were missed, or the custom fields changed: they are read again with
             // the item.

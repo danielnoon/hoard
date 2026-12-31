@@ -122,8 +122,10 @@ and notices of many.
 
 ## State
 
-Approved by the owner, 2026-12-30. Nothing is built.
+Approved by the owner, 2026-12-30. Steps 1 to 7 are built in the core, with the pure rules
+and the random sequences tested (`grid/selection/tests.rs`).
 
 ## Next step
 
-Step 1 of the plan.
+Step 8 (the apps' literals), then the tests against a server (`tests/selection.rs`), then
+the documents.

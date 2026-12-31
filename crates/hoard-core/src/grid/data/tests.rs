@@ -16,6 +16,7 @@ fn item(n: u128) -> Tile {
             duration_ms: None,
             page_count: 1,
             has_original: false,
+            sensitive: false,
             thumbnail: None,
             sort_value: None,
         },
@@ -389,6 +390,7 @@ fn answer(total: u64, tiles: Vec<Tile>) -> Result<crate::grid::Answer, crate::ap
         until: Some(9),
         tiles,
         orders: None,
+        unseen: None,
     })
 }
 

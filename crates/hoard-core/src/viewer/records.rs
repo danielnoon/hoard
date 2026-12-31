@@ -57,6 +57,8 @@ pub struct ViewerItem {
     pub in_inbox: Option<bool>,
     /// Whether the item is in the Trash; `None` until it is read.
     pub trashed: Option<bool>,
+    /// Whether the item is sensitive; `None` until it is read.
+    pub sensitive: Option<bool>,
 }
 
 impl ViewerItem {

@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use hoard_api::{
-    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, Field, GridQuery, ItemId,
-    Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
+    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, Field, GridIds, GridQuery,
+    ItemId, Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
 };
 use tokio::sync::{Notify, watch};
 
@@ -32,14 +32,18 @@ mod data;
 mod departed;
 mod records;
 mod search;
+mod selection;
 
 use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_tiles};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
-    GridState, GridStatus, ItemKind, PathStep, RecentSearch, SearchAnswer, SearchView, SortField,
-    SortKind, SortValue, Thumbnails, Tile,
+    GridState, GridStatus, ItemKind, PathStep, RecentSearch, Run, SearchAnswer, SearchView,
+    SelectedSensitive, SelectionSize, SelectionState, SortField, SortKind, SortValue, Thumbnails,
+    Tile,
 };
 use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
+pub use selection::Selected;
+use selection::{AskedOf, RANGE_IDS, RangeEnd, RangeRead};
 
 /// Told the state when it is first watched and after each change. Called on a core
 /// thread, one call at a time, never with a lock of the view-model held. A state may be
@@ -97,6 +101,8 @@ struct Answer {
     tiles: Vec<Tile>,
     /// The order in force and the place's default, for a list of items.
     orders: Option<(String, String)>,
+    /// In the Trash, for someone who may empty it: it holds items they do not see.
+    unseen: Option<bool>,
 }
 
 impl Answer {
@@ -149,13 +155,14 @@ impl Inner {
         if self.stopped.load(Ordering::SeqCst) {
             return;
         }
-        let (generation, jobs, sort) = {
+        let (generation, jobs, sort, range) = {
             let mut data = self.data.lock().expect("grid lock");
             let jobs = data.plan();
             (
                 data.generation,
                 jobs,
                 data.read_sort().as_ref().map(ToString::to_string),
+                data.next_range(),
             )
         };
         for job in jobs {
@@ -163,6 +170,11 @@ impl Inner {
             let sort = sort.clone();
             self.core
                 .spawn_detached(async move { inner.run(generation, job, sort).await });
+        }
+        if let Some(range) = range {
+            let inner = self.clone();
+            self.core
+                .spawn_detached(async move { inner.run_range(range).await });
         }
     }
 
@@ -441,6 +453,7 @@ impl Inner {
                         })
                         .collect(),
                     orders: None,
+                    unseen: None,
                 })
             }
             (ListKind::Children, place @ (Place::Tags | Place::Tag { .. })) => {
@@ -471,11 +484,102 @@ impl Inner {
                         })
                         .collect(),
                     orders: None,
+                    unseen: None,
                 })
             }
             _ => Err(ClientError::Internal {
                 detail: "a list the place does not have".to_owned(),
             }),
+        }
+    }
+
+    /// Reads the items of a range of the selection, for as long as something waits for it.
+    async fn run_range(self: Arc<Self>, range: Weak<RangeRead>) {
+        let (mut ids, mut totals) = (Vec::new(), Vec::new());
+        let end = loop {
+            if self.stopped.load(Ordering::SeqCst) {
+                return;
+            }
+            // Ended meanwhile: whatever is said of it, nothing hears it.
+            let Some(read) = range.upgrade() else {
+                break RangeEnd::Failed;
+            };
+            let limit = (read.count - ids.len() as u64).min(RANGE_IDS);
+            if limit == 0 {
+                break if read.stands(&ids, &totals) {
+                    RangeEnd::Items(ids)
+                } else {
+                    RangeEnd::Lost
+                };
+            }
+            let (of, offset) = (read.of.clone(), read.offset + ids.len() as u64);
+            drop(read);
+            match self.read_ids(of, offset as u32, limit as u32).await {
+                Ok(answer) => {
+                    let short = (answer.ids.len() as u64) < limit;
+                    ids.extend(answer.ids);
+                    totals.push(answer.total);
+                    if short {
+                        break RangeEnd::Lost;
+                    }
+                }
+                Err(_) => break RangeEnd::Failed,
+            }
+        };
+        if let Some(read) = range.upgrade() {
+            match &end {
+                RangeEnd::Items(ids) => read.tell(ids),
+                RangeEnd::Lost => read.tell(&[]),
+                RangeEnd::Failed => {}
+            }
+        }
+        self.mutate(|data| data.range_read(&range, end));
+    }
+
+    async fn read_ids(&self, of: AskedOf, offset: u32, limit: u32) -> Result<GridIds, ClientError> {
+        let client = &self.client;
+        let (limit, utc_offset) = (Some(limit), self.utc_offset.clamp(-1080, 1080));
+        let AskedOf {
+            search,
+            sort,
+            until,
+        } = of;
+        if let Some(read) = search {
+            let query = SearchQuery {
+                q: read.q,
+                scope: read.scope,
+                utc_offset,
+                sort,
+                offset,
+                limit,
+                until,
+                only: None,
+            };
+            return client.search_ids(query).await;
+        }
+        if let Place::Collection { id } = self.place() {
+            let query = CollectionItemsQuery {
+                offset,
+                limit,
+                sort,
+                until,
+                utc_offset,
+                only: None,
+            };
+            return client.collection_item_ids(CollectionId(id), query).await;
+        }
+        let query = GridQuery {
+            offset,
+            limit,
+            sort,
+            until,
+            only: None,
+        };
+        match self.place() {
+            Place::Inbox => client.grid_ids(GridPlace::Inbox, query).await,
+            Place::Trash => client.grid_ids(GridPlace::Trash, query).await,
+            Place::Tag { id } => client.tag_item_ids(TagId(id), query).await,
+            _ => client.grid_ids(GridPlace::All, query).await,
         }
     }
 
@@ -920,6 +1024,9 @@ impl Data {
         if kind == ListKind::Items && self.reading.is_none() {
             self.just_set = false;
         }
+        if kind == ListKind::Items {
+            self.state.unseen = answer.unseen == Some(true);
+        }
         if kind == ListKind::Items && !first_read && watched {
             self.range_answered(page, answer);
             return None;
@@ -945,6 +1052,13 @@ impl Data {
                     self.state.order = Some(order);
                 }
                 self.state.default_order = parse(default);
+            }
+            if kind == ListKind::Items {
+                self.asked_of = Some(AskedOf {
+                    search: self.reading.clone(),
+                    sort: (answer.orders.as_ref()).map(|(sort, _)| sort.clone()),
+                    until: answer.until,
+                });
             }
             changed |= self.drop_stale(kind);
         } else if expected != Some(answer.total) {
@@ -996,6 +1110,7 @@ fn items_answer(range: hoard_api::GridRange, client: &ApiClient) -> Result<Answe
     Ok(Answer {
         total: range.total,
         until: range.until,
+        unseen: range.unseen,
         tiles: range
             .items
             .into_iter()
@@ -1233,6 +1348,45 @@ impl GridModel {
             .mutate(|data| data.set_search(search, self.inner.units))?;
         self.inner.start_search();
         Ok(())
+    }
+
+    /// Begins selecting, with nothing selected. Changes nothing while a selection is.
+    pub fn begin_selecting(&self) {
+        self.inner.mutate(Data::begin_selecting);
+    }
+
+    /// Ends it, and forgets what was selected.
+    pub fn end_selecting(&self) {
+        self.inner.mutate(Data::end_selecting);
+    }
+
+    /// Selects the tiles from `first` to `last`, or takes them out, beginning a selection
+    /// if there is none. Positions are the grid's own; folder tiles among them are passed
+    /// over. The items of tiles that are not loaded are read.
+    pub fn select(&self, first: u64, last: u64, selected: bool) {
+        self.inner.mutate(|data| data.select(first, last, selected));
+    }
+
+    /// Selects the tile if it is not selected, and takes it out if it is.
+    pub fn toggle(&self, position: u64) {
+        self.inner.mutate(|data| data.toggle(position));
+    }
+
+    /// Selects everything in the result.
+    pub fn select_all(&self) {
+        self.inner.mutate(Data::select_all);
+    }
+
+    /// The selected positions among `count` from `first`, as runs in order, from what the
+    /// grid holds.
+    pub fn selected_in(&self, first: u64, count: u64) -> Vec<Run> {
+        let data = self.inner.data.lock().expect("grid lock");
+        data.selected_in(first, count)
+    }
+
+    /// The selection as it stands, to act on. `None` with nothing selected.
+    pub fn selected(&self) -> Option<Arc<Selected>> {
+        self.inner.data.lock().expect("grid lock").selected()
     }
 
     /// Adds the search set to the library's recent searches, if its text is good and

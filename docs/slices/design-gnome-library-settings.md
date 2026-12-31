@@ -106,10 +106,10 @@ The owner's answers of 2026-12-30:
 
 ## State
 
-Not yet approved.
+Approved by the owner, 2026-12-30.
 
 Nothing of steps 2 to 8 is written yet.
 
 ## Next step
 
-The owner's approval of this plan; then step 2.
+Step 2.

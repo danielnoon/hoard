@@ -369,8 +369,71 @@ renewed.
   listener through the API each time the library becomes ready, so that a port in use
   leaves the library running locally (owner's choice, 2026-12-10, with
   `gnome-share-dialog`; [server.md](server.md#listening)).
-- From M3 the app can also pair with other servers; the bundled library is the first
-  entry in its server list.
+- From M3 the app also pairs with other libraries, over HTTP as a device
+  ([gnome-screens.md](gnome-screens.md#libraries), designed and not built). The
+  bundled library is always the first in its list and is never forgotten. Their
+  [tokens](#tokens) and [the links that pair them](#pairing-links) are below.
+
+## Tokens
+
+Designed by `design-gnome-libraries` on 2026-12-30, and **not built** (issue #72). A
+paired library's device token is kept with **libsecret**, through the `libsecret`
+crate's bindings to the library the GNOME runtime ships (owner's choice, 2026-12-30,
+[decision 0208](../decisions/0208-the-gnome-app-keeps-device-tokens-with-libsecret.md),
+[dependencies.md](dependencies.md)). `KeyringSecretStore` in `hoard-gnome` implements
+the core's `SecretStore` ([core.md](core.md#platform-seams)).
+
+- **One item per paired library**, under a schema named for the application ID, with
+  one attribute, `key`, holding the core's key for that library
+  (`pairing::token_key(id)`), and the label "Hoard device token". The library on this
+  computer has none: it is reached over the local socket.
+- **Inside the Flatpak** libsecret keeps the items in a file of the app's own, which
+  it encrypts with a secret the Secret portal gives it; the manifest gains no
+  permission, and no other sandboxed app reads the file. Outside a sandbox it uses
+  the session's Secret Service, where any program of the user's can read an item.
+  **This is what libsecret's documentation says and nobody has run it here**:
+  `gnome-token-store` shows first that a token written in the installed Flatpak is
+  read back after the app and the session are started again, and brings the result to
+  the owner if it is not (oo7's maintainers report the opposite of an older
+  libsecret).
+- **The calls block**, so the store is called on the core's threads and never on the
+  main loop. The core never calls a store with the libraries' state locked.
+- **A store that cannot be read is not a token that is missing.** A locked keyring, a
+  portal that does not answer and a refused prompt are told to the core as the
+  store's failure, and the library shows
+  [Unlock Your Keyring](gnome-screens.md#a-paired-librarys-states); only a store that
+  answers with no item makes a library need pairing again
+  ([core.md](core.md#libraries-on-gnome)).
+- **The tokens stay on this computer.** They are in no backup the app makes and no
+  setting. Uninstalling the Flatpak with its data removes them; the libraries still
+  list the device until someone removes it there.
+- **The development copy** has its own application ID, so its schema and its items
+  are its own: it never reads or replaces the installed app's tokens.
+
+## Pairing links
+
+Designed by `design-gnome-libraries` on 2026-12-30, and **not built**. A pairing link
+is `hoard://pair?…`
+([decision 0036](../decisions/0036-pairing-links-use-the-apps-own-scheme.md)).
+
+- **The desktop file claims the scheme**: `MimeType=x-scheme-handler/hoard;` and
+  `Exec=hoard-gnome %u`. Flatpak exports the file, so the desktop offers Hoard for
+  such a link with no permission added.
+- **The application takes it as a file to open** (`G_APPLICATION_HANDLES_OPEN`). A
+  second launch hands the link to the instance that runs, as GApplication does for
+  any launch, and that instance shows its window
+  ([The bundled server's lifetime](#the-bundled-servers-lifetime)) and opens
+  [pairing](gnome-screens.md#pairing-with-a-library).
+- **Only `hoard://pair` is taken.** Any other address of the scheme, and more than one
+  at once, shows the window and does nothing else. The address is handed to the core
+  as text; the app reads none of it.
+- The player's own `hoard://N` addresses ([Video and audio](#video-and-audio)) never
+  leave the process and never reach this handler.
+- Another program can claim the scheme too, and the desktop then asks which to use;
+  the decision above accepts that for a code that works once.
+- **The network changing** (`GNetworkMonitor::network-changed`) is told to the core
+  (`network_changed()`), which chooses each paired library's address again. A desktop
+  holds no address back: there is no permission to wait for.
 
 ## Async
 

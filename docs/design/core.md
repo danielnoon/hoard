@@ -2851,6 +2851,29 @@ impl ShellModel {
   name)" where [Editing an item](#editing-an-item) says it.
 - **`set_hidden`** sends the one key, as `hide` or `show`.
 
+### Libraries on GNOME
+
+Designed by `design-gnome-libraries`
+([gnome-screens.md](gnome-screens.md#libraries)), not built. The paired libraries,
+`look`, `pair`, `switch`, `rename_this_device` and `forget` are built
+([above](#platform-seams)) and are what the screens use. Three things are asked
+beyond them:
+
+- **An upload row names its library.** `UploadRow` gains `library`, the id of the
+  library entry it was added under, and `UploadListState` says which libraries have
+  rows that are waiting, uploading or processing, so that the app shows the adds of
+  the library on screen and names another that is adding.
+- **Forgetting gives up that library's adds.** `forget(id)` cancels the rows of that
+  library that are not finished, before the entry goes.
+- **A store that fails is told apart from a token that is not there.**
+  `SecretStore::get` already answers an error or no value. A `LibraryEntry` gains
+  `store_failed`, true while the last read of its token ended in the store's error,
+  and `needs_pairing` is then false; the shell's connection for it ends as
+  `Ended { StoreFailed }`, and `retry_now()` reads the store again.
+
+The state of the connection is known for the library shown alone, which is all these
+screens show.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.
@@ -2884,7 +2907,8 @@ impl ShellModel {
   that needs a token: socket commands need none. Android's is
   `KeystoreSecretStore`, over the Keystore ([android.md](android.md#platform-pieces)).
   The GNOME app of M2 shows only its bundled library, which needs no token; its store
-  comes in M3, with pairing with another library (issue #72). The Windows app's will be
+  comes in M3, with pairing with another library (issue #72), and is libsecret
+  ([gnome.md](gnome.md#tokens), designed). The Windows app's will be
   Windows Credential Manager ([windows.md](windows.md#tokens)).
 - **A per-device store** for what is kept between uses and is not secret (the place
   last shown, the order chosen per place, recent searches, the list of paired

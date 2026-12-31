@@ -1259,6 +1259,45 @@ item its values is [the details'](#editing-in-the-details).
 - **Changes show at once** on every device: a form that is open gains, loses or
   reorders its rows in place.
 
+### Several libraries
+
+A device can be paired with more than one library, and a desktop app has its own
+beside them. Android's is [the account list](#browsing) and Windows'
+[its list](#getting-in-and-libraries). GNOME's was designed by `design-gnome-libraries` on 2026-12-30
+([gnome-screens.md](gnome-screens.md#libraries)) and is not built.
+
+- **One window shows one library.** The places, a search, the viewer, a slideshow,
+  Library settings and the sign of problems are all of the library the window names,
+  and its name is on screen wherever the places are listed. Nothing spans libraries:
+  no search, collection or slideshow reaches into another.
+- **Switching** starts from that name. It lists the libraries, the one on this device
+  first, then the paired ones in the order they were paired, each with who this
+  device is there, and marks the one shown and any that needs pairing again. Choosing
+  one shows it at the place it was left. What a device keeps per place, it keeps per
+  library.
+- **A switch leaves nothing open** on the library left: a selection, a search being
+  typed and Back's history end with it, without a question.
+- **Adding goes on.** Files being added to one library go on being added while
+  another is shown, and when the window is closed as before. Where the app shows that
+  files are being added, it names the library when that is not the one shown, and
+  leads to it.
+- **The app opens on the library last shown.** One that cannot be reached says so,
+  with the list of libraries still in reach.
+- **Pairing on a desktop is by link**, pasted or opened from another app, never
+  scanned or typed. The app asks the library what the code carries without using it
+  up, shows the library, the address and who this device will be, takes the device's
+  name, and Pair uses the code. The new library is then the one shown, at All.
+  Pairing with a library already paired replaces that pairing.
+- **Managing** a paired library shows who this device is there and at which address,
+  changes the name the library has for this device, and forgets it.
+- **Forgetting** asks first. It tells the library to stop accepting this device when
+  the library can be reached, and says so afterwards when it could not. Nothing in the
+  library is deleted, and files still being added to it are given up. Forgetting the
+  library being shown shows the one on this device. A desktop's own library cannot be
+  forgotten.
+- **A library that no longer accepts this device**, or whose token this device no
+  longer holds, offers pairing again and forgetting.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -1342,7 +1381,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
 | Slideshow | Playing a place, a search or a selection ([A slideshow](#a-slideshow)), and [saved slideshows](#a-saved-slideshow) with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | A page of its own, started from the header, the action bar, the viewer and a collection's menu; saved ones in the sidebar, each with a page: M3 ([gnome-screens.md](gnome-screens.md#a-slideshow)); layouts of several views after the rest | M4 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code, in a dialog of their own: M2. Both in [library settings](#library-settings), and invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
-| Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
+| Libraries | Pairing with more than one library and switching ([Several libraries](#several-libraries)) | The library button at the head of the sidebar, pairing by link and a Libraries dialog: M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
 | Library settings | The library's name, people and roles, invites, devices, who may see sensitive items, sharing, problems ([Library settings](#library-settings)); custom fields, export, import, wtag import | A dialog from the main menu, for everyone, cut to the role: M3 ([gnome-screens.md](gnome-screens.md#library-settings)) | What an admin needs away from the desk: M4 | M4 |
 | App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
 
@@ -2278,7 +2317,7 @@ Designed by `design-gnome-library-settings`, not built
   for the others' too
   ([windows-screens.md](windows-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)),
   which is not built.
-- Pairing (Android M2, and Windows by link alone): take a scanned code or a link; **look at it without using it**,
+- Pairing (Android M2; Windows, and GNOME in M3, by link alone): take a scanned code or a link; **look at it without using it**,
   which asks the library (library name, user, role, whether it adds a user or a device,
   when it runs out; the addresses are in the code, the look says which answered, and
   which paired library pairing would replace, if any);

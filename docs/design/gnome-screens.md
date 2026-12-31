@@ -21,7 +21,8 @@ keyboard, focus, every state, the icons and the starting copy.
   [Add as One Item](#add-as-one-item) and [Combining](#combining)),
   [Versions](#versions), [Attachments](#attachments) and
   [Editing a picture](#editing-a-picture), [slideshows](#a-slideshow) and
-  [Library Settings](#library-settings): designed, and not built. For
+  [Library Settings](#library-settings) and [Libraries](#libraries): designed, and
+  not built. For
   the others the screens leave room as
   [interaction.md](interaction.md#every-area-of-v1) lays them out.
 
@@ -96,7 +97,8 @@ Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves. M3 adds
 
 An `AdwSidebar` ([library](mockups/gnome/library.png)).
 
-- **Header:** the title "Hoard". At its end the main menu, a `GtkMenuButton` with
+- **Header:** the title "Hoard"; from M3 [the library button](#the-library-button)
+  in its place (designed, not built). At its end the main menu, a `GtkMenuButton` with
   `open-menu-symbolic`, tooltip "Main Menu", F10 ([Main menu](#the-main-menu)).
 - **First section, no heading** (1): All (`view-grid-symbolic`), Inbox
   (`inbox-symbolic`), Tags (`tag-symbolic`) and, for someone who may see it, Trash
@@ -5737,6 +5739,229 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   Background Apps and Preferences say it.
 - Focus starts on the switch. Escape closes the dialog; sharing stays as it was set.
 
+## Libraries
+
+Designed by `design-gnome-libraries` on 2026-12-30 from
+[interaction.md](interaction.md#several-libraries), and **not built**: the libraries
+this computer is paired with beside its own, switching between them, pairing by a
+link, managing and forgetting them, and what a paired library shows when it cannot be
+reached. Where their tokens are kept and how a link reaches the app are in
+[gnome.md](gnome.md#tokens); what it asks of the core is in
+[core.md](core.md#libraries-on-gnome). Pictures:
+[libraries-switch](mockups/gnome/libraries-switch.png),
+[libraries-pair](mockups/gnome/libraries-pair.png),
+[libraries-manage](mockups/gnome/libraries-manage.png),
+[libraries-states](mockups/gnome/libraries-states.png) and
+[libraries-narrow](mockups/gnome/libraries-narrow.png).
+
+The library on this computer is always there and always first, and the app still
+opens with nothing asked. Until another library is paired, all that shows of this
+section is the library button and the main menu's Libraries.
+
+### The library button
+
+([libraries-switch](mockups/gnome/libraries-switch.png)) The title of the sidebar's
+header is a flat `GtkMenuButton` (1) in place of the word "Hoard": the name of the
+library shown, cut with an ellipsis when it is long, and `pan-down-symbolic` after
+it. Its tooltip is "Libraries". It has no key. It opens a `GtkPopover` (2) that holds
+a `GtkListBox` and, under a separator, two buttons:
+
+- **A row for each library** (3), the one on this computer first, then the paired
+  ones in the order they were paired: the library's name and, under it in the
+  `caption` and `dim-label` styles, "On This Computer", or who this computer is
+  there, "Robin · Editor" ("Admin", "Editor", "Viewer"; the name alone for a role
+  the app does not know). A library that needs pairing again has "Needs pairing
+  again" there in the `warning` style (4). The library shown has
+  `object-select-symbolic` at the end of its row (5). Two libraries of one name are
+  told apart by that second line.
+- **Choosing a row** closes the popover and [shows that library](#switching).
+  Choosing the one shown only closes it.
+- **Pair with Another Library…** (6) opens [pairing](#pairing-with-a-library).
+- **Manage Libraries** (7) opens [the Libraries dialog](#the-libraries-dialog).
+- Focus starts on the row of the library shown. The arrow keys move through the rows
+  and the two buttons, Return chooses, Escape closes.
+
+### Switching
+
+- The sidebar, the grid, the counts, the collections and the slideshows become the
+  new library's, at the place and scroll position it was left, or at All the first
+  time. While it is read the content shows what
+  [a paired library's states](#a-paired-librarys-states) say, or for the library on
+  this computer its [starting states](#starting).
+- The button is in the library page's sidebar, so no viewer and no slideshow is open
+  when it is used. A selection and a search being typed are dropped, and Back's
+  history starts again in the new library.
+- **Files being added go on** (8). The upload line at
+  [the sidebar's foot](#progress) is of the library shown, as it is today. While the
+  library shown adds nothing and another does, the line is that one's and says so:
+  "Adding 12 files to Atelier". A click on it shows that library, with its list of
+  files open. [Closing while files are being added](#closing-while-files-are-being-added) counts
+  the files of every library.
+- **Library Settings**, the sign of problems, Manage Tags and every other item of the
+  main menu are of the library shown.
+  [Preferences](#preferences) is of this computer: its Background group is about the
+  library on this computer whichever is shown, and Show Sensitive Items, which the
+  library keeps for this device, is the shown library's.
+- With the window closed and Run in Background on, Hoard goes on adding to whichever
+  library it was adding to.
+
+### Pairing with a library
+
+([libraries-pair](mockups/gnome/libraries-pair.png)) An `AdwDialog`, 440 sp wide,
+holding an `AdwNavigationView` of two pages. It is opened from the library button,
+from the Libraries dialog, from Pair Again, and by a link opened in another app.
+
+1. **The link** (1), titled "Pair with a Library". An `AdwPreferencesGroup` with the
+   description "Paste the pairing link you were sent. To use a library of your own
+   from here, make a link on a device that has it: Library Settings, Add a Device,
+   Copy Link." and one `AdwEntryRow`, "Pairing Link", with a flat
+   `edit-paste-symbolic` button at its end, tooltip "Paste" (2). The header has
+   "Cancel" at its start and the suggested "Continue" at its end (3), unavailable
+   while the row is empty. A Hoard pairing link that is on the clipboard when the
+   dialog opens is filled in already; the clipboard is read then and at Paste, and
+   never otherwise. Return in the row is Continue. Continue asks the library what
+   the code carries, which uses nothing up, and shows an `AdwSpinner` in the button's
+   place meanwhile.
+2. **Confirmation** (4), pushed, titled "Pair with Atelier?". A group of three
+   `AdwActionRow`s in the `property` style: "Library", "Address" (the one that
+   answered) and "You Will Be", which reads "Robin, an editor" ("an admin", "a
+   viewer"). Under them, as the group's description: "This computer becomes one of
+   Robin's devices in that library." For an invite the third row is "You Will Join
+   As" and the line "Atelier gets a new person, and this computer is their first
+   device." Then an `AdwEntryRow`, "This Computer's Name" (5), filled in with the
+   computer's host name, and under it "How the library lists this computer among its
+   devices." The header has the page's back button and the suggested "Pair" (6),
+   unavailable while the name is empty; Pair uses the code and shows a spinner in its
+   place. When this computer is already paired with that library, a line above the
+   name says "This computer is already paired with Atelier. Pairing again replaces
+   that." (7).
+3. The dialog closes, the window shows the new library at All, and a toast says
+   "Paired with Atelier".
+
+- **A link opened in another app** (`hoard://pair`,
+  [gnome.md](gnome.md#pairing-links)) brings Hoard's window up, starting Hoard or
+  showing its window when it ran without one, and opens the dialog with the link
+  filled in and Continue already pressed. While another dialog is open the link
+  waits until that one closes, and a second link that arrives meanwhile takes the
+  first one's place. With the pairing dialog itself open, the link replaces what the
+  row held and the dialog starts again from step 1. Over the viewer or a slideshow
+  the dialog opens as over anything else, and pairing closes them.
+- **Cancel, Escape and the back button**: back goes from the confirmation to the
+  link; Cancel and Escape close the dialog and leave the library that was shown.
+  Nothing was used.
+
+**What can go wrong** (8) is said in the `error` style under the link's row, which
+takes the `error` style too, with the dialog back at step 1 and the link kept; a
+refusal of the name alone is said under the name, at step 2.
+
+| What happened | Words |
+|---|---|
+| Text that is no Hoard link, or a code the library does not know | This isn't a Hoard pairing link |
+| The code was used | This link was used already. A link works once. |
+| The code has expired | This link has expired. A link works for a short time. |
+| No answer at any address | The library did not answer at 100.101.12.7 or 192.168.1.20, port 4673. Check that it is running and shared, and that this computer is on its network. Continue reads "Try Again"; the code is not used up |
+| The library is newer than the app | Update Hoard to pair. Atelier is newer than this app. |
+| The library is older than the app | Atelier needs updating. It runs an older version of Hoard than this app works with. |
+| An invite whose name was taken since | Robin is already taken in Atelier. Ask whoever invited you for a new invite. |
+| The library does not take the device's name | Under the name: "Atelier can't use that name. Try another." The code is not used up |
+| This computer could not keep the pairing | Couldn't pair. This computer couldn't save the pairing, and the link is used up: ask for a new one. |
+| Anything else | Couldn't pair, with the reason in a sentence |
+
+Where the library's name is not known yet, "The library" stands for it.
+
+### The Libraries dialog
+
+([libraries-manage](mockups/gnome/libraries-manage.png)) An `AdwPreferencesDialog`
+without search, of one page titled "Libraries" (1). It is opened by Manage Libraries
+in the library button's popover and by Libraries in [the main menu](#the-main-menu),
+under Library Settings. It has no key. It belongs to no library, so it stays open
+through a switch.
+
+- **One group, with no title**: a row for each library, in the popover's order and
+  with its two lines (2). A paired library's row has a chevron and pushes
+  [its page](#a-librarys-page). The row of the library on this computer does nothing:
+  what there is to manage of it is in Library Settings and Preferences. The library
+  shown has `object-select-symbolic` before its chevron.
+- **Pair with Another Library…** (3), a flat button in the group's header with
+  `list-add-symbolic`, opens [pairing](#pairing-with-a-library) over this dialog; when
+  pairing ends well, both close.
+- Switching is not done here: it is the library button's.
+
+#### A library's page
+
+Pushed, titled with the library's name (4).
+
+- **"Signed In As"** (5), an `AdwActionRow` in the `property` style: "Robin · Editor".
+- **"Address"** (6): the address in use, or the first one kept while none is. With
+  more than one kept it is an `AdwExpanderRow` whose rows are every address the
+  library gave, the one in use with `object-select-symbolic`; the text of each can be
+  selected.
+- **"This Computer's Name"** (7), an `AdwEntryRow` with its apply button, holding the
+  name the library has for this computer. Applying saves it to that library, shown or
+  not, with a spinner in the button's place. A failure leaves what was typed, puts
+  the row in the `error` style and says in the dialog's toast "Atelier did not
+  answer" or "Atelier can't use that name. Try another."
+- **A library that needs pairing again** (8) has, in place of the name's row, a row
+  "This computer is no longer paired" with the button "Pair Again…", which opens
+  pairing at step 1.
+- **Forget This Library…** (9), a button row in the `destructive-action` style in a
+  group of its own at the foot, asks in an `AdwAlertDialog`: "Forget Atelier?", "This
+  computer will no longer be paired with it. Nothing in the library is deleted. To
+  come back you need a new link.", "Cancel" and the destructive "Forget" (10). While
+  files are being added to that library the body ends "The 12 files still being
+  added to it will not be added."
+  - Forgetting pops the page and says in a toast "Atelier forgotten". When the
+    library could not be told, the toast says instead "Atelier couldn't be told. This
+    computer stays in its list of devices until someone removes it."
+  - When it fails, nothing is forgotten and the toast says "Couldn't forget Atelier".
+  - Forgetting the library being shown shows the library on this computer, at the
+    place it was left.
+
+### A paired library's states
+
+([libraries-states](mockups/gnome/libraries-states.png)) A paired library runs on
+another computer, so [the starting states](#starting) are not its own. In their
+place:
+
+| State | The content shows |
+|---|---|
+| Connecting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinnerPaintable` and "Connecting to Atelier…" (1) |
+| No answer, with nothing on screen | `AdwStatusPage`, `network-offline-symbolic`: "Can't Reach Atelier", "Nothing answered at 100.101.12.7, port 4673", a suggested pill "Try Again" (2). The app goes on trying by itself |
+| The connection is lost with a grid on screen | The grid stays under an `AdwBanner`, "Atelier cannot be reached. Trying again…", with no button (3). It goes when the library answers |
+| The library no longer accepts this computer | `AdwStatusPage`, `computer-symbolic`: "This Computer Is No Longer Paired", "Atelier stopped accepting it. It may have been removed from the library's devices.", a suggested pill "Pair Again…" and the button "Forget This Library…" (4) |
+| This computer no longer holds its token for the library | The same page, with "This computer no longer has its key for Atelier." as its body (5) |
+| The keyring cannot be read | `AdwStatusPage`, `dialog-password-symbolic`: "Unlock Your Keyring to Open Atelier", "Hoard keeps its key for Atelier in your keyring, which is locked or cannot be read.", "Try Again" (6) |
+| The library refuses the connection otherwise | `AdwStatusPage`, `dialog-warning-symbolic`: "Couldn't Open Atelier", "The library answered in a way Hoard didn't understand". The app goes on trying |
+
+- In every one of them the sidebar keeps its header, so the library button and the
+  main menu are in reach; the places are listed as far as they were read and are
+  unavailable, as are Add, search and View Options. Library Settings is absent from
+  the main menu, as with any library that cannot be shown.
+- **Pair Again…** opens [pairing](#pairing-with-a-library). A link of that library
+  replaces its pairing and the page gives way to the library. A link of another
+  library pairs that one and shows it, and this one stays as it was.
+- **Forget This Library…** asks as [its page](#a-librarys-page) does.
+- Tiles already loaded stay, and the viewer says "Couldn't Load This Item" for what
+  it cannot fetch, as for the library on this computer.
+
+### Libraries in a narrow window
+
+([libraries-narrow](mockups/gnome/libraries-narrow.png)) Under 700 sp the sidebar is
+behind its button, and the library button is at the head of it as it is in a wide
+window (1); the content's header names the place alone. The popover is the same. The
+pairing dialog and the Libraries dialog fill the window, as libadwaita's dialogs do
+under 450 sp (2). The status pages are as above.
+
+### Starting copy of Libraries
+
+| Where | Copy |
+|---|---|
+| The library button's tooltip | Libraries |
+| The popover and the dialog | On This Computer; Needs pairing again; Pair with Another Library…; Manage Libraries |
+| Pairing | Pair with a Library; Pairing Link; Continue; Pair with Atelier?; Library; Address; You Will Be; You Will Join As; This Computer's Name; Pair; Paired with Atelier |
+| A library's page | Signed In As; Address; This Computer's Name; Pair Again…; Forget This Library… |
+| The upload line of another library | Adding 12 files to Atelier |
+
 ## The main menu
 
 ([menus](mockups/gnome/menus.png) (1 to 3)) A `GtkPopoverMenu` from the button at the
@@ -5752,7 +5977,7 @@ end of the sidebar's header, F10:
 There is no Quit ([Background and quitting](#background-and-quitting)). M3 adds, above
 Preferences, Manage Tags, which shows [the tag manager](#the-tag-manager) for someone
 who may create or manage tags, then [Library Settings](#library-settings), for
-everyone, and Libraries. With Library Settings built, Share With Other Devices is
+everyone, and Libraries, which opens [the Libraries dialog](#the-libraries-dialog). With Library Settings built, Share With Other Devices is
 there for everyone and opens Library Settings at [Add a Device](#add-a-device), and
 for an admin the button and the Library Settings item carry
 [the sign of problems](#the-sign-outside).
@@ -5929,6 +6154,13 @@ desktop.
   `AdwPreferencesDialog` with five pushed pages and its toasts over a pushed page; an
   `AdwEntryRow`'s apply button beside the `error` style; an `AdwExpanderRow` with two
   buttons at its end; and an `AdwBanner` inside a preferences dialog's page.
+- Of [Libraries](#libraries), designed and not built, nothing has been seen: a
+  `GtkMenuButton` as the title of the sidebar's header, with a long name, in both
+  header styles; a `GtkListBox` and buttons in its popover with the keyboard; an
+  `AdwDialog` presented over an `AdwPreferencesDialog`; reading the clipboard as a
+  dialog opens under Wayland; what the desktop does with a `hoard://` link when the
+  Flatpak is installed, and when the development copy is too; and libsecret inside
+  the Flatpak ([gnome.md](gnome.md#tokens)).
 - Of [Fields](#fields), designed and not built: a drag to reorder rows inside an
   `AdwPreferencesGroup` in a dialog, and an `AdwEntryRow` that is also a drag source.
 - Of [layouts](#layouts), designed and not built, nothing has been seen: whether

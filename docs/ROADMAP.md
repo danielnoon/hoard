@@ -254,7 +254,7 @@ Built from `design-gnome-collections`
 - [x] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
   with its `restore`, `POST /api/collections/delete`, and a collection's
   `collection_count`.
-- [ ] `vm-filing` (medium; after `file-items` and `vm-selection-edits`): filing a
+- [x] `vm-filing` (medium; after `file-items` and `vm-selection-edits`): filing a
   selection and one item with its undo, and the viewer's `file` and `unfile`
   ([core.md](design/core.md#collections)); their commands in the developer client.
 - [ ] `vm-item-order` (large; after `vm-filing`): the order of a regular collection's

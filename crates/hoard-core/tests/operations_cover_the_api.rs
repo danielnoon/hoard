@@ -12,8 +12,8 @@ use hoard_api::{
     CollectionsMove, CollectionsQuery, CommitRequest, DeviceChange, FieldChange, FieldId,
     FieldType, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
     ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope,
-    Selection, SelectionChange, SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsQuery,
-    UseCode, UserChange,
+    Selection, SelectionChange, SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsDelete,
+    TagsMove, TagsQuery, UseCode, UserChange,
 };
 use hoard_core::api::{ApiClient, GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 use hoard_core::http::{
@@ -194,6 +194,7 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
             client
                 .tags(TagsQuery {
                     parent: None,
+                    text: None,
                     offset: 0,
                     limit: 1,
                     until: None,
@@ -219,6 +220,8 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
         "get_tag" => drop(client.tag(tag).await),
         "change_tag" => drop(client.change_tag(tag, TagChange::default()).await),
         "delete_tag" => drop(client.delete_tag(tag).await),
+        "move_tags" => drop(client.move_tags(TagsMove::default()).await),
+        "delete_tags" => drop(client.delete_tags(TagsDelete::default()).await),
         "list_tag_items" => drop(client.tag_items(tag, grid).await),
         "change_item_tags" => drop(
             client

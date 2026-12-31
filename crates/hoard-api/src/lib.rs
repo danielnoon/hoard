@@ -879,6 +879,18 @@ pub struct Tag {
     /// How many untrashed items the caller sees carry the tag or any tag beneath it,
     /// each counted once.
     pub item_count: u64,
+    /// How many untrashed, ready items the caller sees carry the tag itself; 0 from a
+    /// server that answered before it was added.
+    #[serde(default)]
+    pub own_item_count: u64,
+    /// Whether any item at all carries the tag itself, trashed, processing and hidden
+    /// ones included; false from a server that answered before it was added.
+    #[serde(default)]
+    pub in_use: bool,
+    /// How many tags are directly beneath it; 0 from a server that answered before it
+    /// was added.
+    #[serde(default)]
+    pub child_count: u64,
 }
 
 /// One tag as a list of children shows it.
@@ -890,6 +902,17 @@ pub struct TagSummary {
     pub aliases: Vec<String>,
     /// As `Tag::item_count`.
     pub item_count: u64,
+    /// As `Tag::child_count`.
+    #[serde(default)]
+    pub child_count: u64,
+    /// In a range by `text`, the tag's ancestors from the root, nearest last; left out at
+    /// the root, and of a list of children.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<TagRef>,
+    /// In a range by `text`, the best alias that matched, when the name did not; left out
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
 }
 
 /// What a request for a range of tags asks for, in the query string.
@@ -900,6 +923,11 @@ pub struct TagsQuery {
     /// The tag whose children to list; the top-level tags when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<TagId>,
+    /// Lists instead the tags, anywhere in the tree, with a name or alias that matches the
+    /// text as suggestions match it. At most 128 characters; blank is an empty range. Not
+    /// with `parent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     /// How many tags to skip from the start of the order. Defaults to 0.
     #[serde(default)]
     pub offset: u32,
@@ -912,7 +940,8 @@ pub struct TagsQuery {
     pub until: Option<i64>,
 }
 
-/// A range of a tag's children, or of the top-level tags, ordered by lowercase name.
+/// A range of a tag's children, of the top-level tags, or of those a text matches,
+/// ordered by lowercase name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct TagRange {
     /// How many tags the list holds, as of `until`.
@@ -1010,6 +1039,81 @@ pub struct TagChange {
     /// Aliases to remove; one the tag does not have changes nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove_aliases: Vec<String>,
+}
+
+/// What `PATCH /api/tags` does: it moves several tags, with `tags` and `parent`, or puts
+/// them back where they were, with `restore` alone. All or none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagsMove {
+    /// The tags to move, at most 100,000 ([`SELECTION_IDS`]); one named twice is moved
+    /// once, and one beneath another named moves with that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<TagId>>,
+    /// The tag to put them under; null for the root. Required with `tags`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<TagId>)]
+    pub parent: Option<Option<TagId>>,
+    /// The `was` of an earlier move: each tag goes back under its parent. Alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<Vec<TagPlace>>,
+}
+
+/// Where a tag is in the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagPlace {
+    pub id: TagId,
+    /// The tag it is under; null at the root.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub parent: Option<TagId>,
+}
+
+/// What a move of several tags did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagsMoved {
+    /// Every tag whose parent the write changed, with the one it had. Sent back as
+    /// `restore` of a [`TagsMove`], they undo it.
+    pub was: Vec<TagPlace>,
+}
+
+/// What `POST /api/tags/delete` deletes: each tag named, whose children go to its nearest
+/// ancestor that is not deleted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagsDelete {
+    /// At most 100,000 ([`SELECTION_IDS`]). One that is no tag is passed over.
+    pub tags: Vec<TagId>,
+    /// Delete nothing when an item carries one of them, or one holds a tag not named.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub if_unused: bool,
+}
+
+/// The tag that has a refused name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TakenBy {
+    pub id: TagId,
+    pub name: String,
+    /// The alias of its that the name is; null when it is its name.
+    pub alias: Option<String>,
+    /// Its ancestors from the root, nearest last; empty at the root.
+    pub path: Vec<TagRef>,
+}
+
+/// What keeps tags from being deleted as unused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TagsInUse {
+    /// The distinct untrashed, ready items the caller sees that carry one of them itself.
+    pub items: u64,
+    /// Whether other items carry one: trashed, processing or hidden.
+    pub more: bool,
+    /// The tags directly beneath them that are not named.
+    pub children: u64,
 }
 
 /// A tag named by its ID (a JSON number), or by a name or alias (a JSON string).
@@ -1921,6 +2025,15 @@ pub struct ApiError {
     /// to where the name is taken; left out otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<CollectionId>,
+    /// For `name_taken` of a tag's name or alias, the tag that has it; left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_by: Option<TakenBy>,
+    /// With `taken_by`, the name or alias refused, as the request gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+    /// For `tags_in_use`, what uses the tags; left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_use: Option<TagsInUse>,
 }
 
 /// A mistake in a query, and where it is.
@@ -2326,6 +2439,8 @@ pub enum ErrorCode {
     UploadTooLarge,
     /// An upload named by a commit has not received all its bytes.
     UploadIncomplete,
+    /// Tags asked to be deleted only if unused are in use; `in_use` says how.
+    TagsInUse,
     /// The request's content type is not the one the operation takes.
     UnsupportedMediaType,
     /// The request does not name a tus version the server speaks.
@@ -2358,6 +2473,26 @@ mod tests {
 
     /// A date is an integer, and an integer is also a decimal: a validating client must
     /// accept it by one branch at least, which a `oneOf` of both would refuse.
+    #[test]
+    fn a_tag_from_an_older_server_has_no_counts_of_its_own() {
+        let tag: Tag = serde_json::from_value(json!({
+            "id": 1, "name": "a", "aliases": [], "parent": null, "path": [], "item_count": 2,
+        }))
+        .unwrap();
+        assert_eq!(
+            (tag.own_item_count, tag.in_use, tag.child_count),
+            (0, false, 0)
+        );
+        let summary: TagSummary = serde_json::from_value(json!({
+            "id": 1, "name": "a", "aliases": [], "item_count": 2,
+        }))
+        .unwrap();
+        assert_eq!(
+            (summary.child_count, summary.path, summary.alias),
+            (0, vec![], None)
+        );
+    }
+
     #[test]
     fn a_field_values_schema_is_any_of_its_branches() {
         use utoipa::PartialSchema;
@@ -2462,6 +2597,9 @@ mod tests {
             message: "no".to_owned(),
             mistakes: vec![],
             collection: None,
+            taken_by: None,
+            refused: None,
+            in_use: None,
         };
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
@@ -2481,6 +2619,9 @@ mod tests {
                 unfinished: false,
             }],
             collection: None,
+            taken_by: None,
+            refused: None,
+            in_use: None,
         };
         let json = json!({
             "code": "invalid_query",

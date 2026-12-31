@@ -2455,12 +2455,12 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 
 | Operation | Requires | Answers |
 |---|---|---|
-| `GET /api/tags` | `view` | A range of the top-level tags, or with `?parent={id}` of that tag's children, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `tags`, each with its aliases and item count. `not_found` for a parent that is no tag |
+| `GET /api/tags` | `view` | A range of the top-level tags, or with `?parent={id}` of that tag's children, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `tags`, each with its aliases, item count and `child_count`. `not_found` for a parent that is no tag. With `?text=`, a range of [the matching tags](#managing-tags) |
 | `GET /api/tags/suggestions` | `view` | The tags that complete `?text=`, as an array of `TagSuggestion` (`id`, `name`, `alias` when an alias matched, `parent` as `{id, name}` or null, `item_count`, `matched`: the run's start and end in bytes in the alias or name matched), at most `limit` (1 to 50, default 8). Blank text is an empty list; `invalid_request` for a `limit` outside 1 to 50, no `text` or one over 128 characters |
 | `POST /api/tags` | `create_tags_and_collections` | 201 with the `Tag` made at the root, or under `parent`; `name_taken` for a name or alias any tag has; `invalid_request` for an empty, over-long or control-character name, or a parent that is no tag |
-| `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last) and item count |
-| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. Smart collections' queries follow a new name and a removed alias ([Collections](#collections)). A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken` |
-| `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root |
+| `GET /api/tags/{id}` | `view` | The `Tag`: name, aliases (by lowercase), parent, path from the root (ancestors, nearest last), item count, and [what a tag manager asks](#managing-tags): `own_item_count`, `in_use`, `child_count` |
+| `PATCH /api/tags/{id}` | `manage_tags` | Renames (`name`), moves (`parent`: an ID, or null for the root) and adds and removes aliases, all or none, applied in the order aliases removed, name, aliases added, parent; the `Tag`. Smart collections' queries follow a new name and a removed alias ([Collections](#collections)). A parent that is the tag itself, beneath it, or no tag is `invalid_request`; a name or alias another tag has is `name_taken`, which [says who has it](#managing-tags) |
+| `DELETE /api/tags/{id}` | `manage_tags` | 204; the tag is removed from every item and its children move to its parent, or the root. Items' changed dates stay |
 | `GET /api/tags/{id}/items` | `view` | A grid of the untrashed, ready items carrying that tag itself, not its descendants, as `GridRange` (with `only=ids`, [`GridIds`](#many-items-at-once)), in any field sort or random, `added:desc` by default; the snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such tag |
 | `PATCH /api/items/{id}/tags` | `edit_items` | `add` (tag IDs, or names matched against names and aliases) then `remove` (tag IDs), all or none; the item's tags (`TagRef`, by lowercase name). A name no tag has makes a tag at the root, which also needs `create_tags_and_collections` (403, nothing applied, otherwise). An item the caller does not see is `not_found` |
 
@@ -2468,7 +2468,8 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
   publish `tags_changed` with the device once their write commits; a refused one
   (`name_taken`, `not_found`, `invalid_request`) publishes nothing
   ([Events](#events)). A `PATCH` that rewrote a smart collection's query publishes
-  `collections_changed` after `tags_changed`.
+  `collections_changed` after `tags_changed`, and a `DELETE` that took the tag off items
+  [`items_changed`](#managing-tags) after it.
 - **Item counts** (`item_count`, on a tag and on every tile of a list) are the number of
   distinct untrashed, [ready](#items) items the caller sees that carry the tag or any tag beneath it, so
   a count never betrays a sensitive item. The counts of a range of tags are read in one
@@ -2543,47 +2544,55 @@ case folding, uppercase then lowercase ([data-model.md](data-model.md#tags)); a 
 
 #### Managing tags
 
-Designed by `design-gnome-tags` on 2026-12-28 for [interaction.md](interaction.md#tags),
-and **not built**: the slices that build it write the exact schemas here and measure
-it. Everything above this heading under Tags is built, and changes only where this
-says so.
+Designed by `design-gnome-tags` on 2026-12-28 for [interaction.md](interaction.md#tags).
+Built by `manage-tags`, all but the merge, which is **not built**: `merge-tags` builds it
+and measures it.
 
 | Operation | Requires | Answers |
 |---|---|---|
-| `GET /api/tags?text=` | `view` | A range, by `offset` and `limit` as the list of children, of the tags anywhere in the tree with a name or alias that matches the text as [suggestions](#tags) match it, in name order, each as a tag of a list with its `path` and, when an alias matched and the name did not, that `alias`. `text` and `parent` together, and a text over 128 characters, are `invalid_request`; blank text is an empty range |
-| `PATCH /api/tags` (`move_tags`) | `manage_tags` | Body `{"tags": [id, …], "parent": id or null}`: moves them under `parent`, or to the root, all or none. A tag named that is beneath another tag named moves with that one and is not moved itself. 200 with `was`: `[{"id": …, "parent": …}, …]`, the tags whose parent changed, each with the one it had. Or body `{"restore": was}`, which puts each back. A parent that is one of them or beneath one of them, a `restore` that would put a tag under itself or a tag beneath it, and a tag named twice in a `restore`, are `invalid_request`; a tag named or a parent that is no tag, for `restore` too, is `not_found` with nothing applied (owner, 2026-12-31, as for collections) |
-| `POST /api/tags/merge` (`merge_tags`) | `manage_tags` | Body `{"tags": [id, …], "into": id}`: merges each into `into` as [data-model.md](data-model.md#tags) says, in one write. 200 with the `Tag` merged into. `into` among `tags`, or beneath one of them, is `invalid_request`; a tag that is none, `into` too, is `not_found` with nothing applied |
-| `POST /api/tags/delete` (`delete_tags`) | `manage_tags` | Body `{"tags": [id, …], "if_unused": bool}`: deletes each as `DELETE /api/tags/{id}` deletes one, in one write; the children of a deleted tag move to its nearest ancestor that is not deleted, or the root. 204. An ID that is no tag is passed over. With `if_unused`, when any of them is carried by an item or holds a tag that is not itself named, nothing is deleted and the answer is 409 `tags_in_use`, a new code, with `in_use`: `items` (the distinct untrashed, ready items the caller sees that carry one of them itself), `more` (whether other items carry one: trashed, processing or hidden) and `children` (the tags directly beneath them that are not named) |
+| `GET /api/tags?text=` | `view` | A `TagRange` (`total`, `offset`, `until`, `tags`), by `offset`, `limit` and `until` as [the list of children](#tags), of the tags anywhere in the tree with a name or alias that matches the text as [suggestions](#tags) match it, by folded name and then ID. Each is a `TagSummary` (`id`, `name`, `aliases`, `item_count`, `child_count`) with its `path` (`[{"id", "name"}, …]` from the root, left out at the root) and, when an alias matched and the name did not, `alias`, the best of those that matched. `text` with `parent`, and a text over 128 characters after trimming, are `invalid_request`; blank text, and marks alone, is an empty range |
+| `PATCH /api/tags` (`move_tags`) | `manage_tags` | Body, a `TagsMove`, `{"tags": [id, …], "parent": id or null}`: moves them under `parent`, or to the root, all or none. A tag named that is beneath another tag named moves with that one and is not moved itself; one named twice is moved once. 200 with `TagsMoved`, `{"was": [{"id": id, "parent": id or null}, …]}`: the tags whose parent changed, each with the one it had. Or body `{"restore": was}`, which puts each back and answers `was` in turn. `not_found`: a tag named, a parent, or a parent in a `restore`, that is no tag (owner, 2026-12-31, as for collections). `invalid_request`: a parent that is one of them or beneath one; a `restore` whose whole outcome has a tag beneath itself; a tag named twice in a `restore`; `tags` with no `parent`; `restore` beside another member; neither form; an unknown field. Its body may be `SELECTION_BODY`, since a `was` can name 100,000 tags |
+| `POST /api/tags/merge` (`merge_tags`) | `manage_tags` | **Not built.** Body `{"tags": [id, …], "into": id}`: merges each into `into` as [data-model.md](data-model.md#tags) says, in one write. 200 with the `Tag` merged into. `into` among `tags`, or beneath one of them, is `invalid_request`; a tag that is none, `into` too, is `not_found` with nothing applied |
+| `POST /api/tags/delete` (`delete_tags`) | `manage_tags` | Body, a `TagsDelete`, `{"tags": [id, …], "if_unused": bool}` (false when left out): deletes each as `DELETE /api/tags/{id}` deletes one, in one write; the children of a deleted tag move to its nearest ancestor that is not deleted, or the root. 204. An ID that is no tag, and one named twice, are passed over. With `if_unused`, when any of them is carried by an item or holds a tag that is not itself named, nothing is deleted and the answer is 409 `tags_in_use` with `"in_use": {"items": n, "more": bool, "children": n}`: the distinct untrashed, ready items the caller sees that carry one of them itself, whether other items carry one (trashed, processing or hidden), and the tags directly beneath them that are not named |
 
-- **At most `hoard_api::SELECTION_IDS` tags** to a request, and more is
-  `invalid_request`.
+- **At most `hoard_api::SELECTION_IDS` tags** to a request, named twice or not, and more
+  is `invalid_request`.
 - **A `Tag` also answers** `own_item_count`, the untrashed, ready items the caller
   sees that carry the tag itself; `in_use`, whether any item at all carries it,
   trashed, processing and hidden ones included; and `child_count`, the tags directly
-  beneath it. A tag of a list answers `child_count` too, for a tree's expander.
+  beneath it. A tag of a list answers `child_count` too, for a tree's expander. The
+  `child_count` of a range is one grouped query. A client reads an older server's answer
+  without them as 0 and false.
+- **The text range** and suggestions read and match the names by one function
+  (`tags::matches`), so that they cannot come to differ. The range sorts every match, then
+  reads paths, aliases and counts for its page's tags alone. Its `until` is the greatest
+  tag ID among the matches when first read.
 - **`name_taken` says who has the name**, from `POST /api/tags` and `PATCH
-  /api/tags/{id}`: `taken_by`, `{"id": …, "name": …, "alias": …, "path": […]}`, the tag, the
-  alias when the name is one of its aliases and not its name, and its path from the
-  root as a `Tag` answers it; with `refused`, the name or alias refused, as the request
-  gave it.
+  /api/tags/{id}` (its name and its added aliases): `taken_by`,
+  `{"id": …, "name": …, "alias": …, "path": […]}`, the tag, the alias (null when the name
+  is its name) and its path from the root as a `Tag` answers it; and `refused`, the name
+  or alias refused, as the request gave it.
 - **A merge's pairs.** An item that carries both tags keeps the pair of `into` as it
   is. Any other pair moves to `into` with who added it and when. Every item whose
   pairs changed has its changed date and changed by set.
 - **A merge's names.** The merged tag's name and aliases become aliases of `into`;
   the one namespace has no clash to refuse, since they were the merged tag's.
-- **Announced.** Each publishes `tags_changed` once when its write commits; a merge
-  and a deletion that took a tag off items, one tag's through `DELETE /api/tags/{id}`
-  too, publish `items_changed` as well, `many` above 500. It names no tag (owner's
-  choice, 2026-12-31): `places` holds All, the Inbox and the Trash alone, as a
-  [filing's](#arranging-and-filing-many), and a client reads any `items_changed` as maybe
-  changing a tag's grid. A deletion leaves the items' changed dates as they are.
+- **Announced.** A move, a restore and a deletion each publish `tags_changed` once when
+  their write commits; one refused, or that changed nothing, publishes nothing. A
+  deletion that took a tag off items, one tag's through `DELETE /api/tags/{id}` too,
+  publishes `items_changed` as well, by
+  [the rules of a change over a selection](#many-items-at-once) (`selection::Changed`):
+  the sensitive items apart, processing ones in none, `many` above 500. A merge is to
+  publish the same. The notice names no tag (owner's choice, 2026-12-31): `places` holds
+  All, the Inbox and the Trash alone, as a [filing's](#arranging-and-filing-many), and a
+  client reads any `items_changed` as maybe changing a tag's grid. A deletion leaves the
+  items' changed dates as they are.
 - **Budget** (owner's choice, 2026-12-31), judged by medians: in a library of 100,000
   items, a top level of 10,000 tags read whole with its counts, which the tag manager
   does ([core.md](core.md#tags)), within 1 s, and a `?text=` range of 100 over 10,000 tags
   within 100 ms; in one of 1,000,000, a merge and a deletion of a tag that 100,000 items
-  carry within 5 s each. The two lists are measured at 1,000,000 too, for the record. The
-  building slices write the figures here. Where the top level takes more than its second,
-  the slice returns to the owner before building on it.
+  carry within 5 s each. The two lists are measured at 1,000,000 too, for the record.
+- **Measured.** MEASURED
 
 ### Collections
 
@@ -3222,9 +3231,11 @@ Every response whose status is not a success has a JSON body of one shape,
 - `message` is English for developers and logs. It is not stable and never shown to
   users: clients choose what to show from the code, through the
   [strings catalog](strings.md).
-- `invalid_query` also carries `mistakes`, and `name_taken` from a move of [several
+- `invalid_query` also carries `mistakes`; `name_taken` from a move of [several
   collections](#several-collections-at-once) carries `collection`, the ID of one the
-  request moved to where the name is taken. Both are left out otherwise.
+  request moved to where the name is taken; `name_taken` for a tag's name or alias
+  carries `taken_by` and `refused`, and `tags_in_use` carries `in_use`
+  ([Managing tags](#managing-tags)). Each is left out otherwise.
 - Each code has exactly one status, set in one place (`ApiFailure::status` in
   `hoard-server`). The codes so far:
 
@@ -3239,6 +3250,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `name_taken` | 409 | Another user has the name, ignoring ASCII case, or another tag has the name or alias, or another collection in the same parent has the name, or another field has the key or name, or a field has another choice of the name, by Unicode case folding (uppercase, then lowercase) |
 | `invalid_query` | 400 | The query of a search or of a smart collection has mistakes, which the error's `mistakes` list in order of position, each with its byte span, reason and whether it is unfinished ([Search](#search)) |
 | `in_use` | 409 | A field's type cannot change, or a choice cannot be removed, while items have values for the field or use the choice |
+| `tags_in_use` | 409 | Tags asked to be deleted only if unused are carried by items or hold tags not named ([Managing tags](#managing-tags)) |
 | `busy`, `not_empty` (designed, not built: [Export and import from the app](#export-and-import-from-the-app)) | 409 | An export or an import is running; the library is not empty enough to take an import |
 | `no_space` (designed) | 507 | The work would not fit on the disk; the error carries `needed` and `free`, in bytes |
 | `not_an_export`, `incomplete`, `update_server` (designed) | 422 | The folder is no export, is one that was not finished, or was made by a newer Hoard |
@@ -3371,7 +3383,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted. `version_refused` is the same for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
-  | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
+  | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, several at once too, a deleted tag leaving its items, which [`items_changed`](#managing-tags) tells of too); a client reads again what it shows of tags |
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
   | `slideshows_changed` (designed, not built: [Slideshows](#slideshows)) | `device`: a saved slideshow was saved, changed, renamed or deleted, or lost or had rewritten what it names |
   | `problems_changed`, `people_changed`, `devices_changed`, `library_changed` (designed, not built: [Library settings](#library-settings)) | `count`, the library's failed jobs, to the streams of those who may administer; `device`: users, devices or invites changed, to the same streams; `device`: a device of the receiving user was added, renamed or removed; `device`: the library was renamed, to every stream |
@@ -4104,7 +4116,7 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code`; and what [proves the library](auth.md#proving-the-library): `Challenge`, `proof`, and `StrangerKeys`, the keys that answer for devices the library does not know |
 | `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `items::selection` has a [change over many items](#many-items-at-once): `resolve` (a selection to a condition over `items`), `change_state`, `Edited` (the items an edit writes by), `edited_in_order` (those in a grid's order), `summarise`, and `Changed`, what a change did and its notices. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
-| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `add_over` and `remove_over` for a selection's, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
+| `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `text_range`, `change`, `arrange`, `delete` and `delete_many` of the tree, `change_item` and `of_item` for an item's tags, `add_over` and `remove_over` for a selection's, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included), `set_over` and `restore_over` (the edits of a selection's) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
 | `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
 | `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `file_over`, `unfile_over` and `refile` for a selection's filing, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |

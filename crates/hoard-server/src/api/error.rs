@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use hoard_api::{ApiError, CollectionId, ErrorCode, QueryMistake};
+use hoard_api::{ApiError, CollectionId, ErrorCode, QueryMistake, TagsInUse, TakenBy};
 
 /// A failed request. A handler returns `Result<_, ApiFailure>`; the response is the
 /// status for its code and an [`ApiError`] body.
@@ -13,6 +13,9 @@ pub struct ApiFailure {
     message: String,
     mistakes: Vec<QueryMistake>,
     collection: Option<CollectionId>,
+    /// Who has a refused name, and the text refused.
+    taken: Option<Box<(TakenBy, String)>>,
+    in_use: Option<Box<TagsInUse>>,
     /// Headers the response carries besides those its status brings.
     headers: Vec<(HeaderName, HeaderValue)>,
 }
@@ -32,6 +35,8 @@ impl ApiFailure {
             message: message.into(),
             mistakes: Vec::new(),
             collection: None,
+            taken: None,
+            in_use: None,
             headers: Vec::new(),
         }
     }
@@ -39,6 +44,18 @@ impl ApiFailure {
     /// The error names this collection, one a move of several was refused for.
     pub fn with_collection(mut self, collection: CollectionId) -> ApiFailure {
         self.collection = Some(collection);
+        self
+    }
+
+    /// The error names the tag that has the name `refused`.
+    pub fn with_taken(mut self, taken_by: TakenBy, refused: String) -> ApiFailure {
+        self.taken = Some(Box::new((taken_by, refused)));
+        self
+    }
+
+    /// The error says what uses the tags.
+    pub fn with_in_use(mut self, in_use: TagsInUse) -> ApiFailure {
+        self.in_use = Some(Box::new(in_use));
         self
     }
 
@@ -55,6 +72,8 @@ impl ApiFailure {
             message: "the query has mistakes".into(),
             mistakes,
             collection: None,
+            taken: None,
+            in_use: None,
             headers: Vec::new(),
         }
     }
@@ -74,6 +93,7 @@ impl ApiFailure {
             | ErrorCode::InUse
             | ErrorCode::NotTrashed
             | ErrorCode::ResultChanged
+            | ErrorCode::TagsInUse
             | ErrorCode::UploadIncomplete => StatusCode::CONFLICT,
             ErrorCode::OffsetMismatch => StatusCode::CONFLICT,
             ErrorCode::CodeUsed
@@ -125,11 +145,15 @@ impl From<crate::network::OpenError> for ApiFailure {
 impl IntoResponse for ApiFailure {
     fn into_response(self) -> Response {
         let status = self.status();
+        let (taken_by, refused) = self.taken.map(|taken| *taken).unzip();
         let body = ApiError {
             code: self.code,
             message: self.message,
             mistakes: self.mistakes,
             collection: self.collection,
+            taken_by,
+            refused,
+            in_use: self.in_use.map(|in_use| *in_use),
         };
         let mut response = (status, Json(body)).into_response();
         response.headers_mut().extend(self.headers);
@@ -179,6 +203,7 @@ mod tests {
             (ErrorCode::PortInUse, StatusCode::CONFLICT),
             (ErrorCode::NotSharing, StatusCode::CONFLICT),
             (ErrorCode::InUse, StatusCode::CONFLICT),
+            (ErrorCode::TagsInUse, StatusCode::CONFLICT),
             (ErrorCode::CodeUsed, StatusCode::GONE),
             (ErrorCode::CodeExpired, StatusCode::GONE),
             (ErrorCode::OffsetMismatch, StatusCode::CONFLICT),

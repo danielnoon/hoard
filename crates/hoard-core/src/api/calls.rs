@@ -9,7 +9,8 @@ use hoard_api::{
     ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
     ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, SelectionSummary,
     ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId, TagRange, TagRef,
-    TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
+    TagSuggestion, TagSuggestionsQuery, TagsDelete, TagsMove, TagsMoved, TagsQuery, TrashEmptying,
+    UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -56,6 +57,8 @@ pub const OPERATIONS: &[&str] = &[
     "events",
     "list_tags",
     "suggest_tags",
+    "move_tags",
+    "delete_tags",
     "make_tag",
     "get_tag",
     "change_tag",
@@ -331,7 +334,8 @@ impl ApiClient {
         self.call(Get, &path, None).await
     }
 
-    /// `list_tags`: a range of the top-level tags, or of one tag's children.
+    /// `list_tags`: a range of the top-level tags, of one tag's children, or of the tags a
+    /// text matches.
     pub async fn tags(&self, query: TagsQuery) -> Result<TagRange, ClientError> {
         self.call(Get, &with_query("/api/tags", &query)?, None)
             .await
@@ -365,6 +369,18 @@ impl ApiClient {
     /// `delete_tag`
     pub async fn delete_tag(&self, id: TagId) -> Result<(), ClientError> {
         self.call_empty(Delete, &format!("/api/tags/{id}"), None)
+            .await
+    }
+
+    /// `move_tags`: moves several tags in one write, or puts back those of an earlier
+    /// answer with `restore`.
+    pub async fn move_tags(&self, request: TagsMove) -> Result<TagsMoved, ClientError> {
+        self.call(Patch, "/api/tags", json_body(&request)?).await
+    }
+
+    /// `delete_tags`: deletes several tags.
+    pub async fn delete_tags(&self, request: TagsDelete) -> Result<(), ClientError> {
+        self.call_empty(Post, "/api/tags/delete", json_body(&request)?)
             .await
     }
 

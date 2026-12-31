@@ -375,6 +375,9 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `DELETE /api/uploads/{id}` | `edit_items` | tus termination: removes the upload and its bytes; 204 |
 | `GET /api/items/{id}/files/{blob}` | `view` | One of the item's files, byte for byte, with single-range requests; `HEAD` too ([server.md](server.md#media)) |
 | `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` for an item that has none, and for a processing item until it is made |
+| `GET /api/tags?text=` | `view` | The tags anywhere in the tree with a name or alias that matches the text ([server.md](server.md#managing-tags)) |
+| `PATCH /api/tags` | `manage_tags` | Moves several tags under a parent, or puts them back where they were |
+| `POST /api/tags/delete` | `manage_tags` | Deletes several tags, with `if_unused` only when none is in use (`tags_in_use`) |
 | `PATCH /api/collections` | `arrange_collections` | Moves several collections into a parent, or puts them back where they were ([server.md](server.md#several-collections-at-once)). Every collection is seen by whoever may view them |
 | `POST /api/collections/delete` | `arrange_collections` | Deletes several collections with everything beneath them; their items stay |
 | `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |

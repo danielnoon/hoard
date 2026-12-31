@@ -1132,8 +1132,8 @@ after slideshows of one view
 
 The rules every app shares for what belongs to a library as a whole (owner,
 2026-12-30, decisions
-[0204](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
-[0206](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)). Designed by
+[0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
+[0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)). Designed by
 `design-gnome-library-settings` and not built, but for sharing and adding a device,
 which M2 built in a dialog of their own. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#library-settings); Android's and Windows' are M4's

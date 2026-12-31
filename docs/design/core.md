@@ -2618,8 +2618,8 @@ until it ends, the players and their mixing.
 
 Designed for every app by `design-gnome-library-settings` on 2026-12-30
 ([interaction.md](interaction.md#library-settings), decisions
-[0204](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
-[0206](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)), and **not
+[0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
+[0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)), and **not
 built**: the signatures below are the design, and the slices that build them may
 change their spelling, not what they hold. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#library-settings)). What it asks of the library

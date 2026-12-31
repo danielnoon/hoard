@@ -128,4 +128,4 @@ and the random sequences tested (`grid/selection/tests.rs`) and against a server
 
 ## Next step
 
-The tests of both apps run locally once, then the report.
+The orchestrator's check and review, with CI's run.

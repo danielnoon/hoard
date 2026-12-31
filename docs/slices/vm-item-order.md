@@ -97,8 +97,8 @@ says otherwise.
 
 ## State
 
-Not approved yet.
+Approved by the owner, 2026-12-31. Not begun.
 
 ## Next step
 
-The owner approves the plan.
+The implementer begins at step 1 of the plan, tests first.

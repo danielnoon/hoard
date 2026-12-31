@@ -56,13 +56,15 @@ pub fn swept(
 }
 
 /// The items at the list's `runs`, as the core's first and last positions of each run:
-/// folder tiles and fillers are passed over.
+/// folder tiles and fillers are passed over, and so is what is past the end, which GTK
+/// gives for the room after the last tile.
 pub fn items_at(spaced: Spaced, runs: &[(u32, u32)]) -> Vec<(u64, u64)> {
+    let past_end = u64::from(spaced.children) + u64::from(spaced.items);
     runs.iter()
         .filter_map(|&(first, count)| {
             let (first, count) = spaced.core_range(first, count)?;
             let items = first.max(u64::from(spaced.children));
-            let end = first + count;
+            let end = (first + count).min(past_end);
             (items < end).then(|| (items, end - 1))
         })
         .collect()
@@ -81,7 +83,8 @@ pub fn list_runs(spaced: Spaced, runs: &[Run]) -> Vec<(u32, u32)> {
 /// The positions of `set`, a list's of `n_items`, as runs; the whole list is one without
 /// being gone through.
 fn runs_of(set: &gtk::Bitset, n_items: u32) -> Vec<(u32, u32)> {
-    if n_items > 0 && set.size() == u64::from(n_items) {
+    let all = u64::from(n_items);
+    if n_items > 0 && set.size() == all && set.size_in_range(0, n_items - 1) == all {
         return vec![(0, n_items)];
     }
     let Some((rest, first)) = gtk::BitsetIter::init_first(set) else {
@@ -319,6 +322,9 @@ mod tests {
             items_at(spaced, &[(1, 2), (6, 2), (11, 2)]),
             [(3, 4), (8, 9)]
         );
+        // The last row has room after its last tile, at 14.
+        assert_eq!(items_at(spaced, &[(13, 4)]), [(10, 11)]);
+        assert!(items_at(spaced, &[(15, 2)]).is_empty());
         // With no folders they are the same.
         assert_eq!(items_at(Spaced::new(0, 10, 5), &[(0, 10)]), [(0, 9)]);
     }

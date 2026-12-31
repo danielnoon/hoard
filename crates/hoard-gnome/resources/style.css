@@ -19,7 +19,7 @@ gridview.hoard-grid > child {
   padding: 0;
   margin: 0;
   background: none;
-  border-radius: 9px;
+  border-radius: 7px;
 }
 
 gridview.hoard-grid > child:focus-visible {

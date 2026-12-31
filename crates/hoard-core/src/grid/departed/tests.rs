@@ -34,6 +34,7 @@ fn tile(n: usize) -> Tile {
             duration_ms: None,
             page_count: 1,
             has_original: false,
+            sensitive: false,
             thumbnail: None,
             sort_value: None,
         },
@@ -47,8 +48,15 @@ struct Row {
     /// When it was last trashed, by the world's clock.
     trashed_at: i64,
     deleted: bool,
+    sensitive: bool,
     /// It has the tag whose grid is shown, where one is.
     tagged: bool,
+}
+
+impl Row {
+    fn state(&self) -> (bool, bool, bool, bool) {
+        (self.inbox, self.trashed, self.deleted, self.sensitive)
+    }
 }
 
 /// What the library answered to a read.
@@ -79,15 +87,30 @@ struct Read {
 
 #[derive(Debug, Clone)]
 struct Command {
+    /// Its place among all that were taken.
+    number: usize,
     change: Change,
     /// What the library made of it, once it has.
     result: Option<Result<(), StateError>>,
 }
 
+/// A change over a selection, not answered yet.
+#[derive(Debug, Clone)]
+struct Several {
+    number: usize,
+    of: Vec<usize>,
+    change: Change,
+    followed: bool,
+    /// The items the library changed, once it has.
+    changed: Option<Vec<usize>>,
+}
+
 /// A notice on the stream.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Notice {
-    n: usize,
+    items: Vec<usize>,
+    /// They are more than it names.
+    many: bool,
     device: i64,
     /// The world's clock at the change.
     at: i64,
@@ -118,6 +141,10 @@ struct World {
     reads: Vec<Read>,
     /// Each item's commands, in the order taken; only the first is with the library.
     commands: BTreeMap<usize, VecDeque<Command>>,
+    /// The number of the last command taken.
+    last: usize,
+    /// The change over a selection not answered yet: a command taken after it waits for it.
+    several: Option<Several>,
     /// The notices on the stream, in order.
     notices: VecDeque<Notice>,
     /// Another device has changed an item.
@@ -145,6 +172,7 @@ impl World {
             trashed,
             trashed_at: 0,
             deleted: false,
+            sensitive: false,
             tagged: true,
         };
         let mut world = World {
@@ -158,6 +186,8 @@ impl World {
             moved: false,
             reads: Vec::new(),
             commands: BTreeMap::new(),
+            last: 0,
+            several: None,
             notices: VecDeque::new(),
             others: false,
             limit: None,
@@ -190,6 +220,7 @@ impl World {
             .filter(|n| {
                 let row = self.rows[*n];
                 !row.deleted
+                    && (self.data.sees_sensitive || !row.sensitive)
                     && (row.tagged || !by_tag)
                     && (row.inbox || !of_the_inbox)
                     && match holds {
@@ -285,22 +316,23 @@ impl World {
 
     fn take(&mut self, n: usize, change: Change) {
         self.data.command_taken(id(n), change);
+        self.last += 1;
         self.commands.entry(n).or_default().push_back(Command {
+            number: self.last,
             change,
             result: None,
         });
         self.follow();
     }
 
-    /// The library makes the change of the item's first command.
-    fn apply(&mut self, n: usize) {
+    /// Makes `change` of a row, as the library does. Whether it changed anything.
+    fn change_row(&mut self, n: usize, change: Change) -> Result<bool, StateError> {
         self.clock += 1;
+        let sees = self.data.sees_sensitive;
         let row = &mut self.rows[n];
-        let command = self.commands.get_mut(&n).unwrap().front_mut().unwrap();
-        let was = (row.inbox, row.trashed, row.deleted);
-        let mut result = Ok(());
-        match command.change {
-            _ if row.deleted => result = Err(StateError::Gone),
+        let was = row.state();
+        match change {
+            _ if row.deleted || (row.sensitive && !sees) => return Err(StateError::Gone),
             Change::MoveToTrash => {
                 if !row.trashed {
                     row.trashed_at = self.clock;
@@ -310,17 +342,29 @@ impl World {
             Change::Restore => row.trashed = false,
             Change::MarkTriaged => row.inbox = false,
             Change::ReturnToInbox => row.inbox = true,
-            Change::DeleteForGood if !row.trashed => result = Err(StateError::NotInTrash),
+            Change::MarkSensitive => row.sensitive = true,
+            Change::MarkNotSensitive => row.sensitive = false,
+            Change::DeleteForGood if !row.trashed => return Err(StateError::NotInTrash),
             Change::DeleteForGood => row.deleted = true,
         }
-        command.result = Some(result);
-        if was != (row.inbox, row.trashed, row.deleted) {
+        Ok(was != row.state())
+    }
+
+    /// The library makes the change of the item's first command.
+    fn apply(&mut self, n: usize) {
+        let was = self.rows[n].inbox;
+        let change = self.commands[&n].front().unwrap().change;
+        let result = self.change_row(n, change);
+        let command = self.commands.get_mut(&n).unwrap().front_mut().unwrap();
+        command.result = Some(result.clone().map(|_| ()));
+        if result == Ok(true) {
             // A search for the Inbox does not tell this device's from another's.
             let (reading, inbox) = (self.data.reading.as_ref(), self.rows[n].inbox);
-            let unknown = reading.is_some_and(|read| read.q == "is:inbox") && inbox != was.0;
+            let unknown = reading.is_some_and(|read| read.q == "is:inbox") && inbox != was;
             self.others |= unknown;
             self.notices.push_back(Notice {
-                n,
+                items: vec![n],
+                many: false,
                 device: MINE,
                 at: self.clock,
                 untold: unknown,
@@ -342,18 +386,19 @@ impl World {
     fn edited(&mut self, n: usize, device: i64, change: impl FnOnce(&mut Row)) {
         self.clock += 1;
         let row = &mut self.rows[n];
-        let was = (row.inbox, row.trashed, row.deleted, row.tagged);
+        let was = (row.state(), row.tagged);
         if row.deleted {
             return;
         }
         change(row);
-        if row.trashed && !was.1 {
+        if row.trashed && !was.0.1 {
             row.trashed_at = self.clock;
         }
-        if was != (row.inbox, row.trashed, row.deleted, row.tagged) {
+        if was != (row.state(), row.tagged) {
             self.others = true;
             self.notices.push_back(Notice {
-                n,
+                items: vec![n],
+                many: false,
                 device,
                 at: self.clock,
                 untold: true,
@@ -364,7 +409,15 @@ impl World {
     /// Whether a change of another device is not met yet.
     fn others_out(&self) -> bool {
         let mut notices = self.notices.iter();
-        notices.any(|notice| notice.device == OTHER) || self.data.to_reread().next().is_some()
+        notices.any(|notice| notice.device == OTHER || notice.untold)
+            || (self.several.as_ref()).is_some_and(|several| several.changed.is_some())
+            || self.data.to_reread().next().is_some()
+    }
+
+    /// Whether the item's first command waits for a change over a selection before it.
+    fn waits(&self, n: usize) -> bool {
+        let first = self.commands[&n].front().unwrap().number;
+        (self.several.as_ref()).is_some_and(|several| several.number < first)
     }
 
     fn applied(&self, n: usize) -> bool {
@@ -394,29 +447,113 @@ impl World {
         self.follow();
     }
 
+    /// A change over the items `of` is taken, to be sent once every command taken before it
+    /// is answered; where it is `followed`, only of those the grid can follow by then.
+    fn take_several(&mut self, of: &[usize], change: Change, followed: bool) {
+        assert!(self.several.is_none());
+        self.last += 1;
+        self.several = Some(Several {
+            number: self.last,
+            of: of.to_vec(),
+            change,
+            followed,
+            changed: None,
+        });
+    }
+
+    /// Whether a command taken before the change over a selection is not answered yet.
+    fn several_waits(&self) -> bool {
+        let several = self.several.as_ref().expect("one is out");
+        let mut commands = self.commands.values().flatten();
+        commands.any(|command| command.number < several.number)
+    }
+
+    /// The library makes the change over a selection, whose notice and answer are to come.
+    fn apply_several(&mut self) {
+        assert!(!self.several_waits());
+        let mut several = self.several.take().unwrap();
+        if several.followed {
+            several.of = self.followed(&several.of);
+        }
+        let changed: Vec<usize> = (several.of.iter().copied())
+            .filter(|n| self.change_row(*n, several.change) == Ok(true))
+            .collect();
+        if !changed.is_empty() {
+            self.others = true;
+            self.notices.push_back(Notice {
+                items: changed.clone(),
+                many: false,
+                device: MINE,
+                at: self.clock,
+                untold: true,
+            });
+        }
+        several.changed = Some(changed);
+        self.several = Some(several);
+    }
+
+    /// The library makes a change over the items `of`, with nothing out before it.
+    fn change_several(&mut self, of: &[usize], change: Change) {
+        self.take_several(of, change, false);
+        self.apply_several();
+    }
+
+    /// As [`World::change_several`], but of more items than a notice or an answer names.
+    fn change_many(&mut self, of: &[usize], change: Change) {
+        self.change_several(of, change);
+        self.notices.back_mut().expect("it changed some").many = true;
+    }
+
+    /// The answer to the change over a selection comes, naming the items if `listed`.
+    fn answer_several(&mut self) {
+        self.answer_several_with(true);
+    }
+
+    fn answer_several_with(&mut self, listed: bool) {
+        let Several {
+            change, changed, ..
+        } = self.several.take().unwrap();
+        let changed = changed.expect("the library made it");
+        let result = Ok(SelectionChanged {
+            count: changed.len() as u64,
+            items: listed.then(|| changed.into_iter().map(id).collect()),
+        });
+        self.data.selection_answered(change, &result);
+        self.follow();
+    }
+
     fn named(&mut self, n: usize, device: i64) {
+        self.named_all(&[n], device);
+    }
+
+    fn named_all(&mut self, items: &[usize], device: i64) {
         let places = [ApiPlace::All, ApiPlace::Inbox, ApiPlace::Trash];
-        self.data
-            .items_changed(&[id(n)], &places, Some(device), MINE);
+        let items: Vec<ItemId> = items.iter().copied().map(id).collect();
+        self.data.items_changed(&items, &places, Some(device), MINE);
     }
 
     fn notice(&mut self) {
         let Notice {
-            n, device, untold, ..
+            items,
+            many,
+            device,
+            untold,
+            ..
         } = self.notices.pop_front().unwrap();
-        let known = self
-            .data
-            .departed_at(id(n))
-            .or(self.data.position_of(id(n)));
-        let limited = if self.data.viewers.is_empty() {
-            untold || (device == OTHER && self.data.fresh_position_of(id(n)).is_none())
-        } else {
-            (untold || device == OTHER) && known.is_none()
-        };
+        let data = &self.data;
+        let limited = many
+            || items.iter().any(|n| {
+                if data.viewers.is_empty() {
+                    untold || (device == OTHER && data.fresh_position_of(id(*n)).is_none())
+                } else {
+                    let known = data.departed_at(id(*n)).or(data.position_of(id(*n)));
+                    (untold || device == OTHER) && known.is_none()
+                }
+            });
         if limited {
             self.limit = Some(self.data.generation);
         }
-        self.named(n, device);
+        self.named_all(if many { &[] } else { &items }, device);
         self.follow();
     }
 
@@ -445,6 +582,7 @@ impl World {
                 .map(|n| self.tiles[*n].clone())
                 .collect(),
             orders: None,
+            unseen: None,
         };
         let asked = (read.generation, read.departures);
         let early = |notice: &Notice| notice.untold && notice.at <= computed.at;
@@ -552,14 +690,29 @@ impl World {
         }
     }
 
+    /// Lets every command out be made and answered, each in its turn.
+    fn answer_commands(&mut self) {
+        loop {
+            let ready = |n: &&usize| !self.waits(**n);
+            if let Some(n) = self.commands.keys().find(ready).copied() {
+                if !self.applied(n) {
+                    self.apply(n);
+                }
+                self.answer(n);
+            } else if let Some(several) = &self.several {
+                if several.changed.is_none() {
+                    self.apply_several();
+                }
+                self.answer_several();
+            } else {
+                return;
+            }
+        }
+    }
+
     /// Lets everything that is out come, then goes through the whole run.
     fn finish(&mut self) {
-        while let Some(n) = self.commands.keys().next().copied() {
-            if !self.applied(n) {
-                self.apply(n);
-            }
-            self.answer(n);
-        }
+        self.answer_commands();
         while !self.notices.is_empty() {
             self.notice();
         }
@@ -606,7 +759,7 @@ impl World {
     /// The last viewer is dropped, and the grid holds what the library does.
     fn close(&mut self) {
         let list = self.list(self.clock);
-        let moved = !self.data.departed.is_empty();
+        let moved = !self.data.departed.is_empty() || self.data.catch_up;
         let generation = self.data.generation;
         let pill = self.data.state.may_have_changed;
         self.drop_viewer();
@@ -627,22 +780,33 @@ impl World {
 
     /// Everything that can happen now to what is out.
     fn events(&self) -> Vec<Event> {
-        let commands = self.commands.keys().map(|n| match self.applied(*n) {
-            false => Event::Apply(*n),
-            true => Event::Answer(*n),
+        let commands = self.commands.keys().filter_map(|n| match self.applied(*n) {
+            false => (!self.waits(*n)).then_some(Event::Apply(*n)),
+            true => Some(Event::Answer(*n)),
+        });
+        let several = self.several.as_ref().and_then(|several| {
+            let made = several.changed.is_some();
+            let next = if made {
+                Event::AnswerSeveral
+            } else {
+                Event::ApplySeveral
+            };
+            (made || !self.several_waits()).then_some(next)
         });
         let reads = (0..self.reads.len()).map(|at| match self.reads[at].computed {
             None => Event::Compute(at),
             Some(_) => Event::Land(at),
         });
         let notice = (!self.notices.is_empty()).then_some(Event::Notice);
-        commands.chain(reads).chain(notice).collect()
+        (commands.chain(several).chain(reads).chain(notice)).collect()
     }
 
     fn happen(&mut self, event: Event) {
         match event {
             Event::Apply(n) => self.apply(n),
             Event::Answer(n) => self.answer(n),
+            Event::ApplySeveral => self.apply_several(),
+            Event::AnswerSeveral => self.answer_several(),
             Event::Compute(at) => self.compute(at),
             Event::Land(at) => self.land(at),
             Event::Notice => self.notice(),
@@ -654,6 +818,8 @@ impl World {
 enum Event {
     Apply(usize),
     Answer(usize),
+    ApplySeveral,
+    AnswerSeveral,
     Compute(usize),
     Land(usize),
     Notice,
@@ -723,6 +889,8 @@ fn leaving() -> Vec<(fn() -> Data, Change)> {
         (inbox_search, Change::MarkTriaged),
         (|| Data::new(Place::Trash, None), Change::Restore),
         (|| Data::new(Place::Trash, None), Change::DeleteForGood),
+        (|| Data::new(Place::All, None), Change::MarkSensitive),
+        (|| Data::new(Place::Trash, None), Change::MarkSensitive),
     ]
 }
 
@@ -765,6 +933,11 @@ fn an_undo_taken_before_the_first_answer_ends_the_same_in_every_order() {
         (Place::All, Change::MoveToTrash, Change::Restore),
         (Place::Inbox, Change::MarkTriaged, Change::ReturnToInbox),
         (Place::Trash, Change::Restore, Change::MoveToTrash),
+        (
+            Place::Inbox,
+            Change::MarkSensitive,
+            Change::MarkNotSensitive,
+        ),
     ] {
         every_order(
             || {
@@ -839,6 +1012,31 @@ fn whatever_another_device_does_besides_the_run_keeps_every_item_once_and_in_ord
 }
 
 impl World {
+    /// Those of the items whose change over a selection the grid can follow, under the
+    /// conditions of `other_changes`.
+    fn followed(&mut self, of: &[usize]) -> Vec<usize> {
+        if self.returning && !self.others_out() {
+            self.returning = false;
+        }
+        let watched = !self.data.viewers.is_empty();
+        if !watched || self.loose || !self.data.items.learned || self.returning {
+            return Vec::new();
+        }
+        let others_out = self.others_out();
+        if others_out && self.data.items.pages.values().any(|page| !page.fresh) {
+            return Vec::new();
+        }
+        let departed = |n: usize| self.data.departed_at(id(n)).is_some();
+        let followed = of.iter().copied().filter(|n| {
+            let at = self.data.fresh_position_of(id(*n));
+            at.is_some_and(|at| !self.data.misread.contains(&((at / PAGE) as u32)))
+                && !(others_out && departed(*n))
+        });
+        let followed: Vec<usize> = followed.collect();
+        self.returning = followed.iter().any(|n| departed(*n));
+        followed
+    }
+
     /// Another device changes the item, if the grid can follow it: loaded, on a page that
     /// is not off its places. One that departed is brought back only when nothing else of
     /// another device's is out, and nothing is taken out until that is met: the two would
@@ -867,7 +1065,8 @@ impl World {
         if kind == 4 {
             // An edit that takes it out of nothing.
             self.notices.push_back(Notice {
-                n,
+                items: vec![n],
+                many: false,
                 device: OTHER,
                 at: self.clock,
                 untold: false,
@@ -885,12 +1084,14 @@ impl World {
 }
 
 fn whatever_is_done(others: bool) {
-    const CHANGES: [Change; 5] = [
+    const CHANGES: [Change; 7] = [
         Change::MoveToTrash,
         Change::Restore,
         Change::MarkTriaged,
         Change::ReturnToInbox,
         Change::DeleteForGood,
+        Change::MarkSensitive,
+        Change::MarkNotSensitive,
     ];
     let mut grids: Vec<Grid> = vec![
         || Data::new(Place::All, None),
@@ -909,7 +1110,7 @@ fn whatever_is_done(others: bool) {
             if world.loose && !world.data.viewers.is_empty() && random.below(8) == 0 {
                 world.drop_viewer();
             }
-            match random.below(if others { 14 } else { 12 }) {
+            match random.below(if others { 16 } else { 12 }) {
                 0 | 1 => {
                     // On an item the grid holds, as a viewer's or a tile's is, read
                     // again in this generation or not.
@@ -937,7 +1138,7 @@ fn whatever_is_done(others: bool) {
                     // names: left out is a notice later than the eviction of a page over
                     // forty pages away, which shows the pill.
                     let mut keep: BTreeSet<u32> = world.data.pages_awaited().collect();
-                    for Notice { n, .. } in &world.notices {
+                    for n in world.notices.iter().flat_map(|notice| &notice.items) {
                         keep.extend(world.data.position_of(id(*n)).map(|at| (at / PAGE) as u32));
                     }
                     let page = random.below(5) as u32;
@@ -964,6 +1165,25 @@ fn whatever_is_done(others: bool) {
                         world.returning = false;
                     }
                     world.other_changes(n, &mut random);
+                }
+                14 | 15 => {
+                    let change = CHANGES[random.below(CHANGES.len())];
+                    let departed: Vec<u64> = world.data.departed.keys().copied().collect();
+                    let undo = !departed.is_empty() && random.below(2) == 0;
+                    let of: Vec<usize> = (0..1 + random.below(4))
+                        .map(|_| match undo {
+                            true => departed[random.below(departed.len())] as usize,
+                            false => random.below(world.run.len().min(200)),
+                        })
+                        .map(|at| world.run[at])
+                        .collect();
+                    if world.several.is_none() {
+                        world.take_several(&of, change, true);
+                        if random.below(2) == 0 && world.holds(of[0]) {
+                            // One on an item of it, queued behind it.
+                            world.take(of[0], CHANGES[random.below(CHANGES.len())]);
+                        }
+                    }
                 }
                 6 if random.below(4) == 0 => {
                     // The app reloads the grid, or a reload waits for the first reads.
@@ -1099,6 +1319,171 @@ fn a_grid_with_no_viewer_reloads_at_the_answer_for_an_item_it_holds() {
     data.begin_generation(true);
     data.command_answered(id(3), Change::MoveToTrash, &Ok(()));
     assert!(data.reload_pending);
+}
+
+/// What a change over a selection answers of these items, or of too many to name.
+fn changed(count: u64, items: Option<&[usize]>) -> Result<SelectionChanged, StateError> {
+    Ok(SelectionChanged {
+        count,
+        items: items.map(|items| items.iter().copied().map(id).collect()),
+    })
+}
+
+#[test]
+fn a_grid_with_no_viewer_reloads_at_the_answer_over_a_selection_it_loses() {
+    let grid = || {
+        let mut world = World::two_of_three(Data::new(Place::All, None));
+        world.data.viewers.clear();
+        world.data
+    };
+    let after = |change, result| {
+        let mut data = grid();
+        data.selection_answered(change, &result);
+        data.generation - 1
+    };
+    assert_eq!(after(Change::MoveToTrash, changed(2, Some(&[900, 3]))), 1);
+    assert_eq!(after(Change::MarkSensitive, changed(1, Some(&[3]))), 1);
+    assert_eq!(after(Change::MoveToTrash, changed(200_000, None)), 1);
+    // The notice tells of items not loaded, and nothing leaves All by these.
+    assert_eq!(after(Change::MoveToTrash, changed(1, Some(&[900]))), 0);
+    assert_eq!(after(Change::MarkTriaged, changed(1, Some(&[3]))), 0);
+    assert_eq!(after(Change::MoveToTrash, changed(0, Some(&[]))), 0);
+    assert_eq!(after(Change::MoveToTrash, Err(StateError::NotAllowed)), 0);
+
+    // While the first reads are out they may be from before the change.
+    let mut data = grid();
+    data.begin_generation(true);
+    data.selection_answered(Change::MoveToTrash, &changed(1, Some(&[900])));
+    assert!(data.reload_pending);
+
+    // A device that sees sensitive items loses none by the mark.
+    let mut data = grid();
+    data.sees_sensitive = true;
+    data.selection_answered(Change::MarkSensitive, &changed(1, Some(&[3])));
+    assert_eq!(data.generation, 1);
+}
+
+#[test]
+fn a_change_over_a_selection_ends_the_same_in_every_order_under_a_viewer() {
+    for (grid, change) in leaving() {
+        if change == Change::DeleteForGood {
+            // That is a job's over a selection.
+            continue;
+        }
+        let runs = every_order(
+            || {
+                let mut world = World::two_of_three(grid());
+                world.change_several(&[3, 150, 20], change);
+                world.look(130);
+                world
+            },
+            7,
+        );
+        assert!(runs > 1, "{change:?}: {runs} orders");
+    }
+}
+
+#[test]
+fn what_left_by_a_command_or_a_selection_comes_back_by_a_selection_in_every_order() {
+    for (place, out, back) in [
+        (Place::All, Change::MoveToTrash, Change::Restore),
+        (Place::Inbox, Change::MarkTriaged, Change::ReturnToInbox),
+    ] {
+        for by_selection in [false, true] {
+            every_order(
+                || {
+                    let mut world = World::two_of_three(Data::new(place, None));
+                    if by_selection {
+                        world.change_several(&[3], out);
+                    } else {
+                        world.take(3, out);
+                    }
+                    world.answer_commands();
+                    if by_selection {
+                        world.notice();
+                    }
+                    world.read_all();
+                    assert_eq!(departed(&world.data), [3]);
+                    world.change_several(&[3], back);
+                    world.look(130);
+                    world
+                },
+                7,
+            );
+        }
+    }
+}
+
+#[test]
+fn what_a_change_over_too_many_to_name_brings_back_is_found_though_a_command_on_it_is_out() {
+    for (place, out, back, own) in [
+        (
+            Place::All,
+            Change::MoveToTrash,
+            Change::Restore,
+            Change::MarkTriaged,
+        ),
+        (
+            Place::Inbox,
+            Change::MarkTriaged,
+            Change::ReturnToInbox,
+            Change::Restore,
+        ),
+    ] {
+        every_order(
+            || {
+                let mut world = World::two_of_three(Data::new(place, None));
+                world.take(3, out);
+                world.answer_commands();
+                world.read_all();
+                assert_eq!(departed(&world.data), [3]);
+                world.change_many(&[3], back);
+                // It waits for the change.
+                world.take(3, own);
+                world.answer_several_with(false);
+                world.look(130);
+                world
+            },
+            7,
+        );
+    }
+}
+
+#[test]
+fn a_grid_catches_up_with_a_change_over_a_selection_once_its_viewer_closes() {
+    // None of the items is loaded, and no notice comes.
+    let mut world = World::two_of_three(Data::new(Place::All, None));
+    world.change_several(&[230], Change::MoveToTrash);
+    world.notices.clear();
+    world.answer_several();
+    assert_eq!(world.data.generation, 1, "nothing moves under the viewer");
+    world.data.close_viewer(VIEWER);
+    assert_eq!(world.data.generation, 2);
+    world.follow();
+    world.read_all();
+    assert_eq!(world.data.library_total(), Some(249));
+    // It has caught up.
+    world.data.viewers.insert(VIEWER);
+    world.data.close_viewer(VIEWER);
+    assert_eq!(world.data.generation, 2);
+}
+
+#[test]
+fn the_end_of_a_purge_has_the_trash_alone_read_again() {
+    let after = |place, watched: bool| {
+        let mut data = World::two_of_three(Data::new(place, None)).data;
+        if !watched {
+            data.viewers.clear();
+        }
+        data.purge_ended();
+        let at_once = data.generation - 1;
+        data.close_viewer(VIEWER);
+        (at_once, data.generation - 1)
+    };
+    assert_eq!(after(Place::Trash, false), (1, 1));
+    assert_eq!(after(Place::Trash, true), (0, 1));
+    assert_eq!(after(Place::All, false), (0, 0));
+    assert_eq!(after(Place::All, true), (0, 0));
 }
 
 #[test]
@@ -1238,6 +1623,7 @@ fn an_item_that_comes_back_elsewhere_may_have_changed_the_grid() {
         until: Some(UNTIL),
         tiles,
         orders: None,
+        unseen: None,
     };
     let read = world.reads.iter().find(|read| read.page == 0);
     let asked = read.map(|read| (read.generation, read.departures));
@@ -1414,6 +1800,7 @@ fn a_reload_under_a_viewer_keeps_the_departed_and_a_new_order_or_search_forgets_
         until: Some(UNTIL),
         tiles: vec![tile(9)],
         orders: None,
+        unseen: None,
     };
     data.search_answered(job.seq, SearchOutcome::Found(read, answer));
     assert!(departed(data).is_empty());
@@ -1456,6 +1843,7 @@ fn a_departed_item_past_a_shortened_end_moves_up_to_it() {
                 .map(|n| tile(*n))
                 .collect(),
             orders: None,
+            unseen: None,
         };
         let asked = (world.data.generation, *departures);
         world.data.answered(asked, ListKind::Items, 0, Ok(answer));
@@ -1506,6 +1894,7 @@ fn a_departed_item_the_library_has_again_is_departed_no_more() {
                         until: Some(UNTIL),
                         tiles: list[from..to].iter().map(|n| tile(*n)).collect(),
                         orders: None,
+                        unseen: None,
                     };
                     let asked = (world.data.generation, departures);
                     world
@@ -1572,6 +1961,7 @@ fn the_pages_read_before_a_departed_item_was_found_again_are_read_again() {
                 until: Some(UNTIL),
                 tiles: (offset..to).map(|n| tile(n as usize)).collect(),
                 orders: None,
+                unseen: None,
             };
             let asked = (data.generation, departures);
             data.answered(asked, ListKind::Items, page, Ok(answer));
@@ -1593,6 +1983,7 @@ fn the_pages_read_before_a_departed_item_was_found_again_are_read_again() {
         until: Some(UNTIL),
         tiles: (0..99).map(tile).collect(),
         orders: None,
+        unseen: None,
     };
     let asked = (world.data.generation, departures);
     world.data.answered(asked, ListKind::Items, 0, Ok(answer));
@@ -1884,6 +2275,7 @@ fn an_item_that_only_moved_departs_from_nothing_and_may_have_changed_the_grid() 
             until: Some(UNTIL),
             tiles: list[..100].iter().map(|n| tile(*n)).collect(),
             orders: None,
+            unseen: None,
         };
         let asked = (1, departures);
         (world.data).answered(asked, ListKind::Items, 0, Ok(answer));

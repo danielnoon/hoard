@@ -163,6 +163,7 @@ mod tests {
                 duration_ms: None,
                 page_count: 0,
                 has_original: false,
+                sensitive: false,
                 thumbnail: None,
                 sort_value: None,
             },

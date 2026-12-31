@@ -86,7 +86,7 @@ class LibraryFrameLogicTest {
     private fun view(shown: Boolean) = GridView(
         GridState(
             Place.All, null, emptyList(), null, 0uL, 0uL, GridStatus.Loading, null, null, emptyList(),
-            false, false, false, false, 0uL, true, false, null,
+            false, false, false, false, 0uL, true, false, null, null, false,
         ),
         GridPage.Blank,
         shown,

@@ -1923,8 +1923,8 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
 `hoard_api::SelectionSummary`:
 
 - `count`, the items of the selection the caller sees, trashed ones only with `triage`;
-- `tags`, the `TagRef`s of the tags every one of them carries itself, by lowercase
-  name, empty when the selection is;
+- `tags`, the tags every one of them carries itself, by lowercase name, empty when the
+  selection is: `ItemTag`s, each with its `path`, as an item's are;
 - `fields`, one entry for each field a person sets: the built-in `rating`, `artist`,
   `album`, `source` and `date`, in that order, then the custom fields in the order
   `GET /api/fields` gives: `key`, and `held` as `none` (no item has a value),

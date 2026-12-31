@@ -1324,6 +1324,8 @@ mod tests {
             searchable: true,
             scoped_search: true,
             search: None,
+            selection: None,
+            unseen: false,
         };
         assert_eq!(run_of(&state, Run::Elsewhere), Run::Inbox);
         state.search = search(false, SearchAnswer::Results, true);

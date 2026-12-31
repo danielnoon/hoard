@@ -361,6 +361,7 @@ mod tests {
             duration_ms,
             page_count,
             has_original: false,
+            sensitive: false,
             thumbnail: None,
             sort_value: None,
         }

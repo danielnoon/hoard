@@ -2939,6 +2939,8 @@ mod tests {
                 triage: false,
                 delete_for_good: false,
             },
+            sensitive_granted: false,
+            shows_sensitive: false,
             inbox_count: None,
             collections: None,
             connection: ShellConnection::Connecting,

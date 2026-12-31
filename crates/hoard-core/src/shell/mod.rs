@@ -15,29 +15,35 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 use hoard_api::{
-    CollectionsQuery, GridQuery, ItemId, NewCollection, Place as ApiPlace, ServerEvent,
+    CollectionsQuery, DeviceChange, GridQuery, ItemId, ItemsDeletion, NewCollection,
+    Place as ApiPlace, Selection, ServerEvent,
 };
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Sleep;
 
 use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::events::{Connection, EventSettings, RetryHandle, Subscription, Update};
+use crate::grid::Selected;
 use crate::kept::Kept;
 use crate::libraries::{Active, LibraryRole, Shared};
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task};
 use crate::states::{Change, answer_of};
+use crate::viewer::{EditError, SelectionEdit};
 
 mod emptying;
 mod records;
+mod selection;
 
-pub use crate::states::StateError;
+pub use crate::states::{StateChange, StateError};
 use emptying::Emptying;
+pub(crate) use emptying::PURGE;
 pub use records::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
     ShellCollectionKind, ShellConnection, ShellError, ShellState, TrashEmptying,
 };
 use records::{MAX_NAME_CHARS, checked_name};
+pub use selection::{Changed, Edited};
 
 /// The most collections one request asks for.
 const PAGE: u32 = 500;
@@ -254,12 +260,15 @@ impl Inner {
         let Ok(me) = client.me().await else {
             return false;
         };
+        self.shared.note_sees_sensitive(key, me.sees_sensitive);
         let role = LibraryRole::from(me.user.role);
         let me_name = me.user.name.clone();
         self.update(|view| {
             view.user_name = me.user.name;
             view.role = Some(role);
             view.abilities = Abilities::of(&me.capabilities);
+            view.sensitive_granted = me.user.sensitive_granted;
+            view.shows_sensitive = me.device.shows_sensitive;
         });
         self.shared
             .note_identity(key, None, Some(&me_name), Some(role));
@@ -427,7 +436,7 @@ async fn session(inner: Arc<Inner>, client: ApiClient, key: Key) {
                 job,
                 kind,
                 happened,
-            }))) if kind == emptying::PURGE => {
+            }))) if kind == PURGE => {
                 inner.update_emptying(&key, |emptying| emptying.happened(job, &happened));
             }
             Step::Update(Some(Update::Event(ServerEvent::ItemsChanged { places, .. }))) => {
@@ -731,6 +740,137 @@ impl ShellModel {
     /// else uses.
     pub async fn delete_for_good(&self, item: String) -> Result<(), StateError> {
         self.change_state(&item, Change::DeleteForGood).await
+    }
+
+    /// Marks the item `item` sensitive, or not. On a device that does not see sensitive
+    /// items, one marked is gone from every grid.
+    pub async fn set_sensitive(&self, item: String, sensitive: bool) -> Result<(), StateError> {
+        let change = if sensitive {
+            Change::MarkSensitive
+        } else {
+            Change::MarkNotSensitive
+        };
+        self.change_state(&item, change).await
+    }
+
+    /// Changes every item of a selection, in one request. Answers what the library changed.
+    /// The command is taken at the first poll of its future, as one item's is, and sent once
+    /// every command taken before it on that library is answered.
+    pub async fn change_selected(
+        &self,
+        of: Arc<Selected>,
+        change: StateChange,
+    ) -> Result<Arc<Changed>, StateError> {
+        if of.too_many() {
+            return Err(StateError::TooMany);
+        }
+        let (library, client) = of.library();
+        let states = &self.inner.shared.states;
+        let wait = states.take_change(
+            &self.inner.core,
+            client.clone(),
+            library.clone(),
+            change,
+            async move { of.selection().await },
+        );
+        let done = answer_of(wait).await?;
+        Ok(Arc::new(Changed::new(library, client, change, done)))
+    }
+
+    /// Makes the opposite change to exactly the items `changed` names. Answers how many the
+    /// library changed back. `Failed` for a `Changed` that cannot be undone.
+    pub async fn undo(&self, changed: Arc<Changed>) -> Result<u64, StateError> {
+        let items = changed.items().ok_or_else(|| StateError::Failed {
+            detail: "the library named none of the items it changed".into(),
+        })?;
+        if items.is_empty() {
+            return Ok(0);
+        }
+        let (library, client) = changed.library();
+        let states = &self.inner.shared.states;
+        let undone = states.take_change(
+            &self.inner.core,
+            client,
+            library,
+            changed.change().opposite(),
+            std::future::ready(Ok(Selection::Items(items))),
+        );
+        Ok(answer_of(undone).await?.count)
+    }
+
+    /// Edits every item of a selection, in one request, in the order of every other command
+    /// of that library. A built-in field and a tag's name are checked at once, and a custom
+    /// field when its turn comes, against the fields there are then. The selection stays.
+    pub async fn edit_selected(
+        &self,
+        of: Arc<Selected>,
+        edit: SelectionEdit,
+    ) -> Result<Arc<Edited>, EditError> {
+        if of.too_many() {
+            return Err(EditError::TooMany);
+        }
+        let (library, _) = of.library();
+        let states = &self.inner.shared.states;
+        let edit = selection::Edit::new(states.clone(), of, edit)?;
+        let wait = states.take_over(&self.inner.core, library, edit.send());
+        Ok(Arc::new(answer_of(wait).await?))
+    }
+
+    /// Reverses exactly what `edited` changed. Answers how many items it put back. `Failed`
+    /// for an `Edited` that cannot be undone, and `Refused` where the tag, the field or the
+    /// choice is no more.
+    pub async fn undo_edit(&self, edited: Arc<Edited>) -> Result<u64, EditError> {
+        let Some(undo) = edited.undo().cloned() else {
+            return Err(EditError::Failed {
+                detail: "the library answered nothing to reverse the edit by".into(),
+            });
+        };
+        if edited.count() == 0 {
+            return Ok(0);
+        }
+        let (library, client) = edited.library();
+        let (states, told) = (self.inner.shared.states.clone(), library.clone());
+        let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
+            let done = selection::change(&states, &told, &client, undo).await?;
+            Ok::<u64, EditError>(done.count)
+        });
+        answer_of(wait).await
+    }
+
+    /// Asks the library to delete a selection of the Trash for good. Answers when the
+    /// library has taken the request: `ShellState::emptying` follows the work.
+    pub async fn delete_selected_for_good(&self, of: Arc<Selected>) -> Result<(), StateError> {
+        if of.too_many() {
+            return Err(StateError::TooMany);
+        }
+        let (library, client) = of.library();
+        let inner = self.inner.clone();
+        let key = library.clone();
+        let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
+            let of = of.selection().await?;
+            let asked = inner.data.lock().expect("shell lock").emptying.asked();
+            let taken = client.delete_items(ItemsDeletion { of }).await?;
+            inner.update_emptying(&key, |emptying| emptying.answered(asked, taken.job));
+            Ok(())
+        });
+        answer_of(wait).await
+    }
+
+    /// Turns sensitive items on or off for this device. Answers once the library has; the
+    /// state and the grids follow its notice.
+    pub async fn show_sensitive(&self, show: bool) -> Result<(), StateError> {
+        let (_, client) = self.library()?;
+        let (answer, wait) = oneshot::channel();
+        self.inner.core.spawn_detached(async move {
+            let change = DeviceChange {
+                shows_sensitive: Some(show),
+                ..DeviceChange::default()
+            };
+            let result = client.change_this_device(change).await;
+            // Nobody may be waiting any more.
+            let _ = answer.send(result.map(|_| ()).map_err(StateError::from));
+        });
+        answer_of(wait).await
     }
 
     /// Asks the library to empty the Trash. Answers when the library has taken the

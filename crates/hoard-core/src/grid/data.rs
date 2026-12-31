@@ -1,7 +1,8 @@
 //! A grid's cached state and the rules that decide what to read next: pure, so that
 //! they are tested without a server (docs/design/core.md, "Bindings").
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::Weak;
 
 use hoard_api::{ItemId, Place as ApiPlace, Sort};
 
@@ -11,6 +12,8 @@ use super::records::{
     sortable as sortable_fields,
 };
 use super::search::SearchRead;
+use super::selection::{AskedOf, EverythingOf, RangeRead, Selection};
+use super::summary::Summary;
 use crate::query::QueryState;
 use crate::shell::{Place, ShellCollectionKind};
 
@@ -181,6 +184,11 @@ pub(super) struct Data {
     /// Counts the departures, the returns and the moves of the departed: a read of items
     /// asked for before the latest was asked for at the wrong offset.
     pub departures: u64,
+    /// A change over a selection, or the end of a `purge` job, came while a viewer was open:
+    /// the grid is read again once the last is closed.
+    pub catch_up: bool,
+    /// The library shows this device sensitive items, as far as is known.
+    pub sees_sensitive: bool,
     /// This device's commands on items' states not yet answered.
     pub commands: HashMap<ItemId, Out>,
     /// The items with commands answered well that are in what the grid holds, or in the
@@ -202,6 +210,20 @@ pub(super) struct Data {
     /// Pages whose answer was not the expected one while others were to be read again,
     /// which may explain it: asked for once those are.
     pub put_off: BTreeSet<u32>,
+    pub selection: Option<Selection>,
+    /// Counts the changes of what is selected, of every selection the grid has had.
+    pub selection_version: u64,
+    /// What the tiles were last read as, kept through a reload until its first read
+    /// answers; `None` while no position names an item.
+    pub asked_of: Option<AskedOf>,
+    /// What "everything" names: the place or the search shown, as its first read last
+    /// answered, kept through a new order; `None` until then.
+    pub everything_of: Option<EverythingOf>,
+    /// The ranges of the selection to read, and whether one is being read.
+    pub range_reads: VecDeque<Weak<RangeRead>>,
+    pub range_out: bool,
+    /// What the selected items have in common.
+    pub summary: Summary,
 }
 
 /// What the notices that touched a search while its first read was out ask for.
@@ -237,6 +259,8 @@ impl Data {
                 Place::Inbox | Place::Collection { .. } | Place::Tag { .. }
             ),
             search: None,
+            selection: None,
+            unseen: false,
         };
         let mut data = Data {
             state,
@@ -284,6 +308,8 @@ impl Data {
             after_install: AfterInstall::default(),
             departed: BTreeMap::new(),
             departures: 0,
+            catch_up: false,
+            sees_sensitive: false,
             commands: HashMap::new(),
             accounted: HashMap::new(),
             held: BTreeSet::new(),
@@ -291,6 +317,13 @@ impl Data {
             unclear: BTreeSet::new(),
             misread: BTreeSet::new(),
             put_off: BTreeSet::new(),
+            selection: None,
+            selection_version: 0,
+            asked_of: None,
+            everything_of: None,
+            range_reads: VecDeque::new(),
+            range_out: false,
+            summary: Summary::default(),
         };
         data.derive();
         data
@@ -337,6 +370,7 @@ impl Data {
         }
         if !keep_tiles {
             self.state.tiles_version += 1;
+            self.forget_positions();
         }
         for loaded in self.children.pages.values_mut() {
             loaded.placed = false;
@@ -380,7 +414,7 @@ impl Data {
 
     /// The children's count, as tiles are placed by it: unknown while the place has
     /// children and their count is not.
-    fn child_tiles(&self) -> Option<u64> {
+    pub(super) fn child_tiles(&self) -> Option<u64> {
         if self.has_children {
             self.children.total
         } else {
@@ -606,6 +640,8 @@ impl Data {
             self.state.refreshing = false;
         }
         self.derive_search();
+        self.follow_summary();
+        self.state.selection = self.selection_state();
         self.state.status = if let Some(reason) = &self.failure {
             GridStatus::Failed {
                 can_retry: reason.can_retry(),
@@ -667,6 +703,7 @@ impl Data {
 
     /// Keeps `tiles` as the page `page` of `kind`, fresh. Returns whether a tile changed.
     pub(super) fn store(&mut self, kind: ListKind, page: u32, tiles: Vec<Tile>) -> bool {
+        self.selection_saw(&tiles);
         let list = self.list_mut(kind);
         let loaded = Loaded {
             tiles,

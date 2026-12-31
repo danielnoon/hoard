@@ -12,6 +12,7 @@ use crate::http::{HttpError, HttpRequest};
 use crate::query::QueryCheck;
 use crate::runtime::TaskFailed;
 use crate::shell::{Place, ShellCollectionKind};
+use crate::viewer::{DetailsTag, DetailsValue, FieldKind};
 
 /// How a grid is ordered.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -312,6 +313,9 @@ pub struct GridItem {
     /// Whether the item's file was converted on adding, with the file as it was added
     /// kept beside it.
     pub has_original: bool,
+    /// Whether the item is sensitive. Only someone who sees sensitive items is ever given
+    /// a sensitive one.
+    pub sensitive: bool,
     /// `None` for an item with no page.
     pub thumbnail: Option<Thumbnails>,
     pub sort_value: Option<SortValue>,
@@ -330,6 +334,7 @@ impl GridItem {
             duration_ms: item.duration_ms,
             page_count: item.page_count,
             has_original: item.has_original,
+            sensitive: item.sensitive,
             thumbnail,
             sort_value: item.sort_value.map(Into::into),
         }
@@ -366,7 +371,7 @@ impl Tile {
 }
 
 /// What a grid shows of its place, apart from the tiles.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct GridState {
     pub place: Place,
     /// A collection's or tag's name; `None` elsewhere and until read.
@@ -401,6 +406,116 @@ pub struct GridState {
     pub scoped_search: bool,
     /// The search last set; `None` while the grid shows its place.
     pub search: Option<SearchView>,
+    /// `None` while nothing is being selected. `Some` with a count of 0 is the mode with
+    /// nothing selected yet.
+    pub selection: Option<SelectionState>,
+    /// In the Trash, for someone who may empty it: it holds items hidden from them.
+    pub unseen: bool,
+}
+
+/// What is selected in a grid, apart from which tiles.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SelectionState {
+    /// The items picked; or, with `everything`, the grid's count less those taken out.
+    pub count: u64,
+    /// Everything in the result is selected, less what was taken out again.
+    pub everything: bool,
+    /// The items of a range made over tiles that are not loaded are still being read.
+    pub reading: bool,
+    /// A range could not be read as the person made it, and was given up. True until the
+    /// next call that changes the selection.
+    pub range_lost: bool,
+    /// What acting on a selection of this size takes.
+    pub size: SelectionSize,
+    /// Whether the selected items are sensitive, as far as the grid knows.
+    pub sensitive: SelectedSensitive,
+    /// Rises with every change of what is selected: a list asks `selected_in` again.
+    pub version: u64,
+    /// What the items have in common, while [`GridModel::summarise_selection`] keeps it.
+    ///
+    /// [`GridModel::summarise_selection`]: super::GridModel::summarise_selection
+    pub summary: SelectionSummaryState,
+}
+
+/// How far the summary of a selection is.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum SelectionSummaryState {
+    /// Nobody asked, or nothing is selected, or more than a request can name.
+    None,
+    /// Being read for the first time, or again after the selection changed: what is in
+    /// common is not known.
+    Reading,
+    Ready {
+        summary: SelectionSummary,
+    },
+    /// It, the library's fields or a range of the selection could not be read.
+    Failed {
+        can_retry: bool,
+    },
+}
+
+/// What the items of a selection have in common.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SelectionSummary {
+    /// Those the library has and shows this device.
+    pub count: u64,
+    /// The tags every selected item carries, by name.
+    pub tags: Vec<DetailsTag>,
+    /// A row for each field a person sets, in the order of one item's details, without the
+    /// title and the description.
+    pub fields: Vec<SummaryField>,
+}
+
+/// What the items of a selection hold in one field.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SummaryField {
+    pub key: String,
+    /// `None` for a built-in field, which the app names, as in `DetailsField`.
+    pub name: Option<String>,
+    /// For a value every item shares: where it opens, as `DetailsField::link`.
+    pub link: Option<String>,
+    pub kind: FieldKind,
+    /// A choice field's choices by name, in the field's order; empty otherwise.
+    pub choices: Vec<String>,
+    pub held: Held,
+}
+
+/// Whether the items of a selection hold one value in a field.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum Held {
+    /// No item has a value.
+    None,
+    Same {
+        value: DetailsValue,
+    },
+    /// The items differ, one that has no value from one that has.
+    Mixed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SelectionSize {
+    /// The library answers the items it changed, so the change can be undone.
+    Fits,
+    /// "Everything", of more items than a request can name: it can be changed, and cannot
+    /// be undone. An app asks first.
+    BeyondUndo,
+    /// A set of more IDs than a request can name: it cannot be acted on.
+    TooMany,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SelectedSensitive {
+    None,
+    All,
+    /// Some are and some are not, or the grid does not know every item.
+    SomeOrUnknown,
+}
+
+/// Tiles next to each other: `count` of them from the position `first`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Run {
+    pub first: u64,
+    pub count: u64,
 }
 
 /// A search to run: the query text and where to run it.

@@ -204,8 +204,14 @@ impl Data {
                 descending: true,
             });
         }
+        let everywhere = search.everywhere || !self.state.scoped_search;
+        let same = (self.state.search.as_ref())
+            .is_some_and(|view| view.text == search.text && view.everywhere == everywhere);
+        if !same {
+            self.end_selecting();
+        }
         self.state.search = Some(SearchView {
-            everywhere: search.everywhere || !self.state.scoped_search,
+            everywhere,
             check: query::check(units, &search.text),
             text: search.text,
             answer: SearchAnswer::Reading,
@@ -220,7 +226,9 @@ impl Data {
     /// order.
     fn end_search(&mut self) {
         self.search_seq += 1;
-        self.state.search = None;
+        if self.state.search.take().is_some() {
+            self.end_selecting();
+        }
         self.search_order = None;
         self.good_seq = None;
         self.installed_seq = None;
@@ -233,6 +241,7 @@ impl Data {
         }
         if self.reading.take().is_some() {
             self.begin_generation_keeping_place(false);
+            self.everything_of = None;
             self.children = List::default();
             self.items = List::default();
             self.answered = false;
@@ -365,6 +374,12 @@ impl Data {
             SearchOutcome::Found(read, answer) => {
                 self.search_out = false;
                 self.installed_seq = Some(seq);
+                let same = (self.reading.as_ref())
+                    .is_some_and(|shown| shown.q == read.q && shown.scope == read.scope);
+                if !same {
+                    // One begun since the search was set is of the items shown till now.
+                    self.end_selecting();
+                }
                 self.reading = Some(read);
                 self.begin_generation_keeping_place(false);
                 self.children = List::default();

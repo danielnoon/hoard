@@ -407,10 +407,11 @@ place among the actions.
 
 #### Edits over a selection
 
-Designed by `design-gnome-selection-edits` and not built (owner, 2026-12-28, decisions
+Designed by `design-gnome-selection-edits` (owner, 2026-12-28, decisions
 [0120](../decisions/0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) to
-[0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
-GNOME's screen is in [gnome-screens.md](gnome-screens.md#the-details-of-a-selection).
+[0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)). The
+core's part is built ([core.md](core.md#a-selection)); no app shows it yet. GNOME's screen
+is in [gnome-screens.md](gnome-screens.md#the-details-of-a-selection), not built.
 
 - **Who.** Someone who may edit items. Not in the Trash: an item there is not edited,
   one or many.

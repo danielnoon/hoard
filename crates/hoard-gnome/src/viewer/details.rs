@@ -324,6 +324,7 @@ mod tests {
                 original: None,
                 in_inbox: Some(false),
                 trashed,
+                sensitive: Some(false),
             });
             state
         };

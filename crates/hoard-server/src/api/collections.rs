@@ -287,9 +287,5 @@ pub async fn change_items(
         )
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;
-    Ok(Json(CollectionItemsChanged {
-        added: changed.added,
-        removed: changed.removed,
-        moved: (changed.moved.len() <= SELECTION_IDS).then_some(changed.moved),
-    }))
+    Ok(Json(changed.answer(SELECTION_IDS)))
 }

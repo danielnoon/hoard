@@ -12,9 +12,10 @@ use std::fmt;
 use std::hash::Hash;
 
 use hoard_api::{
-    Collection, CollectionChange, CollectionId, CollectionItemsChange, CollectionKind,
-    CollectionRange, CollectionRef, CollectionSummary, ErrorCode, FileItems, ItemId, ItemPosition,
-    ItemsMove, MoveTo, NewCollection, POSITIONS, QueryMistake, Refile, SELECTION_IDS, Selection,
+    Collection, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsChanged,
+    CollectionKind, CollectionRange, CollectionRef, CollectionSummary, ErrorCode, FileItems,
+    ItemId, ItemPosition, ItemsMove, MoveTo, NewCollection, POSITIONS, QueryMistake, Refile,
+    SELECTION_IDS, Selection,
 };
 use rusqlite::types::{FromSql, Value};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
@@ -880,6 +881,18 @@ pub struct ItemsChanged {
     /// Every item added, removed, or named to move when the order changed, once, with its
     /// state, for the notice. An item renumbered kept its place among the others.
     pub touched: Vec<(ItemId, State)>,
+}
+
+impl ItemsChanged {
+    /// What is answered of it, `moved` only when it is at most `limit` items: more could not
+    /// be sent back.
+    pub fn answer(self, limit: usize) -> CollectionItemsChanged {
+        CollectionItemsChanged {
+            added: self.added,
+            removed: self.removed,
+            moved: (self.moved.len() <= limit).then_some(self.moved),
+        }
+    }
 }
 
 /// `ids` without the repeats, in the order of their first appearance.
@@ -2360,6 +2373,17 @@ mod tests {
             }
             assert_eq!(any_renumbered, renumbers, "{at:?}");
         }
+    }
+
+    #[test]
+    fn a_reorder_of_more_than_the_limit_answers_no_positions() {
+        let mut db = new_database();
+        let c = collection(&mut db, "C", None);
+        let ids: Vec<ItemId> = (1..=3).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, c, &ids);
+        let changed = move_items(&mut db, c, &[ids[2], ids[1]], Some(ids[0])).unwrap();
+        assert_eq!(changed.clone().answer(2).moved, Some(changed.moved.clone()));
+        assert_eq!(changed.answer(1).moved, None);
     }
 
     #[test]

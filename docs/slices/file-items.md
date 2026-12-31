@@ -15,53 +15,53 @@ one write, and `refile` puts back exactly what that or a reorder by `PATCH
 
 Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 
-- [ ] `file` with `into` adds every item of the selection that is not there, at the end,
+- [x] `file` with `into` adds every item of the selection that is not there, at the end,
   and answers `count`, `changed` and `added`. With `before` they land before that item, in
   the same order, also where there is no room and positions are renumbered.
-- [ ] The order they land in: for `all`, the selection's own grid's, for All in
+- [x] The order they land in: for `all`, the selection's own grid's, for All in
   `added:desc` and in a field sort, a regular collection in its own order, a smart one with
   no `sort` (its saved sort), and a search. For `items` with `order`, that grid's by its
   sort, the items it does not hold after the others by ID; without `order`, the order given.
-- [ ] `file` with `out_of`, in one write, also takes out every item of the selection that
+- [x] `file` with `out_of`, in one write, also takes out every item of the selection that
   is in `out_of`, one already in `into` included, and answers `taken` with the position each
   had. The order is right when the selection's grid, or `order`'s, is `out_of` or `into`.
-- [ ] `unfile` takes the items out and answers `taken`.
-- [ ] `refile` undoes each exactly: after `file`, `file` with `out_of`, `unfile`, and a
+- [x] `unfile` takes the items out and answers `taken`.
+- [x] `refile` undoes each exactly: after `file`, `file` with `out_of`, `unfile`, and a
   reorder that renumbered, the collections' orders, read by an owner who sees everything,
   are as before. `put` files an item that is not there and moves one that is; `take`
   passes over one not there; with one collection in both parts, `take` goes first.
-- [ ] `not_found`, with nothing applied: a collection named that is none, in each of the
+- [x] `not_found`, with nothing applied: a collection named that is none, in each of the
   three changes. `invalid_request`, with nothing applied: a smart collection; `into` the same
   as `out_of`; a `before` not in `into`, or that the caller does not see, told apart in
   nothing; `order` with `all`; a `refile` with neither part or with `of`; an item twice in
   `was`; more than `SELECTION_IDS` distinct items; a position beyond `POSITIONS`. `order` is
   refused as `all` naming that grid is.
-- [ ] Passed over: an item already as asked, an ID that is no item, one the caller does not
+- [x] Passed over: an item already as asked, an ID that is no item, one the caller does not
   see (a trashed one without `triage`). Each change needs `edit_items` and no other.
-- [ ] Items added or taken out have their changed date and changed by set; one `put` only
+- [x] Items added or taken out have their changed date and changed by set; one `put` only
   moves has not, but is in `count` and `changed`, and in the notice.
-- [ ] More than `SELECTION_IDS` items changed answers `changed`, `added` and, with `out_of`,
+- [x] More than `SELECTION_IDS` items changed answers `changed`, `added` and, with `out_of`,
   `taken` null (unit test with the limit as a parameter).
-- [ ] `PATCH /api/collections/{id}/items` answers 200 with `added`, `removed` and `moved`:
+- [x] `PATCH /api/collections/{id}/items` answers 200 with `added`, `removed` and `moved`:
   `moved` has every item whose position the write changed and that the caller sees, with the
   position it had, those renumbered included and those this request added left out; it is
   null above `SELECTION_IDS`. An item the caller does not see is never named.
-- [ ] `move` with `keep`: the items end side by side in the order they had, whatever order
+- [x] `move` with `keep`: the items end side by side in the order they had, whatever order
   they are named in; one not in the collection or not seen is passed over; a `before` among
   them means the first item after it that is not. `to` `start`, `end`, `earlier` and `later`
   do as designed, a step going past the items the caller's grid does not show (trashed,
   processing, sensitive to a caller who does not see them), and one with nowhere to go
   writes and announces nothing. `to` without `keep`, or with a `before`, is
   `invalid_request`.
-- [ ] That route takes a body of `SELECTION_IDS` IDs; more in `add`, `remove` or `move` is
+- [x] That route takes a body of `SELECTION_IDS` IDs; more in `add`, `remove` or `move` is
   `invalid_request`.
-- [ ] Notices of all of it: `items_changed` with the device, hidden and other items apart,
+- [x] Notices of all of it: `items_changed` with the device, hidden and other items apart,
   processing items in none, `many` with no IDs above 500 (closes #426); none when nothing
   changed.
-- [ ] Measured in release mode over 100,000 items in a library of 1,000,000, medians of
+- [x] Measured in release mode over 100,000 items in a library of 1,000,000, medians of
   five: `file` with `out_of`, `unfile`, and `refile` of 100,000 positions, each within 5 s;
   the figures are in server.md.
-- [ ] The core's client answers what the library answers for both operations, and
+- [x] The core's client answers what the library answers for both operations, and
   `hoard-dev` prints it.
 
 ## Out of scope
@@ -150,9 +150,9 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 
 ## State
 
-Built, 2026-12-30: steps 1 to 7, and step 8 but the measurement at 100,000 items.
-`tests/filing.rs` and the unit tests in `collections.rs` pass.
+Built, 2026-12-30, every step of the plan. The figures at 100,000 items are in server.md,
+every median within the budget.
 
 ## Next step
 
-`a_filing_of_100_000_of_a_million_items` in `tests/selection_at_scale.rs`, then step 9.
+The orchestrator's check and the review.

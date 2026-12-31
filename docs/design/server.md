@@ -1728,7 +1728,8 @@ selection is [`PATCH /api/items`](#many-items-at-once).
 
 Designed by `design-gnome-selection` on 2026-12-28 for
 [a selection](interaction.md#a-selection) and built: a selection, `PATCH /api/items` with
-its changes of state (`change-items`) and its edits (`edit-items`), what a selection has in
+its changes of state (`change-items`), its edits (`edit-items`) and its filing
+(`file-items`), what a selection has in
 common (`edit-items`), the IDs of a range, and deleting a selection of the Trash for good
 (`delete-items`, [Trash](#trash)).
 
@@ -1775,8 +1776,9 @@ resolves it), is one of:
   `invalid_request`.
 - **The limit on IDs.** `items` and `except` each take at most `hoard_api::SELECTION_IDS`
   IDs, 100,000; more is `invalid_request`. The routes of `PATCH /api/items`,
-  `POST /api/items/summary` and `POST /api/trash/delete` alone take a body larger than
-  axum's default of 2 MB, which every other JSON body keeps: `hoard_api::SELECTION_BODY`,
+  `POST /api/items/summary`, `POST /api/trash/delete` and
+  `PATCH /api/collections/{id}/items` alone take a body larger than axum's default of
+  2 MB, which every other JSON body keeps: `hoard_api::SELECTION_BODY`,
   twice what [replaced values](#many-items-at-once) may weigh (`SELECTION_WAS`) and 64 KiB
   beside, 32 MiB in all. `all` has no limit on how many items it names. A client
   knows the constant, so it never sends more: what it does with a selection above it is
@@ -1792,7 +1794,8 @@ Its body, `hoard_api::SelectionChange`, is `of`, a selection, and exactly one ch
 | `inbox`, a boolean | `triage` | As `PATCH /api/items/{id}` does for each |
 | `sensitive`, a boolean | `triage` | The same |
 | `trashed`, a boolean | `triage` | The same |
-| `add_tag`, `remove_tag`, `field`, `restore` | `edit_items` | [Edits](#many-items-at-once), below; `restore` alone takes no `of` |
+| `add_tag`, `remove_tag`, `field`, `restore` | `edit_items` | [Edits](#many-items-at-once), below; `restore` takes no `of` |
+| `file`, `unfile`, `refile` | `edit_items` | [Filing](#arranging-and-filing-many) into a collection, out of one, and its undo; `refile` takes no `of` |
 
 - **One write, all or none.** The selection is resolved to a condition over `items`
   (`selection::resolve`, which only reads) and the change made in the same write, by one
@@ -1822,9 +1825,7 @@ Its body, `hoard_api::SelectionChange`, is `of`, a selection, and exactly one ch
 - **Its notice** is `items_changed` with the caller's device, split by `hidden` as
   every notice is. A notice names at most 500 items; a change of more is announced
   with `many` ([Events](#events)).
-- **Room for more.** Filing into a collection is a further change of this operation
-  ([Collections](#arranging-and-filing-many)), with the capability its single
-  operation needs. A caller is checked for the capability of the change it sends and
+- **The capability.** A caller is checked for the capability of the change it sends and
   no other: the operation declares both as alternatives
   ([auth.md](auth.md#the-boundary)), and its handler checks the change's own.
 - **Budget:** 2 s for a change of 100,000 items in a library of 1,000,000, from the
@@ -2553,7 +2554,7 @@ levels of a path in a query's `in:`; a smart collection has no children
 | `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. Smart collections' queries follow a new name and a move. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
 | `GET /api/collections/{id}/items` | `view` | A grid as `GridRange` (with `only=ids`, [`GridIds`](#many-items-at-once)): of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
-| `PATCH /api/collections/{id}/items` | `edit_items` | 204. `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
+| `PATCH /api/collections/{id}/items` | `edit_items` | 200 with what it did, a `CollectionItemsChanged` ([below](#arranging-and-filing-many)). `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null; or [with `keep`](#arranging-and-filing-many) in the order they have), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
 
 - **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in
   `collections.position`, among the siblings, and `collection_items.position`, among a
@@ -2566,7 +2567,9 @@ levels of a path in a query's `in:`; a smart collection has no children
   below zero if need be; a row already lower keeps its position), in the same write. No
   position ever rises except a moved row's, and rows after the target are never touched,
   so a snapshot's bound (a position) never leaves out an item it held; a row renumbered
-  downward may come into a snapshot's range, as a moved one does. Ties
+  downward may come into a snapshot's range, as a moved one does. New rows put before
+  another make room for themselves the same way (`collections::room`). `collections::place`
+  answers every row whose position a move changed, with the position it had. Ties
   (which only a corrupt order has) are broken by the ID, in the same direction. A move
   that leaves the order as it is writes nothing and is not announced.
 - **Item counts** (`item_count`) are the number of distinct untrashed, [ready](#items)
@@ -2619,9 +2622,11 @@ levels of a path in a query's `in:`; a smart collection has no children
   trashed one only with `triage`), applies the three parts in one write, and answers which
   items were added, removed and moved. Adding and removing set the item's changed date
   and changed by; moving does not. It publishes `items_changed` for the items added,
-  removed or moved, with the device and the union of their places; when some are
-  sensitive and some are not, two notices, the sensitive ones' `hidden`. A request that
-  changes nothing sets and publishes nothing. A collection's own changes (made, renamed,
+  removed, or named to move when the order changed, by the rules of
+  [a change over a selection](#many-items-at-once) (`selection::Changed`): the sensitive
+  ones apart, `many` above 500, a processing item in none. An item only renumbered kept
+  its place among the others and is not announced. A request that changes nothing sets and
+  publishes nothing. A collection's own changes (made, renamed,
   moved, reordered, deleted) publish `collections_changed` with the device, once the
   write commits; a refused one publishes nothing.
 - **Matching.** `collections::holds_sql` gives the condition that an item is in a
@@ -2632,9 +2637,9 @@ levels of a path in a query's `in:`; a smart collection has no children
 #### Arranging, and filing many
 
 Designed by `design-gnome-collections` on 2026-12-28 for
-[interaction.md](interaction.md#collections), and **not built**: the slices that build
-it write the exact schemas here and measure it. Everything above this heading is
-built, and changes only where this says so.
+[interaction.md](interaction.md#collections). Filing a selection and one collection's
+items are built by `file-items`; [several collections at once](#several-collections-at-once)
+is not.
 
 **Filing a selection** is three more changes of `PATCH /api/items`
 ([Many items at once](#many-items-at-once)), one to a request like the others, each
@@ -2642,12 +2647,19 @@ needing `edit_items`:
 
 | Change | Does | Answers, with `count` and `changed` |
 |---|---|---|
-| `file`, `{"into": id, "out_of": id, "before": item, "order": grid}`, the last three optional | Adds every item of the selection that is not in the regular collection `into` to it: at its end, or before its item `before`. They are added in the order a grid has them: for `all` the selection's own, for `items` the grid `order` names (`{"in": …, "sort": …}`, as `all` names one), which is the grid the selection was made in. An item that grid does not hold comes after those it holds, by its ID; a random sort promises no order; `items` with no `order` are added in the order given. With `out_of`, in the same write, takes out of that regular collection every item of the selection that is in it, whether or not it was added | `added`, the IDs it added; with `out_of`, `taken`: `[{"item": …, "position": …}, …]`, the items it took out, each with the position it had there. `changed` is every item of either |
-| `unfile`, `{"out_of": id}` | Takes every item of the selection that is in the regular collection out of it | `taken`, as above |
-| `refile`, with no `of`: `{"put": {"collection": id, "was": […]}, "take": {"collection": id, "items": [id, …]}}`, either part or both | The undo of the two above and of a reorder. `put` gives each item of `was` (`[{"item": …, "position": …}, …]`) the position it names in that collection, filing it there when it is not in it; `take` takes the items named out of the other. One write. Between them the parts name at most `hoard_api::SELECTION_IDS` distinct items | |
+| `file`, `{"into": id, "out_of": id, "before": item, "order": grid}`, the last three optional (`hoard_api::FileItems`) | Adds every item of the selection that is not in the regular collection `into` to it: at its end, or before its item `before`. They are added in the order a grid has them: for `all` the selection's own, for `items` the grid `order` names (`{"in": …, "sort": …}`, as `all` names one), which is the grid the selection was made in. An item that grid does not hold comes after those it holds, by its ID; a random sort promises no order; `items` with no `order` are added in the order given. With `out_of`, in the same write, takes out of that regular collection every item of the selection that is in it, whether or not it was added | `added`, the IDs it added; with `out_of`, `taken`: `[{"item": …, "position": …}, …]`, the items it took out, each with the position it had there. `changed` is every item of either |
+| `unfile`, `{"out_of": id}` (`UnfileItems`) | Takes every item of the selection that is in the regular collection out of it | `taken`, as above |
+| `refile`, with no `of`: `{"put": {"collection": id, "was": […]}, "take": {"collection": id, "items": [id, …]}}`, either part or both (`Refile`) | The undo of the two above and of a reorder. `put` gives each item of `was` (`[{"item": …, "position": …}, …]`) the position it names in that collection, filing it there when it is not in it; `take` takes the items named out of its own, which may be the same one; `take` goes first. One write. Between them the parts name at most `hoard_api::SELECTION_IDS` distinct items | |
 
+- **The order** is read before anything is written (`selection::edited_in_order`), by the
+  statement that makes the grid's range (`items::grid::ids_among`, `search::ids_among`), so
+  it cannot come to differ from what the grid showed, also when the grid is of `into` or
+  `out_of`. A smart collection's default is its saved sort. `order` has no `until`: it is
+  the grid as it stands.
 - **A position** is the collection's own (`collection_items.position`), an integer a
-  client hands back as it was given and never reads. Put back, an item sits where it
+  client hands back as it was given and never reads (`hoard_api::ItemPosition`). One further
+  than 2^53 from 0 (`hoard_api::POSITIONS`) is refused, so that none made later overflows
+  and any client's JSON holds it exactly. Put back, an item sits where it
   sat among those that have not moved since; two items with one position are ordered
   by their IDs, as the order's rule for ties has it.
 - **What a reorder answers** is every item whose position the write changed: the
@@ -2662,9 +2674,11 @@ needing `edit_items`:
   that was already in `into` stays there. Of `unfile`: `refile` with `put`.
 - **Refused:** `into`, `out_of` or a collection of a `refile` that is no collection is
   `not_found`, with nothing applied, so an Undo after a collection was deleted fails
-  whole; one that is
-  smart, `into` and `out_of` the same, a `before` that is not in `into`, and a
-  `refile` with neither part, are `invalid_request`.
+  whole; one that is smart, `into` and `out_of` the same, a `before` that is not in `into`
+  or that the caller does not see (one answer for both), `order` with `all`, a `refile` with
+  neither part or with `of`, an item twice in `was`, and more items than the limit, are
+  `invalid_request`.
+  `order` is refused as `all` naming that grid is, `triage` for the Trash included.
 - **Passed over, and no error**, as for every change of the operation: an item
   already there (for `file`) or not there (for `unfile`), an ID that is no item, an
   item the caller does not see. A trashed item is filed only by someone with
@@ -2679,14 +2693,31 @@ needing `edit_items`:
   collection's grid, as it does a tag's.
 - **Budget** (owner's choice, 2026-12-30): 5 s for each of `file` with `out_of` and
   `unfile` over 100,000 items in a library of 1,000,000, and `refile` of 100,000
-  positions, judged by medians. The building slice writes the figures here.
+  positions, judged by medians.
+  Measured by `tests/selection_at_scale.rs` (`a_filing_of_100_000_of_a_million_items`) on
+  the developer's machine on 2026-12-30, release build, library on disk, medians of five.
+  The 100,000 items lie all over the library, in a collection of their own, and are filed
+  out of it into another that holds 100,000 others, at its end (before its first item takes
+  as long, 1.96 to 2.42 s):
+
+  | Change | `items`, `order` All | `items`, `order` the collection | `all`, the collection | `all`, a tag |
+  |---|---|---|---|---|
+  | `file` with `out_of` | 2.11 s | 1.95 s | 2.04 s | 2.07 s |
+  | `refile` with `put` and `take`, its undo | 2.43 s | 2.22 s | 2.19 s | 2.47 s |
+  | `unfile` | 1.51 s | 1.40 s | 1.56 s | 1.59 s |
+  | `refile` with `put`, its undo | 1.82 s | 1.74 s | 1.80 s | 1.87 s |
+
+  A reorder of all 100,000 items of the collection takes 0.71 s, and its undo, a `refile`
+  that only moves them, 0.87 s. A filing before an item with no room there, which renumbers
+  the rows before it as well, was not measured.
 
 **One collection's items.** `PATCH /api/collections/{id}/items`, which files, takes
-out and reorders items named one by one, answers 200 with what it did, where it
-answered 204: `added`, the IDs added; `removed` and `moved`, each `[{"item": …,
-"position": …}, …]` with the position the item had before, `moved` being
-[what a reorder answers](#arranging-and-filing-many). An app undoes a reorder
-with `refile`'s `put` of `moved`, and one item's removal with `put` of `removed`.
+out and reorders items named one by one, answers 200 with what it did
+(`hoard_api::CollectionItemsChanged`): `added`, the IDs added; `removed` and `moved`, each
+`[{"item": …, "position": …}, …]` with the position the item had before, `moved` being
+[what a reorder answers](#arranging-and-filing-many) less the items this request added,
+which had none. An app undoes a reorder with `refile`'s `put` of `moved`, and one item's
+removal with `put` of `removed`.
 
 Its `move` takes two more members, for a selection moved by hand:
 
@@ -2695,16 +2726,22 @@ Its `move` takes two more members, for a selection moved by hand:
   is not in the collection is passed over, where without `keep` it refuses the
   request; a `before` that is among the items moved means the first item after it
   that is not, or the end.
-- `"to"`, in place of `before`, with `keep`: `"start"`, `"end"`, `"earlier"` (before
-  the item that precedes the first of them in the order) or `"later"` (after the item
-  that follows the last of them). A step goes past the items the caller's grid does not
-  show, and one that has nowhere to go writes nothing.
+- `"to"` (`hoard_api::MoveTo`), in place of `before`, with `keep`: `"start"`, `"end"`,
+  `"earlier"` (before the item that precedes the first of them in the order) or `"later"`
+  (after the item that follows the last of them). A step goes past the items the caller's
+  grid does not show, and one that has nowhere to go writes nothing: `earlier` when the grid
+  shows none before the first of them, `start` when it shows none before the last of them
+  but themselves, and the same at the other end. So a hidden item at the start or the end
+  is not betrayed by a move that seems to do nothing. `to` without `keep`, or with a
+  `before`, is `invalid_request`.
 
 Its route takes the larger body of a [selection](#many-items-at-once), so that a
 selection of any size a request can name is moved by hand; `add`, `remove` and `move`
 each name at most `hoard_api::SELECTION_IDS` items.
 
-**Several collections at once.**
+##### Several collections at once
+
+**Not built**: `arrange-collections` builds it, and writes the exact schemas here.
 
 | Operation | Requires | Answers |
 |---|---|---|
@@ -3163,7 +3200,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 
   | `type` | Carries |
   |---|---|
-  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
+  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection, or of a collection's items, is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
   | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted. `version_refused` is the same for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
@@ -3279,7 +3316,9 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   processing; and a client showing a tag's items
   reads every `items_changed` as maybe changing them, since the notice names the item's
   places and not its tags. `PATCH /api/collections/{id}/items` does
-  so for the items it files, unfiles or moves ([Collections](#collections)); a
+  so for the items it files, unfiles or moves ([Collections](#collections)), by the rules
+  of `PATCH /api/items` below; a client showing a collection's items reads every
+  `items_changed` as maybe changing them too; a
   collection's own changes publish `collections_changed` (`POST`, `PATCH` and `DELETE
   /api/collections/{id}`), as does a `PATCH` of a tag or field that rewrote a smart
   collection's query, after its own notice, and a field definition's `fields_changed`, each with the
@@ -3287,7 +3326,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `PATCH` that changes nothing may). `PATCH /api/items` publishes at most two, made by
   `items::selection::Changed::notices`: one of the items sensitive both before and after,
   `hidden`, and one of the others, each `many` by its own number of items; its processing
-  items are in neither, and only it sends `many`.
+  items are in neither. Only it and `PATCH /api/collections/{id}/items` send `many`.
   `PATCH /api/users/{id}` publishes `me_changed` for
   the changed user, and `PATCH /api/me/device` for the device's user, beside
   `accounts_changed`: `events.me_changed(user, device)` publishes with the user as the
@@ -3701,12 +3740,12 @@ The patterns the `server-skeleton` slice set, for every later server slice to fo
 | `hoard_server::api::boundary` | The middleware every operation passes (not the 404 and 405 fallbacks): makes the principal, checks the operation's declared capability ([auth.md](auth.md#the-boundary)) |
 | `hoard_server::api::extract` | `Body`, `Params` and `Query`, which a handler takes in place of axum's `Json`, `Path` and `Query` so that what does not parse is `invalid_request` |
 | `hoard_server::auth` | Roles and their capabilities, `Peer`, `Principal`, `Token`, `Code`; and what [proves the library](auth.md#proving-the-library): `Challenge`, `proof`, and `StrangerKeys`, the keys that answer for devices the library does not know |
-| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `items::selection` has a [change over many items](#many-items-at-once): `resolve` (a selection to a condition over `items`), `change_state`, `Edited` (the items an edit writes by), `summarise`, and `Changed`, what a change did and its notices. `api::items` has the handlers of both |
+| `hoard_server::items` | Items in the database: `create`, `find` and `state` (through the sensitive filter, taking an `Actor`), the state operations `set_inbox`, `set_sensitive`, `trash` and `restore`, `State::places` (which places an item is in), `file` (whether an item refers to a blob, for serving it; `ItemFile`), and their `items::Error`. `items::grid` has the [grids](#grids): `Place`, `GridRequest` and `grid`. `items::selection` has a [change over many items](#many-items-at-once): `resolve` (a selection to a condition over `items`), `change_state`, `Edited` (the items an edit writes by), `edited_in_order` (those in a grid's order), `summarise`, and `Changed`, what a change did and its notices. `api::items` has the handlers of both |
 | `hoard_server::names` | How a tag's or collection's name is checked (`valid_name`) and compared (`fold`), and `names::Invalid` |
 | `hoard_server::tags` | Tags in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_item` and `of_item` for an item's tags, `add_over` and `remove_over` for a selection's, `suggestions` for completing a typed word, `resolve` for names, `subtree` and `carries_sql` for matching, and their `tags::Error`. `api::tags` has the handlers; `PATCH /api/items/{id}/tags` is in `api::items` |
 | `hoard_server::fields` | Custom fields in the database: `define`, `find`, `list`, `by_key`, `change` and `delete` of the definitions, `change_item` (the one edit of an item's fields, built-in ones included), `set_over` and `restore_over` (the edits of a selection's) and `of_item` for an item's custom values, `valid_key`, and their `fields::Error`. `api::fields` has the handlers; `PATCH /api/items/{id}/fields` is in `api::items` |
 | `hoard_server::search` | [Search](#search): `check`, `search` and `count`, with `search::values` (reading dates, sizes, durations, numbers, ranges and lists), `search::validate` (a parsed query against the library) and `search::compile` (a checked query to SQL). `api::search` has the handler |
-| `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
+| `hoard_server::collections` | Collections in the database: `create`, `find`, `children`, `change` and `delete` of the tree, `change_items` and `of_item` for a collection's items and an item's collections, `file_over`, `unfile_over` and `refile` for a selection's filing, `subtree` and `holds_sql` for matching, the order's helpers, and their `collections::Error`. `api::collections` has the handlers |
 | `hoard_server::accounts` | Users, devices and pairing codes in the database: `accounts::users`, `accounts::devices` (`principal` reads a device and its user by the device's ID, `token_hash` the hash a proof is keyed with), `accounts::codes`, and their `accounts::Error` |
 | `hoard_server::api::codes` | The pairing endpoints; the link and its percent-encoding |
 | `hoard_server::api::prove` | `POST /api/prove`, one path for devices the library knows and those it does not ([auth.md](auth.md#proving-the-library)) |

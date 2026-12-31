@@ -397,7 +397,7 @@ extensions a user can remove and CI's runners lack.
 
 FFmpegInteropX (2.1.0, Apache-2.0, over an LGPL FFmpeg package) feeds WinUI's
 `MediaPlayerElement` (owner's choice, 2026-12-23;
-[decision 0204](../decisions/0204-the-windows-player-is-watched-by-the-app.md)). The stock
+[decision 0205](../decisions/0205-the-windows-player-is-watched-by-the-app.md)). The stock
 player alone is not used: it does not promise the set.
 
 - The player reads from a stream the app supplies, which fetches by range through the

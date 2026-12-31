@@ -1,4 +1,4 @@
-# 0204: The Windows player is watched by the app
+# 0205: The Windows player is watched by the app
 
 - Date: 2026-12-30
 - Status: Accepted

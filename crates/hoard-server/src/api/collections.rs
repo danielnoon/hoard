@@ -5,7 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, Collection, CollectionChange, CollectionId, CollectionItemsChange,
-    CollectionItemsQuery, CollectionRange, CollectionsQuery, GridAnswer, NewCollection, Place,
+    CollectionItemsChanged, CollectionItemsQuery, CollectionRange, CollectionsDelete,
+    CollectionsMove, CollectionsMoved, CollectionsQuery, GridAnswer, NewCollection, SELECTION_IDS,
     SearchScope,
 };
 
@@ -15,9 +16,9 @@ use super::{ApiFailure, AppState};
 use crate::accounts::now;
 use crate::auth::Principal;
 use crate::collections::{self, ChildrenRequest, Error};
-use crate::events::ItemsChange;
 use crate::items::Actor;
 use crate::items::grid::{GridRequest, Place as GridPlace, grid};
+use crate::items::selection::Changed;
 use crate::search::{self, SearchRequest};
 
 /// A range of the top-level collections, or with `parent` of that collection's children,
@@ -86,6 +87,78 @@ pub async fn make(
         )
         .await?;
     Ok((StatusCode::CREATED, Json(collection)))
+}
+
+/// Moves several collections into `parent`, or to the top level with null, in the order
+/// given, before the sibling `before` or at the end; with `keep` in the order they have, and
+/// then `to` may step them among their siblings. Or with `restore` alone puts collections
+/// back where an earlier answer says they were. All or none. Answers `was`: where each
+/// collection whose parent or position changed was.
+#[utoipa::path(
+    patch,
+    path = "/collections",
+    operation_id = "move_collections",
+    tag = "collections",
+    security(("device" = ["arrange_collections"])),
+    request_body = CollectionsMove,
+    responses(
+        (status = 200, description = "Where the changed collections were", body = CollectionsMoved),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn move_collections(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<CollectionsMove>,
+) -> Result<Json<CollectionsMoved>, ApiFailure> {
+    let device = Some(principal.device.id);
+    let moved = state
+        .write_and_publish(
+            move |tx| collections::arrange(tx, &request).map(|was| CollectionsMoved { was }),
+            move |events, moved: &CollectionsMoved| {
+                if !moved.was.is_empty() {
+                    events.collections_changed(device);
+                }
+            },
+        )
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(Json(moved))
+}
+
+/// Deletes several collections, each with every collection beneath it, in one write. Their
+/// items stay in the library and in any other collection. An ID that is no collection is
+/// passed over.
+#[utoipa::path(
+    post,
+    path = "/collections/delete",
+    operation_id = "delete_collections",
+    tag = "collections",
+    security(("device" = ["arrange_collections"])),
+    request_body = CollectionsDelete,
+    responses(
+        (status = 204, description = "The collections are deleted"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn delete_collections(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<CollectionsDelete>,
+) -> Result<StatusCode, ApiFailure> {
+    let device = Some(principal.device.id);
+    state
+        .write_and_publish(
+            move |tx| collections::delete_many(tx, &request.collections),
+            move |events, deleted| {
+                if *deleted {
+                    events.collections_changed(device);
+                }
+            },
+        )
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// One collection with its kind, parent, path from the top level and item count, and for a
@@ -244,10 +317,12 @@ pub async fn items(
 
 /// Puts items in a regular collection and takes them out, and moves items within it, all
 /// or none: `remove` first, then `add` at the end in the order given, then `move` before
-/// another item or to the end. Adding an item already there or removing one that is not
-/// changes nothing. An item the caller does not see is as no item. Adding and removing set
-/// the item's changed date; moving does not. A change is told to every event stream that
-/// may see the items.
+/// another item or to the end, or with `keep` side by side in the order they have, there or
+/// a step along. Adding an item already there or removing one that is not changes nothing.
+/// An item the caller does not see is as no item. Adding and removing set the item's changed
+/// date; moving does not. Answers what it did, each item with the position it had, which
+/// `refile` of `PATCH /items` puts back; an item the caller does not see is not named. A
+/// change is told to every event stream that may see the items.
 #[utoipa::path(
     patch,
     path = "/collections/{id}/items",
@@ -257,7 +332,7 @@ pub async fn items(
     params(("id" = CollectionId, Path, description = "The collection")),
     request_body = CollectionItemsChange,
     responses(
-        (status = 204, description = "The items are changed"),
+        (status = 200, description = "What was changed", body = CollectionItemsChanged),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -266,50 +341,24 @@ pub async fn change_items(
     principal: Principal,
     Params(id): Params<CollectionId>,
     Body(change): Body<CollectionItemsChange>,
-) -> Result<StatusCode, ApiFailure> {
+) -> Result<Json<CollectionItemsChanged>, ApiFailure> {
     let actor = Actor::from(&principal);
     let device = principal.device.id;
     let may_triage = principal.can(Capability::Triage);
-    state
+    let changed = state
         .write_and_publish(
             move |tx| collections::change_items(tx, id, &change, actor, may_triage),
             move |events, changed| {
-                // Items that are sensitive are told apart from those that are not, so that
-                // the notice of the first goes only to streams that see them.
-                for sensitive in [false, true] {
-                    let touched: Vec<_> = changed
-                        .touched
-                        .iter()
-                        // A processing item is announced once it is ready.
-                        .filter(|(_, state)| state.sensitive == sensitive && !state.processing)
-                        .collect();
-                    if touched.is_empty() {
-                        continue;
-                    }
-                    let mut places = Vec::new();
-                    for (_, state) in &touched {
-                        for place in state.places() {
-                            if !places.contains(&place) {
-                                places.push(place);
-                            }
-                        }
-                    }
-                    places.sort_by_key(|place| match place {
-                        Place::All => 0,
-                        Place::Inbox => 1,
-                        _ => 2,
-                    });
-                    events.items_changed(ItemsChange {
-                        items: touched.iter().map(|(item, _)| *item).collect(),
-                        many: false,
-                        places,
-                        device: Some(device),
-                        hidden: sensitive,
-                    });
+                let mut told = Changed::new(0);
+                for (item, state) in &changed.touched {
+                    told.add(*item, state, state);
+                }
+                for notice in told.notices(device) {
+                    events.items_changed(notice);
                 }
             },
         )
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(changed.answer(SELECTION_IDS)))
 }

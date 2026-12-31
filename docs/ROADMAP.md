@@ -239,12 +239,12 @@ Built from `design-gnome-collections`
 ([interaction.md](design/interaction.md#collections),
 [gnome-screens.md](design/gnome-screens.md#collections)):
 
-- [ ] `file-items` (large; after `edit-items`): the changes `file`, `unfile` and
+- [x] `file-items` (large; after `edit-items`): the changes `file`, `unfile` and
   `refile` of `PATCH /api/items`, and what `PATCH /api/collections/{id}/items` now
   answers ([server.md](design/server.md#arranging-and-filing-many)), each measured at
   100,000 items. Large for positions that an undo must put back exactly, and a move
   between two collections in one write.
-- [ ] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
+- [x] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
   with its `restore`, `POST /api/collections/delete`, and a collection's
   `collection_count`.
 - [ ] `vm-filing` (large; after `file-items` and `vm-selection-edits`): filing a

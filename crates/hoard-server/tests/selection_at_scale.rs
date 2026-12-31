@@ -1,7 +1,7 @@
 //! A change of 100,000 items in a library of a million, an edit of a tag or a field over as
-//! many, what they have in common, the request to delete as many of
-//! its Trash for good, and ranges of 10,000 IDs, measured
-//! by hand through the API, from the request sent to its whole answer read. Run it in
+//! many, their filing from one collection into another, what they have in common, the
+//! request to delete as many of its Trash for good, and ranges of 10,000 IDs, measured by
+//! hand through the API, from the request sent to its whole answer read. Run it in
 //! release mode, with the scratch library on a disk rather than in memory, which a commit
 //! waits for:
 //!
@@ -242,6 +242,145 @@ async fn an_edit_over_100_000_of_a_million_items() {
             println!("  its undo, restore: {}", shown(undone));
         }
     }
+    server.stop().await;
+}
+
+/// The items are in one collection, in the opposite order of their dates, and filed out of
+/// it into another that holds as many others, a gap apart: at its end, before its first item
+/// and before its last, where there is no room for them.
+#[tokio::test]
+#[ignore = "fills a library with a million items; run by hand"]
+async fn a_filing_of_100_000_of_a_million_items() {
+    let server = filled("n % 50 = 1").await;
+    for sql in [
+        "INSERT INTO collections (id, name, folded, position, smart, created_at) \
+         VALUES (1, 'from', 'from', 1024, 0, 0), (2, 'into', 'into', 2048, 0, 0)",
+        "INSERT INTO collection_items (collection_id, item_id, position, added_at) \
+         SELECT 1, id, 1024 * (2000000 - (added_at - 1700000000000) / 60000), 0 \
+         FROM items WHERE id IN (SELECT item_id FROM item_tags WHERE tag_id = 1)",
+        "INSERT INTO collection_items (collection_id, item_id, position, added_at) \
+         SELECT 2, id, 1024 * ((added_at - 1700000000000) / 600000 + 1), 0 \
+         FROM items WHERE (added_at - 1700000000000) / 60000 % 10 = 6",
+    ] {
+        server.sql(sql, vec![]).await;
+    }
+    let (first, last): (String, String) = server
+        .state()
+        .database
+        .read(|connection| {
+            let end = |direction| {
+                let sql = format!(
+                    "SELECT hex(item_id) FROM collection_items WHERE collection_id = 2 \
+                     ORDER BY position {direction} LIMIT 1"
+                );
+                connection.query_row(&sql, [], |row| row.get::<_, String>(0))
+            };
+            Ok::<_, rusqlite::Error>((end("ASC")?, end("DESC")?))
+        })
+        .await
+        .unwrap();
+    // A renumbering of the others is not undone with the filing.
+    let spaced = "UPDATE collection_items SET position = 1024 * \
+                  ((SELECT added_at - 1700000000000 FROM items WHERE id = item_id) / 600000 + 1) \
+                  WHERE collection_id = 2";
+    let from = json!({"collection": 1});
+    let all = |within: Value| json!({"all": {"in": within, "until": i64::MAX}});
+    let items = json!({"items": every_tenth()});
+    for (name, of, order) in [
+        ("items, ordered by All", &items, json!({"place": "all"})),
+        ("items, ordered by the collection", &items, from.clone()),
+        ("all, the collection's", &all(from), Value::Null),
+        ("all, a tag's", &all(json!({"tag": 1})), Value::Null),
+    ] {
+        for before in [None, Some(&first), Some(&last)] {
+            let mut file = json!({"into": 2, "out_of": 1});
+            if let Some(before) = before {
+                file["before"] = json!(before);
+            }
+            if !order.is_null() {
+                file["order"] = json!({"in": order});
+            }
+            let (mut filed, mut unfiled) = (Vec::new(), Vec::new());
+            let (mut undone, mut put) = (Vec::new(), Vec::new());
+            for _ in 0..RUNS {
+                if before == Some(&last) {
+                    server.sql(spaced, vec![]).await;
+                }
+                let (took, answer) = edit(&server, json!({"of": of, "file": file})).await;
+                filed.push(took);
+                // Those renumbered before the last are, with these, too many to send back.
+                match before {
+                    Some(item) if *item == last => assert_eq!(answer["moved"], Value::Null),
+                    Some(_) => assert_eq!(answer["moved"], json!([])),
+                    None => assert!(answer.get("moved").is_none()),
+                }
+                let undo = json!({"refile": {
+                    "take": {"collection": 2, "items": answer["added"]},
+                    "put": [{"collection": 1, "was": answer["taken"]}],
+                }});
+                undone.push(edit(&server, undo).await.0);
+                let body = json!({"of": of, "unfile": {"out_of": 1}});
+                let (took, answer) = edit(&server, body).await;
+                unfiled.push(took);
+                let undo = json!({"put": [{"collection": 1, "was": answer["taken"]}]});
+                put.push(edit(&server, json!({"refile": undo})).await.0);
+            }
+            println!(
+                "{name}, before {before:?}: file with out_of: {}",
+                shown(filed)
+            );
+            println!("  its undo, refile with put and take: {}", shown(undone));
+            println!("  unfile: {}", shown(unfiled));
+            println!("  its undo, refile with put: {}", shown(put));
+        }
+    }
+
+    // A reorder of them all, whose undo moves 100,000 positions.
+    let (mut moved, mut undone) = (Vec::new(), Vec::new());
+    for _ in 0..RUNS {
+        let body = json!({"move": {"items": every_tenth(), "before": null}});
+        let started = Instant::now();
+        let reply = server
+            .send(Method::PATCH, "/api/collections/1/items", body)
+            .await;
+        moved.push(started.elapsed());
+        let was = reply.json()["moved"].clone();
+        assert_eq!(was.as_array().unwrap().len(), CHANGED);
+        let undo = json!({"refile": {"put": [{"collection": 1, "was": was}]}});
+        undone.push(edit(&server, undo).await.0);
+    }
+    println!("a reorder of all of a collection: {}", shown(moved));
+    println!("  its undo, refile with put: {}", shown(undone));
+
+    // One item before the last, with no room between that and the one before it.
+    server.sql(spaced, vec![]).await;
+    server
+        .sql(
+            "UPDATE collection_items SET position = 1024 * 100000 - 1 \
+             WHERE collection_id = 2 AND position = 1024 * 99999",
+            vec![],
+        )
+        .await;
+    let (mut moved, mut undone) = (Vec::new(), Vec::new());
+    for _ in 0..RUNS {
+        let body = json!({"move": {"items": [first], "before": last}});
+        let started = Instant::now();
+        let reply = server
+            .send(Method::PATCH, "/api/collections/2/items", body)
+            .await;
+        moved.push(started.elapsed());
+        assert_eq!(reply.status, 200, "{reply:?}");
+        let was = reply.json()["moved"].clone();
+        let changed = was.as_array().unwrap().len();
+        assert!((2..10).contains(&changed), "{changed} changed");
+        let undo = json!({"refile": {"put": [{"collection": 2, "was": was}]}});
+        let started = Instant::now();
+        let reply = server.send(Method::PATCH, "/api/items", undo).await;
+        undone.push(started.elapsed());
+        assert_eq!(reply.json()["count"], changed);
+    }
+    println!("one item into a used-up gap: {}", shown(moved));
+    println!("  its undo, refile with put: {}", shown(undone));
     server.stop().await;
 }
 

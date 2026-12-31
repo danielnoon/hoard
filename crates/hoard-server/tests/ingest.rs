@@ -1053,7 +1053,7 @@ async fn no_notice_but_the_purges_names_a_processing_item() {
                 json!({"add": [item]}),
             )
             .await,
-        204,
+        200,
     );
     // Restored from the Trash by a commit.
     ok(

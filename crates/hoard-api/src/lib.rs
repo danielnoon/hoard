@@ -518,6 +518,11 @@ pub const SELECTION_WAS: usize = 16 * 1024 * 1024;
 /// 39 bytes each, take less.
 pub const SELECTION_BODY: usize = 2 * SELECTION_WAS + 64 * 1024;
 
+/// How far from 0 a position given back may be, either way: near enough that none the
+/// library makes later overflows, exact in the JSON of any client, and far enough that no
+/// position the library made is refused, unless it was first given one near the bound.
+pub const POSITIONS: i64 = 1 << 53;
+
 /// The items a request acts on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -587,7 +592,8 @@ pub struct SearchWithin {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SelectionChange {
-    /// The items; required with every change but `restore`, which names its own.
+    /// The items; required with every change but `restore` and `refile`, which name their
+    /// own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<Selection>,
     /// Put the items in the Inbox, or take them out.
@@ -612,6 +618,97 @@ pub struct SelectionChange {
     /// Put back the values a `field` change replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restore: Option<FieldRestore>,
+    /// File the items in a collection, and take them out of another in the same write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileItems>,
+    /// Take the items out of a collection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unfile: Option<UnfileItems>,
+    /// Undo a `file`, an `unfile` or a reorder of a collection's items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refile: Option<Refile>,
+}
+
+/// Where to file the items of a selection. Those that are in `into` already stay where they
+/// are.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FileItems {
+    /// The regular collection to add them to.
+    pub into: CollectionId,
+    /// Another regular collection, which every item of the selection is taken out of,
+    /// whether or not it was added to `into`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_of: Option<CollectionId>,
+    /// The item of `into` to put them before; at its end when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<ItemId>,
+    /// For a selection of `items`: the grid whose order they are added in, those it does not
+    /// hold after the others, by ID. Left out, they are added in the order given. `all` takes
+    /// none: its own grid's order is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<GridOrder>,
+}
+
+/// A grid in a sort, for the order it has items in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GridOrder {
+    /// Which grid, as [`Everything`] names one.
+    pub r#in: Within,
+    /// Its sort; the grid's default when left out. A random one promises no order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+}
+
+/// Where to take the items of a selection out of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UnfileItems {
+    /// The regular collection.
+    pub out_of: CollectionId,
+}
+
+/// Puts items back in collections and takes items out of one: either part or both, which
+/// name between them at most 100,000 distinct items ([`SELECTION_IDS`]). `take` goes first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Refile {
+    /// The collections to put items back in, none of them named twice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub put: Vec<PutItems>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take: Option<TakeItems>,
+}
+
+/// Items to put at the positions they had in a collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PutItems {
+    /// The regular collection.
+    pub collection: CollectionId,
+    /// The items, none of them named twice. One that is in the collection moves to its
+    /// position; one that is not is filed there.
+    pub was: Vec<ItemPosition>,
+}
+
+/// Items to take out of a collection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TakeItems {
+    /// The regular collection.
+    pub collection: CollectionId,
+    /// The items; one not there is passed over.
+    pub items: Vec<ItemId>,
+}
+
+/// An item and the position it had in a collection, to be handed back as it was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemPosition {
+    pub item: ItemId,
+    /// The collection's own number; no more than 2^53 from 0 ([`POSITIONS`]).
+    pub position: i64,
 }
 
 /// A field to set, or clear, on every item of a selection.
@@ -671,6 +768,37 @@ pub struct ItemsChanged {
     )]
     #[schema(value_type = Option<Vec<FieldWas>>)]
     pub was: Option<Option<Vec<FieldWas>>>,
+    /// The items `file` added to `into`, to be sent back as `take`; null when `changed` is.
+    /// Left out of the answer to any other change.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<Vec<ItemId>>)]
+    pub added: Option<Option<Vec<ItemId>>>,
+    /// The items `unfile`, or `file` with `out_of`, took out of the collection, each with the
+    /// position it had there, to be sent back in `put`; null when `changed` is. Left out of
+    /// the answer to any other change.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<Vec<ItemPosition>>)]
+    pub taken: Option<Option<Vec<ItemPosition>>>,
+    /// The items already in `into` that `file` with `before` renumbered to make room, each
+    /// with the position it had, to be sent back in `put`; most often none. They are not in
+    /// `count` or `changed`. Null when they and `changed` are together more than 100,000
+    /// items ([`SELECTION_IDS`]): undone without them, the order is as it was and the
+    /// positions are not. Left out of the answer to any other change.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<Vec<ItemPosition>>)]
+    pub moved: Option<Option<Vec<ItemPosition>>>,
 }
 
 /// What `POST /api/items/summary` asks about.
@@ -1027,6 +1155,10 @@ pub struct Collection {
     /// beneath it, each counted once; for a smart collection, how many its query matches
     /// (dates read in UTC), null while the query has mistakes.
     pub item_count: Option<u64>,
+    /// How many collections are beneath it, at every depth; 0 for a smart one, and from
+    /// a server that answered before it was added.
+    #[serde(default)]
+    pub collection_count: u64,
     /// A smart collection's query, as it was given; null for a regular one.
     pub query: Option<String>,
     /// A smart collection's sort, in the library's spelling; null for the default and for a
@@ -1147,19 +1279,124 @@ pub struct CollectionChange {
     pub sort: Option<Option<String>>,
 }
 
+/// What `PATCH /api/collections` does: it moves several collections, with `collections`
+/// and `parent`, or puts them back where they were, with `restore` alone. All or none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionsMove {
+    /// The collections to move, at most 100,000 ([`SELECTION_IDS`]); one named twice is
+    /// moved once. Without `keep` they take the order given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collections: Option<Vec<CollectionId>>,
+    /// The regular collection to put them in; null for the top level. Required with
+    /// `collections`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<CollectionId>)]
+    pub parent: Option<Option<CollectionId>>,
+    /// The sibling to put them before, as the move leaves the siblings; null, or left out,
+    /// puts them at the end. It is not among `collections`, but with `keep` it may be, when
+    /// it is in `parent` already, and then means the first sibling after it that is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<CollectionId>,
+    /// They take the order they have: those of one parent in their order there, the
+    /// parents in the order `collections` first names one of theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
+    /// Where to, in place of `before`; only with `keep`, for collections that are in
+    /// `parent` already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<MoveTo>,
+    /// The `was` of an earlier move: each collection goes back under its parent, at its
+    /// position. Alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<Vec<CollectionPlace>>,
+}
+
+/// Where a collection is in the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionPlace {
+    pub id: CollectionId,
+    /// The collection it is in; null at the top level.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub parent: Option<CollectionId>,
+    /// Its place among its siblings: a number handed back as it was given, no more than
+    /// 2^53 from 0 ([`POSITIONS`]).
+    pub position: i64,
+}
+
+/// What a move of several collections did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionsMoved {
+    /// Every collection whose parent or position the write changed, those renumbered to
+    /// make room included, with the parent and position it had. Sent back as `restore` of
+    /// a [`CollectionsMove`], they undo it.
+    pub was: Vec<CollectionPlace>,
+}
+
+/// What `POST /api/collections/delete` deletes: each collection named, with every
+/// collection beneath it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionsDelete {
+    /// At most 100,000 ([`SELECTION_IDS`]). One that is no collection is passed over.
+    pub collections: Vec<CollectionId>,
+}
+
 /// Items to move within a regular collection.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ItemsMove {
-    /// The items, all in the collection; they keep the order given.
+    /// The items, at most 100,000 ([`SELECTION_IDS`]). Without `keep` they are all in the
+    /// collection and take the order given.
     pub items: Vec<ItemId>,
-    /// The item to put them before, which is in the collection and not among `items`;
-    /// null puts them at the end.
+    /// The item of the collection to put them before; null, or left out, puts them at the
+    /// end. It is not among `items`, but with `keep` it may be, and then means the first
+    /// item after it that is not.
+    #[serde(default)]
     pub before: Option<ItemId>,
+    /// The items end side by side in the order they have in the collection, whatever order
+    /// `items` names them in, and one that is not in it is passed over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
+    /// Where to, in place of `before`; only with `keep`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<MoveTo>,
+}
+
+/// Where to move a selection within an order. A step goes past what the caller's grid does
+/// not show, and one with nowhere to go changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveTo {
+    Start,
+    End,
+    /// Before the one that precedes the first of them.
+    Earlier,
+    /// After the one that follows the last of them.
+    Later,
+}
+
+/// What a change to a collection's items did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionItemsChanged {
+    /// The items added, in their order.
+    pub added: Vec<ItemId>,
+    /// The items taken out, each with the position it had.
+    pub removed: Vec<ItemPosition>,
+    /// Every item whose position the move changed, with the position it had: those renumbered
+    /// to make room are among them, those this request added are not. Sent back as `put` of a
+    /// [`Refile`], they undo it. Null when they are more than 100,000 ([`SELECTION_IDS`]).
+    pub moved: Option<Vec<ItemPosition>>,
 }
 
 /// What `PATCH /api/collections/{id}/items` changes: `remove` is applied, then `add`, then
-/// `move`, and all or none.
+/// `move`, and all or none. Each names at most 100,000 items ([`SELECTION_IDS`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CollectionItemsChange {
@@ -1680,6 +1917,10 @@ pub struct ApiError {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mistakes: Vec<QueryMistake>,
+    /// For `name_taken` from a move of several collections, one of those the request moved
+    /// to where the name is taken; left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<CollectionId>,
 }
 
 /// A mistake in a query, and where it is.
@@ -2220,6 +2461,7 @@ mod tests {
             code: ErrorCode::MethodNotAllowed,
             message: "no".to_owned(),
             mistakes: vec![],
+            collection: None,
         };
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
@@ -2238,6 +2480,7 @@ mod tests {
                 reason: MistakeReason::NoSuchTag,
                 unfinished: false,
             }],
+            collection: None,
         };
         let json = json!({
             "code": "invalid_query",
@@ -2728,6 +2971,9 @@ mod tests {
                 changed: Some(vec![]),
                 tag: None,
                 was,
+                added: None,
+                taken: None,
+                moved: None,
             };
             assert_eq!(serde_json::to_value(&answer).unwrap(), json);
             assert_eq!(
@@ -2735,6 +2981,126 @@ mod tests {
                 answer
             );
         }
+    }
+
+    #[test]
+    fn a_filing_wire_forms() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        let at = |position| ItemPosition { item: id, position };
+        for (value, json) in [
+            (
+                SelectionChange {
+                    file: Some(FileItems {
+                        into: CollectionId(1),
+                        out_of: Some(CollectionId(2)),
+                        before: Some(id),
+                        order: Some(GridOrder {
+                            r#in: Within::Place { place: Place::All },
+                            sort: Some("title:asc".into()),
+                        }),
+                    }),
+                    ..SelectionChange::default()
+                },
+                json!({"file": {"into": 1, "out_of": 2, "before": id,
+                    "order": {"in": {"place": "all"}, "sort": "title:asc"}}}),
+            ),
+            (
+                SelectionChange {
+                    unfile: Some(UnfileItems {
+                        out_of: CollectionId(2),
+                    }),
+                    ..SelectionChange::default()
+                },
+                json!({"unfile": {"out_of": 2}}),
+            ),
+            (
+                SelectionChange {
+                    refile: Some(Refile {
+                        put: vec![PutItems {
+                            collection: CollectionId(2),
+                            was: vec![at(-1024)],
+                        }],
+                        take: Some(TakeItems {
+                            collection: CollectionId(1),
+                            items: vec![id],
+                        }),
+                    }),
+                    ..SelectionChange::default()
+                },
+                json!({"refile": {"put": [{"collection": 2, "was": [{"item": id, "position": -1024}]}],
+                    "take": {"collection": 1, "items": [id]}}}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&value).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<SelectionChange>(json).unwrap(),
+                value
+            );
+        }
+        for bad in [
+            json!({"file": {}}),
+            json!({"file": {"into": 1, "x": 1}}),
+            json!({"file": {"into": 1, "order": {"in": {"place": "all"}, "until": 1}}}),
+            json!({"unfile": {}}),
+            json!({"unfile": {"out_of": 1, "x": 1}}),
+            json!({"refile": {"x": 1}}),
+            json!({"refile": {"put": [{"collection": 1, "was": [], "x": 1}]}}),
+            json!({"refile": {"put": [{"collection": 1, "was": [{"item": id}]}]}}),
+            json!({"refile": {"put": [{"collection": 1, "was": [{"item": id, "position": 1.5}]}]}}),
+            json!({"refile": {"take": {"collection": 1, "items": [], "x": 1}}}),
+        ] {
+            assert!(
+                serde_json::from_value::<SelectionChange>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
+        for (added, taken, moved, json) in [
+            (
+                Some(None),
+                Some(None),
+                Some(None),
+                json!({"count": 1, "changed": null, "added": null, "taken": null,
+                    "moved": null}),
+            ),
+            (
+                Some(None),
+                None,
+                Some(Some(vec![at(7)])),
+                json!({"count": 1, "changed": null, "added": null,
+                    "moved": [{"item": id, "position": 7}]}),
+            ),
+            (
+                None,
+                Some(Some(vec![at(7)])),
+                None,
+                json!({"count": 1, "changed": null, "taken": [{"item": id, "position": 7}]}),
+            ),
+        ] {
+            let answer = ItemsChanged {
+                count: 1,
+                changed: None,
+                tag: None,
+                was: None,
+                added,
+                taken,
+                moved,
+            };
+            assert_eq!(serde_json::to_value(&answer).unwrap(), json);
+            assert_eq!(
+                serde_json::from_value::<ItemsChanged>(json).unwrap(),
+                answer
+            );
+        }
+        let step = ItemsMove {
+            items: vec![id],
+            keep: true,
+            to: Some(MoveTo::Earlier),
+            ..ItemsMove::default()
+        };
+        let json = json!({"items": [id], "before": null, "keep": true, "to": "earlier"});
+        assert_eq!(serde_json::to_value(&step).unwrap(), json);
+        assert_eq!(serde_json::from_value::<ItemsMove>(json).unwrap(), step);
+        assert!(serde_json::from_value::<ItemsMove>(json!({"items": [], "to": "up"})).is_err());
     }
 
     /// An undo sends back the number it was answered, so reading one may not move it.
@@ -2768,6 +3134,9 @@ mod tests {
                 changed,
                 tag: None,
                 was: None,
+                added: None,
+                taken: None,
+                moved: None,
             };
             assert_eq!(serde_json::to_value(&answer).unwrap(), json);
             assert_eq!(

@@ -185,10 +185,17 @@ What GTK 4.24.1's source says (read 2026-12-31: `gtklistbase.c`, `gtkgridview.c`
 
 ## Decisions made here
 
+- A double-click while selecting toggles once; tiles under a rubber band get their mark on
+  release (owner, 2026-12-31): to be written into gnome-screens.md, "Pointer and keys while
+  selecting", by step 10.
+- Issue #441 is fixed in `gnome-selection-actions`, before the first action on a selection
+  exists: a smart collection's range answers the query it was read by (owner, 2026-12-31).
+- The development copy may be shown on the owner's desktop after each slice, by the
+  orchestrator and not the implementer (owner, 2026-12-31).
 ## State
 
-Planned; not yet approved.
+Approved by the owner, 2026-12-31.
 
 ## Next step
 
-The owner's approval.
+Step 1 of the plan.

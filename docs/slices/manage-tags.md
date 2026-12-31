@@ -139,8 +139,8 @@ Each is shown through the API in `tests/managing_tags.rs` unless it says otherwi
 
 ## State
 
-Waiting for the owner's approval.
+Approved by the owner, 2026-12-31.
 
 ## Next step
 
-Step 1 of the plan, once approved.
+Step 1 of the plan.

@@ -100,8 +100,10 @@ By the owner on 2026-12-31:
 
 ## State
 
-Approved by the owner, 2026-12-31. Not begun.
+Built, 2026-12-31: every step of the plan, with `cargo test -p hoard-core`, `cargo test
+-p hoard-dev` and `cargo clippy -p hoard-core -p hoard-dev --all-targets` passing here.
+CI has not run on it.
 
 ## Next step
 
-The implementer begins at step 1 of the plan, tests first.
+The orchestrator checks and reviews, pushes and reads CI's run.

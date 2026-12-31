@@ -176,7 +176,8 @@ built by `vm-item-editing`; what was built is described beside the viewer under
 [Bindings](#bindings), and this section keeps the rules. GNOME's details pane is its first user
 ([gnome-screens.md](gnome-screens.md#editing-the-details)). Android's details, designed
 in M4, are to need nothing more of the core. The server is used as it is,
-`PATCH /api/items/{id}/tags` and `PATCH /api/items/{id}/fields`
+`PATCH /api/items/{id}/tags`, `PATCH /api/items/{id}/fields`, `PATCH
+/api/collections/{id}/items` ([Collections](#collections))
 ([server.md](server.md#fields)), which takes the source as any text.
 
 **The commands** are the `ItemViewer`'s, async and answering a typed error as the
@@ -196,6 +197,9 @@ impl ItemViewer {
     pub async fn set_field(&self, item: String, key: String, value: DetailsValue)
         -> Result<(), EditError>;
     pub async fn clear_field(&self, item: String, key: String) -> Result<(), EditError>;
+    /// Files the item in a regular collection, or takes it out ([Collections](#collections)).
+    pub async fn file(&self, item: String, collection: i64) -> Result<(), EditError>;
+    pub async fn unfile(&self, item: String, collection: i64) -> Result<(), EditError>;
 }
 
 #[derive(uniffi::Error)]
@@ -1138,13 +1142,16 @@ that ask first.
 Designed for every app by `design-gnome-collections` on 2026-12-28
 ([interaction.md](interaction.md#collections), decisions
 [0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
-to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)), and **not
-built**: the signatures below are the design, and the slices that build them may
-change their spelling, not what they hold. GNOME is the first user
-([gnome-screens.md](gnome-screens.md#collections)). What it asks of the library is in
-[server.md](server.md#arranging-and-filing-many). `make_collection` and
-`collection_tree` are built, and are what the New Collection form, the chooser and
-the details' popover use.
+to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)). GNOME is the
+first user ([gnome-screens.md](gnome-screens.md#collections)). What it asks of the
+library is in [server.md](server.md#arranging-and-filing-many).
+
+Built: `make_collection` and `collection_tree`, which the New Collection form, the
+chooser and the details' popover use, and filing (`vm-filing`,
+`hoard_core::shell`): "Filing" and "The viewer" below are as the code has them. **Not
+built:** a reorder by hand (`place_items`, `step_items` and their `Filed`), a
+collection's own commands and the selection of collections. Their signatures are the
+design, and the slices that build them may change their spelling, not what they hold.
 
 **Filing** is the `ShellModel`'s, for the reason a selection's commands are: a
 `Selected` outlives its grid, and a drag hands one back after the place has changed.
@@ -1173,7 +1180,7 @@ impl ShellModel {
     pub async fn undo_filing(&self, filed: Arc<Filed>) -> Result<u64, FilingError>;
 }
 
-/// What a filing or a reorder changed, with what it takes to reverse it.
+/// What a filing changed, or a reorder, with what it takes to reverse it.
 #[derive(uniffi::Object)]
 pub struct Filed { /* … */ }
 
@@ -1181,32 +1188,41 @@ pub struct Filed { /* … */ }
 impl Filed {
     /// The items added, taken out or moved.
     pub fn count(&self) -> u64;
+    /// False where the library changed more items than a request can name, and so
+    /// answered nothing to reverse it by.
     pub fn can_undo(&self) -> bool;
 }
 
 pub enum FilingError {
-    NoLibrary, NoAnswer, NotAllowed,
+    NoLibrary,
+    NoAnswer { detail: String },
+    NotAllowed,
     /// A collection named is no more.
     CollectionGone,
     /// Text that is no item's ID, for one item's filing.
     Gone,
     TooMany, ResultChanged,
-    /// Not where an order can be changed, or the library refused it.
-    Refused,
-    Failed,
+    /// A smart collection, or the library refused it; for a reorder, not where an
+    /// order can be changed.
+    Refused { detail: String },
+    Failed { detail: String },
 }
 ```
 
 - `file_selected` is `PATCH /api/items` with `file` or `unfile`, and `file_item` the
   same of the one item, so that a move is one change whatever it holds
   ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md));
-  `undo_filing` is `refile` with what was answered. The library passes over an item that
-  is no more, so filing one answers a `Filed` of 0, as for an item already there (owner,
-  2026-12-31).
+  `undo_filing` is `refile` with what was answered: `take` of `into` with the items
+  added, `put` of `out_of` with those taken out and their positions. Of a `Filed` of 0 it
+  answers 0 and sends nothing, and of one whose `can_undo` is false `Failed`. The library
+  passes over an item that is no more, so filing one answers a `Filed` of 0, as for an
+  item already there (owner, 2026-12-31).
 - **The order items are filed in** is the library's to find: `file` is sent with
-  `order`, the grid the `Selected` was made in, so a selection stays a set of IDs
+  `order`, the grid the `Selected` was made in and its sort, as they were last read
+  when it was taken (none before the first read), so a selection stays a set of IDs
   (rule 1 of [a selection](#a-selection)) and still lands in the order its grid
-  showed. They follow the rules of
+  showed. Everything selected is filed with no `order`: the library uses the
+  selection's own grid. They follow the rules of
   [a selection's commands](#a-selection): in order with every other command, nothing
   shown before the answer, nothing tried again, waiting for ranges still being read.
 - **`Filing::Add` does not end the selection** and takes nothing out of it, as an
@@ -1218,7 +1234,7 @@ pub enum FilingError {
   edit already given carried through a step. They are `PATCH
   /api/collections/{id}/items`. A collection taken out of goes from the details at once,
   and one filed into shows with the read, as a tag does. A collection that is no more is
-  `Refused`. `Details::collections` holds only regular collections, as the library
+  `Refused`, and so is filing an item that is no more, which this route refuses. `Details::collections` holds only regular collections, as the library
   answers them, so no `DetailsCollection` says whether it is smart (issue #241).
 
 **An order changed by hand** is the grid's, which knows the neighbours.
@@ -1366,9 +1382,10 @@ impl GridModel {
 - Tags are never selected: `select_children` in a tag's grid, or at the top level of
   tags, changes nothing.
 
-**In the developer client:** `hoard-dev items-file` (with `--out-of` and `--before`),
-`items-unfile`, `collections-move`, `collections-delete` and `collection-rename`,
-beside the collection commands it has.
+**In the developer client:** `hoard-dev items-file <into> <item>…` (with `--out-of` and
+`--before`) and `items-unfile <out-of> <item>…`, beside the collection commands it
+has. Not built: `collections-move`, `collections-delete` and `collection-rename` as
+commands of their own.
 
 **What stays in the app:** the drag, its picture and its targets, and the `Selected`
 or the collection IDs it carries; the half-second a drag rests; where between two
@@ -3753,8 +3770,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     notice needed. Other notices are the grid's. `retry()` clears a failure, reads the item
     again and reloads the grid if its first read failed.
   - **Editing** (`hoard_core::viewer`). `add_tag(item, TagToAdd)`,
-    `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)` and
-    `clear_field(item, key)` answer `Result<(), EditError>` once the library has
+    `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)`,
+    `clear_field(item, key)`, `file(item, collection)` and `unfile(item, collection)` answer `Result<(), EditError>` once the library has
     answered; their rules are those of [Editing an item](#editing-an-item). The command
     checks the value at its first poll (`check_tag_name`, `change_for`, the one-change
     body of `PATCH /api/items/{id}/fields`; `add_tag_change` and `remove_tag_change` for
@@ -3768,7 +3785,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     changed, marks the custom fields to be read again after `Refused`, and, where the
     state shows the item, drops a read begun before it and reads the item again. Each
     read of an item lays the item's edits not yet answered back over what it read. A 403
-    is `NotAllowed`, a 404 `Gone`, a 400 `Refused`, no connection, a time limit, a lost
+    is `NotAllowed`, a 404 `Gone` (`Refused` for `file` and `unfile`, being of the
+    collection), a 400 `Refused`, no connection, a time limit, a lost
     connection or a 5xx `NoAnswer`, anything else `Failed`. `ViewerItem::title` follows
     `details.title`, else the file's name; on a step to an item with a title edit out, the
     tile's item takes the edit's title at once, and so does an item with no `details` (in

@@ -13,8 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use hoard_api::{
-    CollectionId, CollectionItemsQuery, Everything, GridIds, GridQuery, ItemId, Place as ApiPlace,
-    SELECTION_IDS, SearchQuery, SearchWithin, Selection as ApiSelection, TagId, Within,
+    CollectionId, CollectionItemsQuery, Everything, GridIds, GridOrder, GridQuery, ItemId,
+    Place as ApiPlace, SELECTION_IDS, SearchQuery, SearchWithin, Selection as ApiSelection, TagId,
+    Within,
 };
 
 use super::Inner;
@@ -325,10 +326,10 @@ impl RangeReader {
         }
     }
 
-    /// Everything the grid held as it was read, less `except`, as a request names it.
-    fn everything(&self, of: &EverythingOf, except: Vec<ItemId>) -> Everything {
+    /// The grid `of` names, as a request names it.
+    fn within(&self, of: &EverythingOf) -> Within {
         let utc_offset = self.utc_offset;
-        let within = match (&of.search, self.place) {
+        match (&of.search, self.place) {
             (Some(read), _) => Within::Search {
                 search: SearchWithin {
                     q: read.q.clone(),
@@ -349,9 +350,13 @@ impl RangeReader {
                     _ => ApiPlace::All,
                 },
             },
-        };
+        }
+    }
+
+    /// Everything the grid held as it was read, less `except`, as a request names it.
+    fn everything(&self, of: &EverythingOf, except: Vec<ItemId>) -> Everything {
         Everything {
-            r#in: within,
+            r#in: self.within(of),
             sort: of.sort.clone(),
             until: of.until,
             except,
@@ -720,6 +725,8 @@ pub(super) struct Names {
     too_many: bool,
     /// What everything is of; `None` for a selection of items.
     pub(super) everything: Option<EverythingOf>,
+    /// The grid as it was last read, whose order a selection of items is filed in.
+    shown: Option<EverythingOf>,
     named: HashMap<ItemId, Named>,
     /// The ranges that were out, whose items are known once they answer.
     unread: Vec<Arc<RangeRead>>,
@@ -788,6 +795,15 @@ impl Selected {
 
     pub(crate) fn library(&self) -> ((String, i64), ApiClient) {
         (self.library.clone(), self.reader.client.clone())
+    }
+
+    /// The grid it was made in and its sort, as they were last read; `None` before the
+    /// first read.
+    pub(crate) fn order(&self) -> Option<GridOrder> {
+        self.names.shown.as_ref().map(|of| GridOrder {
+            r#in: self.reader.within(of),
+            sort: of.sort.clone(),
+        })
     }
 
     /// Whether it is of more IDs than a request can name.
@@ -965,6 +981,7 @@ impl Data {
             count,
             too_many: selection.tally.count > SELECTION_IDS as u64,
             everything,
+            shown: self.everything_of.clone(),
             named: selection.named.clone(),
             unread: (selection.unread.iter())
                 .map(|range| range.read.clone())

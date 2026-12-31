@@ -77,10 +77,16 @@ The owner's answers of 2026-12-30:
    (0207).
 3. Custom fields are in an order the admin sets, and every list of fields follows it.
 
+4. A field's name in searches is made from its name as that is typed, and editable.
+5. Removing a choice that items have is refused, saying how many.
+
 ## State
 
-Approved by the owner, 2026-12-30.
+Approved by the owner, 2026-12-30. Steps 1 to 7 are done: the owner approved the design
+on 2026-12-30. Decision 0207.
+
+finish-slice: review not yet run.
 
 ## Next step
 
-Step 2.
+Step 8: the review on the extra-large model, fix, close.

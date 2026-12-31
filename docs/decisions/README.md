@@ -246,3 +246,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0202](0202-a-layout-is-changed-while-it-plays.md) | A layout is changed while it plays | Accepted |
 | [0203](0203-an-overlays-opacity-is-its-own.md) | An overlay's opacity is its own | Accepted |
 | [0204](0204-filing-answers-what-it-renumbered.md) | Filing answers what it renumbered | Accepted |
+| [0205](0205-the-windows-player-is-watched-by-the-app.md) | FFmpegInteropX plays on Windows, and the app watches it: waiting, breaking, ending early, AV1's decoder | Accepted |

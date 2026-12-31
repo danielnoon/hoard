@@ -1161,8 +1161,8 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
   nowhere else: from any other device, turning it off would cut that device off with
   no way back (owner, 2026-12-30). Other devices of an admin see the addresses. Off, paired devices stay
   paired and work again when it is back on.
-- **People.** An admin sees everyone in the library, the owner first: name, role, and
-  how many devices. For each they change the name, change the role, say whether the
+- **People.** An admin sees everyone in the library, the owner first: name and role.
+  For each they change the name, change the role, say whether the
   person may see sensitive items, see and remove the person's devices, and remove the
   person. Each change applies at once, from the person's next request, and is changed
   back the same way; none has an Undo.
@@ -1188,7 +1188,9 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
   be made, a file that could not be converted or read, an emptying of the Trash that
   stopped. An admin sees each with what it was doing, the item it was for where that
   is still there and they may see it, when, and the error in the library's words.
-  **Try Again** runs the job again, where what it was for still exists; **Dismiss**
+  **Try Again** runs the job again, where that can still help: mostly a thumbnail,
+  a reading of an item that is there, or a deletion that stopped. A file the library
+  refused is gone with its item, and its problem is only dismissed. **Dismiss**
   forgets it; all can be dismissed at once. The library forgets a problem by itself
   30 days after it failed. Nothing here shows work that is waiting or running.
 - **A sign outside.** While any problem is not dismissed, an admin sees a small sign
@@ -1198,7 +1200,9 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
   It says nothing of which, and goes when the last problem is dismissed, tried again
   or forgotten. Nobody else sees it.
 - **Changes from elsewhere** show at once: another admin's change to people, invites
-  and problems, a device added or removed, the library renamed.
+  and problems, a device added or removed, the library renamed. Someone who stops
+  being an admin while they look loses the admin's parts at once and is told; someone
+  whose device is removed, or who is removed, has the screen closed.
 
 ### A library that changes
 
@@ -1206,7 +1210,9 @@ A grid can be open while another device adds files or an upload finishes.
 
 - Changes to what is already on screen (a title, a badge) appear in place. A tile's
   thumbnail never arrives later: an item enters a grid with its thumbnail made, or with
-  none to make, when the tile shows its kind's icon.
+  none to make, when the tile shows its kind's icon. The one exception is a thumbnail
+  that failed and that an admin had [made again](#library-settings): it appears in
+  place.
 - When the grid's contents or order may have changed and the grid is scrolled to its
   top, it reloads quietly.
 - Scrolled down, or with the viewer open, nothing moves. A "New Items" pill appears
@@ -2166,20 +2172,22 @@ Designed by `design-gnome-library-settings`, not built
 ([core.md](core.md#library-settings)). All of it is of the library being shown.
 
 - Who the person is there: name, role, and whether they may administer, which the
-  shell has already.
+  shell has already, and whether they are the library's owner, which it gains.
 - Their devices: name, when last seen, which is this one and which is the computer
   that holds the library; commands to name this device and to remove another. The
   list follows the library.
 - An add-a-device code for the library shown, kept ready while a screen watches, as
   sharing keeps one today, and whether one can be made (the library is shared).
 - For an admin: the people (name, role, whether the owner, whether this person,
-  whether they may see sensitive items, how many devices), a person's devices, and
-  the invites that are waiting (name, role, when each runs out, who made it); commands
+  whether they may see sensitive items), a person's devices, and
+  the invites that are waiting (name, role, when each runs out, who made it); that an
+  invite being shown was used, withdrawn or ran out; commands
   to rename the library, to rename a person, change their role, allow or stop
   sensitive items, remove them, remove a device of theirs, make an invite (answering
   with its link and when it runs out, and then who used it) and withdraw one. Each
   answers once the library has, or says why not: no answer, not allowed any more, a
-  name that is taken or not valid, gone already, the library not shared.
+  name that is taken or not valid, gone already, an invite used meanwhile, the
+  library not shared.
 - For an admin: how many problems there are, for the sign outside, which the shell
   holds; the list of them (what the job was doing, the item it was for and its title
   where the person may see it, when it failed, the library's error, whether it can

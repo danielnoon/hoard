@@ -171,7 +171,7 @@ Approving it cuts the slices that build it.
   free it is, and what plays sound. Built after slideshows of one view, and may move to
   a later milestone.
 - [ ] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
-  who may see sensitive items, and failed jobs. Takes issue #41.
+  who may see sensitive items, and failed jobs. Designs issue #41, which `library-problems` closes.
 - [ ] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
   and hiding built-in ones. Takes issue #49.
 - [ ] `design-gnome-libraries` (after `design-gnome-library-settings`): pairing the desktop
@@ -609,21 +609,25 @@ Built from `design-gnome-library-settings`
 ([interaction.md](design/interaction.md#library-settings),
 [gnome-screens.md](design/gnome-screens.md#library-settings)), approved on 2026-12-30:
 
-- [ ] `library-people` (medium): `PATCH /api/library` with the name kept in the
+- [ ] `library-people` (large): `PATCH /api/library` with the name kept in the
   library, `GET /api/invites` and `DELETE /api/invites/{id}` for any admin, and the
-  notices `people_changed`, `library_changed` and `me_changed` for a device added or
-  removed ([server.md](design/server.md#library-settings)).
+  notices `people_changed`, `devices_changed` and `library_changed`
+  ([server.md](design/server.md#library-settings)). Large for notices sent by what a
+  stream's holder may do, asked again for each stream, which is a security check.
 - [ ] `library-problems` (large; after `library-people`): `GET /api/problems`, retrying,
-  dismissing one and all, forgetting after 30 days, `problem_count` in `me` and
-  `problems_changed`. Large for a retry that races the runner and a job's own
-  recovery. Closes issue #41.
+  dismissing one and all, forgetting after 30 days, `problem_count` in `me`,
+  `problems_changed`, and a retried `thumbnails` announcing its item. Large for a
+  retry that races the runner and a job's own recovery. Closes issue #41.
 - [ ] `vm-settings-people` (medium; after `library-people`): the lists of one's own
   devices, of people with the invites that are waiting and of a person's devices, and
-  their commands with `SettingsFailure` ([core.md](design/core.md#library-settings));
-  their commands in the developer client.
+  their commands with `SettingsFailure`, `rename_library` with the name following
+  `library_changed`, and `is_owner` in the shell's state
+  ([core.md](design/core.md#library-settings)); their commands in the developer
+  client.
 - [ ] `vm-settings-problems` (medium; after `vm-settings-people` and
-  `library-problems`): the list of problems, its commands, and `problem_count` in the
-  shell's state.
+  `library-problems`): the list of problems, its commands, `problem_count` in the
+  shell's state, and a grid asking again for the thumbnail of an item a notice
+  names.
 - [ ] `vm-device-code` (medium; after `vm-settings-people`): the add-a-device code of
   the active library, and an admin's read of the addresses from another device.
 - [ ] `gnome-settings-dialog` (large; after `vm-settings-people`): Library Settings and

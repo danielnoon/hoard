@@ -2652,6 +2652,7 @@ pub struct InviteRow {
 
 pub enum ProblemItem {
     None,
+    /// `title` is the item's title, or its file's name where it has none.
     Seen { id: i64, title: String },
     Hidden,
     Gone,
@@ -2668,20 +2669,24 @@ pub struct ProblemRow {
 
 pub enum ListState { Reading, Ready, Failed { reason: LoadFailure } }
 
-pub enum SettingsFailure { NoAnswer, NotAllowed, NameTaken, NameRefused, Gone, NotSharing, NotRetryable, Failed }
+pub enum SettingsFailure { NoAnswer, NotAllowed, NameTaken, NameRefused, Gone, Used, NotSharing, NotRetryable, Failed }
 
 #[uniffi::export]
 impl ShellModel {
     /// The asking person's devices, the local one first. Read when made and again
-    /// at `me_changed`, a reconnect and a `reset`.
+    /// at `devices_changed`, a reconnect and a `reset`.
     pub fn my_devices(&self, observer: Arc<dyn ListObserver>) -> Arc<DeviceList>;
     /// For someone who may administer: everyone, the owner first, and the invites
     /// that are waiting. Read again at `people_changed`; an invite is dropped at
     /// its `expires_at` by the core's clock.
     pub fn people(&self, observer: Arc<dyn ListObserver>) -> Arc<PeopleList>;
+    /// Read again at `people_changed`.
     pub fn devices_of(&self, person: i64, observer: Arc<dyn ListObserver>) -> Arc<DeviceList>;
-    /// The library's failed jobs, newest first, a page after another as `more()`
-    /// asks; read again from its start at `problems_changed`.
+    /// For an admin on a device that does not hold the library: the addresses of
+    /// `GET /api/sharing`, read again at `sharing_changed`.
+    pub fn sharing_addresses(&self, observer: Arc<dyn ListObserver>) -> Arc<AddressList>;
+    /// The library's failed jobs, the latest to fail first, a page after another
+    /// as `more()` asks; at `problems_changed` it reads again as many as it held.
     pub fn problems(&self, observer: Arc<dyn ListObserver>) -> Arc<ProblemList>;
 
     pub async fn rename_library(&self, name: String) -> Result<(), SettingsFailure>;
@@ -2696,7 +2701,8 @@ impl ShellModel {
     pub async fn withdraw_invite(&self, invite: i64) -> Result<(), SettingsFailure>;
     pub async fn retry_problem(&self, problem: i64) -> Result<(), SettingsFailure>;
     pub async fn dismiss_problem(&self, problem: i64) -> Result<(), SettingsFailure>;
-    /// Every problem the list had read when it was called. Answers how many.
+    /// Every problem that had failed by the list's last read (its `as_of`), the
+    /// pages not yet fetched included. Answers how many.
     pub async fn dismiss_problems(&self) -> Result<u64, SettingsFailure>;
     /// An add-a-device code for the active library, kept as `SharingModel` keeps
     /// the bundled library's: made while watched, renewed when used or run out,
@@ -2714,10 +2720,13 @@ impl Invite {
 pub trait InviteObserver: Send + Sync {
     /// The invite was used: the new person's device, by its name.
     fn on_used(&self, device_name: String);
+    /// It was withdrawn, by any admin, or ran out, unused.
+    fn on_gone(&self, reason: InviteGone); // Withdrawn, Expired
 }
 ```
 
-- **`ShellState` gains** `problem_count`, `None` for someone who may not administer
+- **`ShellState` gains** `is_owner`, from `me`'s user, and `problem_count`, `None`
+  for someone who may not administer
   and until read: from `GET /api/me` and each `problems_changed`. `Abilities` are as
   they are: `administer` is what shows the admin's groups.
 - **Renaming this device** is `rename_this_device`, built
@@ -2730,14 +2739,21 @@ pub trait InviteObserver: Send + Sync {
 - **A command's failure** is one of `SettingsFailure`: `NoAnswer` (may pass),
   `NotAllowed` (a 403: the person is no admin any more), `NameTaken` and
   `NameRefused`, `Gone` (the person, device, invite or problem is there no more; a
-  removal of something gone succeeds instead), `NotSharing` (a code or an invite
+  removal of something gone succeeds instead), `Used` (withdrawing an invite that was
+  used meanwhile: the library's `code_used`), `NotSharing` (a code or an invite
   while the listener is closed), `NotRetryable`, and `Failed`. A command already
   sent is carried through whatever the app shows next.
-- **`Invite`** holds the link, which the library gives once. The app keeps it while
-  its page shows; dropped, the invite stays waiting in the library, and the observer
-  is told nothing more. The core does not keep links.
+- **`Invite`** holds the link, which the library gives once. The app keeps it until
+  its screen of settings closes, so that it hears of a use after the invite's page
+  was left; dropped, the invite stays waiting in the library, and the observer is
+  told nothing more. The observer hears of a use from `code_used`, and of a
+  withdrawal or the end of its time from `people_changed` and the core's clock. The
+  core does not keep links.
 - **`DeviceCodeModel`** has `SharingModel`'s `code`, `new_code()`, `watch` and
-  `unwatch`, and `can_make`: false while the library answers `not_sharing`. On the
+  `unwatch`, and `can_make`: on the computer that holds the library it is
+  `SharingState`'s `on`, and anywhere else true. A `not_sharing` while that says a
+  code can be made (the listener is open with no address to give) is `CodeView::Failed`.
+  On the
   computer that holds the library the app shows `SharingModel` for the switch and
   the addresses, as built, and this for the code; `SharingModel`'s own code goes when
   `gnome-settings-devices` is built. On another device of an admin the addresses are

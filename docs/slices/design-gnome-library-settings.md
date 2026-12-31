@@ -6,8 +6,8 @@
   [mockups](../design/mockups/README.md), [auth.md](../design/auth.md),
   [server.md](../design/server.md#jobs), [core.md](../design/core.md),
   [README.md](../design/README.md)
-- Issues taken: #41 (failed jobs: shown, tried again, dismissed and pruned; decided and
-  designed for the server, and the issue closes when the design says what each does)
+- Issues taken: none. Issue #41 (failed jobs) is designed here and closed by the slice
+  that builds it, `library-problems`.
 - Model: extra large, a design slice: no implementer. The orchestrator writes the
   documents with the owner; the review is on the extra-large model.
 
@@ -114,7 +114,8 @@ The owner's answers of 2026-12-30:
 Approved by the owner, 2026-12-30. Steps 1 to 7 are done: the owner approved the design
 on 2026-12-30. Decisions 0204 to 0206. Issue #439 filed.
 
-finish-slice: review not yet run.
+finish-slice: the review ran on the extra-large model (one pass, 13 findings); all
+fixed in this slice's files, not reviewed again.
 
 ## Next step
 

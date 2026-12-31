@@ -1429,7 +1429,7 @@ several times slower.
   total count out
   ([decision 0014](../decisions/0014-grid-fetched-by-position.md)). The children of a tag
   or a collection are ranges by position too ([Tags](#tags),
-  [Collections](#collections)); users, devices and custom fields are returned whole, and
+  [Collections](#collections)); users, devices, custom fields and (designed) the invites that are waiting are returned whole, and
   tag suggestions are the best few up to a limit. No list uses a cursor ([decision
   0105](../decisions/0105-no-list-uses-a-cursor.md)).
 - Grids of items, the snapshot and the item operations are under [Grids](#grids) and
@@ -2829,10 +2829,10 @@ sharing that it also uses are built, in [auth.md](auth.md#the-api).
 | `PATCH /api/library` (`change_library`) | `administer` | Body `{"name": "…"}`: renames the library; 200 with `{"name": …}`. The name is trimmed and held to the rules of a user's name ([auth.md](auth.md#users-and-roles)): `invalid_request` otherwise. It is kept in the `library` row and read from there from then on, in place of the host's name, by `server-info`, a code's `library_name` and `use`'s answer |
 | `GET /api/invites` | `administer` | Every invite that is waiting: unused, not past its time, and made by someone who may still administer. Whole, not a range: `[{"id", "name", "role", "expires_at", "made_by"}, …]`, soonest to run out first, `made_by` the maker's name. No code and no link: the library keeps only the hash |
 | `DELETE /api/invites/{id}` | `administer` | Withdraws a waiting invite, whoever made it; 204. A used one is `code_used`; one that is gone, run out, or an add-a-device code, `not_found` |
-| `GET /api/problems` | `administer` | A range, by `offset` and `limit` (1 to 500, default 100), of the jobs that failed for good, newest first: `total`, `offset`, `until` and `problems`, each a `Problem` |
-| `POST /api/problems/{id}/retry` (`retry_problem`) | `administer` | Queues the job again, due now, with its attempts counted from none; 204. `not_retryable`, a new code (409), where `can_retry` is false; `not_found` for one that is no failed job any more |
-| `DELETE /api/problems/{id}` | `administer` | Dismisses one: deletes the failed row; 204, also for one already gone |
-| `POST /api/problems/dismiss` (`dismiss_problems`) | `administer` | Body `{"until": id}`: deletes every failed row whose ID is at most `until`, the newest the caller had read, so one that failed since stays; 200 with `{"count"}` |
+| `GET /api/problems` | `administer` | A range, by `offset` and `limit` (1 to 500, default 100), of the jobs that failed for good, by `failed_at` from the latest, then by ID from the highest: `total`, `offset`, `until` (the end of the range, as a grid's) and `problems`, each a `Problem`; and `as_of`, the library's clock at the read |
+| `POST /api/problems/{id}/retry` (`retry_problem`) | `administer` | Queues the job again, due now, with its attempts counted from none, and wakes the runner; 204. `not_retryable`, a new code (409), where `can_retry` is false; `not_found` for one that is no failed job any more |
+| `DELETE /api/problems/{id}` | `administer` | Dismisses one: deletes the row while it is `failed`; 204, also for one already gone and for one that was tried again and is queued or running, which it leaves alone |
+| `POST /api/problems/dismiss` (`dismiss_problems`) | `administer` | Body `{"until": ms}`, an `as_of` the caller read: deletes every failed row whose `failed_at` is at most `until`, so one that failed since stays, whatever its ID; 200 with `{"count"}` |
 
 - **A `Problem`** is `id`, the job's; `kind`, the job's kind as the library spells it,
   which a client that does not know it shows as it is; `failed_at`; `error`, the job's
@@ -2842,13 +2842,23 @@ sharing that it also uses are built, in [auth.md](auth.md#the-api).
   triage, `{"state": "hidden"}` for one they do not, `{"state": "gone"}` for one that
   is no item any more; and `can_retry`.
 - **`can_retry`** is the kind's own to say (`Job::can_retry`, given the payload and a
-  read of the database): `probe`, `convert` and `thumbnails` when their item still
-  exists; `purge` and `reconcile` always; a kind this build does not know, never.
+  read of the database): `probe` and `thumbnails` when their item still exists;
+  `purge` always; `reconcile` unless one is queued or running already, since there is
+  never a second ([Jobs](#jobs)); `convert` never, since it does nothing for an item
+  that is no longer processing, until a slice gives a ready item a conversion; a
+  kind this build does not know, never.
+- **Most failures leave nothing to try again.** A `probe` or a `convert` that fails
+  for good on a processing item refuses and deletes it
+  ([From a file to a ready item](#from-a-file-to-a-ready-item)): its problem's item
+  is `gone` and it is only dismissed. What is tried again today is a `thumbnails`
+  whose item is ready without one, a `probe` of a ready item, a `purge` and a
+  `reconcile`.
 - **Retrying is the job's own second life**, not a new job: the same row, `queued`,
   so a job that names its batches by its ID (`purge`) goes on from where it stopped.
-  A `probe` or `convert` of a ready item does what it does for one
-  ([Jobs](#jobs)); none is retried for a processing item, since failing for good
-  refused and deleted that item.
+  The runner is woken by inserts alone ([Jobs](#jobs)), so the retry wakes it itself.
+- **A `thumbnails` that succeeds on a ready item** publishes `items_changed` naming
+  the item, with `device: null`, so a client that had found it without a thumbnail
+  asks again ([Media](#media)).
 - **Forgotten after 30 days.** Failed rows whose `failed_at` is at least 30 days past
   (`jobs::FORGET_FAILED_AFTER_MS`) are deleted when the library opens and on the
   hourly sweep that prunes codes ([auth.md](auth.md#pairing)).
@@ -2859,8 +2869,9 @@ sharing that it also uses are built, in [auth.md](auth.md#the-api).
   `people_changed`, with `device`, goes to the same streams when a user is made,
   changed or removed, a device of anyone's is added, renamed or removed, and an invite
   is made, used or withdrawn; an invite that runs out is not announced, and a client
-  drops it at its `expires_at`. `me_changed` goes to a user's streams also when a
-  device of theirs is added or removed. `library_changed`, with `device`, goes to
+  drops it at its `expires_at`. `devices_changed`, with `device`, goes to a user's
+  own streams when a device of theirs is added, renamed or removed; `me_changed`
+  stays as built, since every grid follows it. `library_changed`, with `device`, goes to
   every stream when the library is renamed, and a client reads `server-info` again.
   Each stream is asked who holds it before any of these is sent, as for `code_used`.
 - **An invite used** is still told to its maker alone by `code_used`; the other
@@ -3187,7 +3198,9 @@ bytes do not pass through the core, which only builds the requests
 - A grid item names the blob its thumbnail is made from, as `file` ([Grids](#grids)).
 - A grid holds only [ready](#items) items, whose thumbnails are made or never will be,
   so a thumbnail that answers 404 `not_found` (an audio file without cover art, a file
-  no thumbnail could be made from) has none, and a client does not ask for it again; the
+  no thumbnail could be made from) has none, and a client does not ask for it again
+  until an `items_changed` names the item (designed, not built: a `thumbnails` job
+  [tried again](#library-settings)); the
   grid does not say whether one exists ([decision
   0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A processing
   item's thumbnail, asked for by its address, is 404 until it is made.
@@ -3217,7 +3230,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
   | `slideshows_changed` (designed, not built: [Slideshows](#slideshows)) | `device`: a saved slideshow was saved, changed, renamed or deleted, or lost or had rewritten what it names |
-  | `problems_changed`, `people_changed`, `library_changed` (designed, not built: [Library settings](#library-settings)) | `count`, the library's failed jobs, to the streams of those who may administer; `device`: users, devices or invites changed, to the same streams; `device`: the library was renamed, to every stream |
+  | `problems_changed`, `people_changed`, `devices_changed`, `library_changed` (designed, not built: [Library settings](#library-settings)) | `count`, the library's failed jobs, to the streams of those who may administer; `device`: users, devices or invites changed, to the same streams; `device`: a device of the receiving user was added, renamed or removed; `device`: the library was renamed, to every stream |
   | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |

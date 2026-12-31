@@ -5292,6 +5292,10 @@ it ([below](#library-settings-in-a-narrow-window)).
 - **When the library cannot be reached**, an `AdwBanner` across the top of every page
   says "The library cannot be reached", what was read stays, and every control that
   would change the library is unavailable until it is back.
+- **Someone who stops being an admin** while the dialog is open, by another admin's
+  hand, is taken back to the first page, which loses its admin's groups, with the
+  toast "You can no longer change these settings". **When the library no longer
+  accepts this device**, or another library becomes the one shown, the dialog closes.
 - **A change that fails** puts its control back and says so in a toast of the dialog
   (`AdwPreferencesDialog`'s `add_toast`), in the words of
   [the starting copy](#starting-copy-of-library-settings).
@@ -5355,8 +5359,11 @@ was added", a new code takes its place, and the device is in Your Devices.
 `phone-symbolic`, "Only This Computer", "The library cannot be reached from the
 network. Turn sharing on to add a phone or another computer.", and a pill button
 "Share on the Network" (suggested), which turns [sharing](#sharing) on and, once it
-is, shows the code. Only the library's owner, on the computer that holds it, ever
-sees this: every other device reaches the library over the network.
+is, shows the code. If sharing cannot be turned on, the page stays and the dialog's
+toast says "Sharing could not be turned on" with the reason. Only the library's
+owner, on the computer that holds it, ever sees this: every other device reaches the
+library over the network. A library that is shared and has no address to give is
+"Couldn't make a code", as in M2's dialog.
 
 #### Removing a device
 
@@ -5401,7 +5408,8 @@ waiting.
   subtitle "Invited as an editor · runs out in 23 hours" (by the hour; "in less than
   an hour" at the end) and a flat button "Withdraw". Withdraw does not ask: the row
   goes and a toast says "The invite for Mira was withdrawn". A row whose invite is
-  used becomes the person's; one that runs out goes.
+  used becomes the person's; one that runs out goes. Withdrawing one that was used a
+  moment before says "Mira has already joined" instead.
 - Another admin's changes show at once.
 
 ### A person's page
@@ -5438,7 +5446,8 @@ the person's name (1).
   page. It asks, in an `AdwAlertDialog`: "Remove Mira?", "Their 2 devices stop
   working at once. What they added stays in the library. This can't be undone." (for
   one device "Their device stops", for none the sentence is left out), Cancel and
-  Remove (destructive). Then the page pops and a toast says "Mira was removed".
+  Remove (destructive). While the devices are not read, the sentence about them is
+  left out too. Then the page pops and a toast says "Mira was removed".
 - **A person removed from elsewhere** while their page is open: the page pops with
   the same toast.
 
@@ -5465,6 +5474,9 @@ Someone".
   button "Done" that goes back. Used after the page was left, the dialog's toast
   says "Mira joined with “Pixel 9”" to the admin who made it, while the dialog is
   open.
+- **Withdrawn by another admin, or run out, while the page shows**: the card gives
+  way to an `AdwStatusPage`, `dialog-warning-symbolic`, "Invite Withdrawn" or "Invite
+  Ran Out", "Mira can no longer use it.", with "Done".
 - **While the library is not shared** the page is the status page of
   [Add a Device](#add-a-device), with the same button, and then the form.
 - **If the invite cannot be made** a toast says "Couldn't make the invite" and the
@@ -5490,20 +5502,27 @@ Someone".
   Its subtitle is the item's title, or its file's name where it has none, and when:
   "IMG_2041.jpg · 2 days ago". For an item the person does not see it reads "An item
   you don't see", for one that is gone "An item that is gone", and a job that is of
-  no item has the time alone. A kind added later brings its title with its slice.
+  no item has the time alone. The time is "2 hours ago" within a day, "2 days ago"
+  within a week, and the day after that, "12 December", with the year for another
+  year. A kind added later brings its title with its slice.
 - **At the row's end** (2) are two flat buttons: `view-refresh-symbolic`, tooltip "Try
-  Again", absent where the library says the job cannot be run again (what it was for
-  is gone), and `window-close-symbolic`, tooltip "Dismiss".
+  Again", absent where the library says the job cannot be run again, and
+  `window-close-symbolic`, tooltip "Dismiss". A file the library refused is gone with
+  its item, so most problems of reading and converting have Dismiss alone
+  ([server.md](server.md#library-settings)).
 - **Opened** (3), the row shows the error in the library's own words, as selectable
   text in the `monospace` and `caption` styles, with a flat `edit-copy-symbolic`
   button, tooltip "Copy", toast "Error copied to clipboard". It is not translated.
 - **Try Again** takes the row away and says "Trying again" in a toast. The job runs
-  as a new one does; if it fails for good again it is a problem again.
+  as a new one does; if it fails for good again it is a problem again. A thumbnail
+  made so appears on its tile in place.
 - **Dismiss** takes the row away without a toast. **Dismiss All** (4), a flat button
   at the end of the group's header, takes every one away and says "5 problems
   dismissed". Neither asks and neither has an Undo: a dismissed problem is only
   forgotten, and what it was about is as it was.
-- **Read in pages** of 100 as the list is scrolled. A problem that another admin
+- **Read in pages** of 100 as the list is scrolled, the latest to fail first; a
+  change keeps the scroll where it is. Dismiss All takes those not yet read too, up
+  to the moment the list was last read. A problem that another admin
   dismisses or tries again, one the library forgets after 30 days, and a new one
   show at once.
 - **With none** (5) the page is an `AdwStatusPage`: `emblem-ok-symbolic`, "No
@@ -5543,7 +5562,7 @@ bottom ([narrow-dialogs](mockups/gnome/narrow-dialogs.png)).
 | Of the grant | Couldn't change what Mira may see |
 | Of a name | Couldn't rename Mira; Couldn't rename the library; Couldn't rename this device |
 | Removing | Couldn't remove Mira; Couldn't remove “Pixel 9” |
-| Withdrawing | Couldn't withdraw the invite |
+| Withdrawing | Couldn't withdraw the invite; Mira has already joined |
 | A problem | Couldn't try again; Couldn't dismiss the problem |
 | Someone not allowed any more | You can no longer change these settings |
 
@@ -5656,7 +5675,8 @@ one page, without search.
   here.
 - **Share With Other Devices** (5): a row that opens that dialog, with "Off" or the
   address as its subtitle. With [Library Settings](#library-settings) built it opens
-  that, at [Add a Device](#add-a-device).
+  that, at [Add a Device](#add-a-device), and is there only while the library on
+  this computer is the one shown: this group is that library's.
 
 **Sensitive items** (M3; designed by `design-gnome-selection`, not built;
 [selection-sensitive](mockups/gnome/selection-sensitive.png) (6))

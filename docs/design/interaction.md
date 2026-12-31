@@ -2039,8 +2039,9 @@ takes is in [core.md](core.md#a-selection).
 
 ### Collections (M3)
 
-For [Collections](#collections); built in part: the tree to pick from and filing and
-its undo are the core's, the rest is designed, not built
+For [Collections](#collections); built in part: the tree to pick from, filing and its
+undo, and the order of a collection's items changed by hand are the core's, the rest is
+designed, not built
 ([core.md](core.md#collections)).
 
 - The regular collections as a tree to pick from, as Add With Options has it, for the

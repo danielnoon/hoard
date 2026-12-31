@@ -1147,11 +1147,13 @@ first user ([gnome-screens.md](gnome-screens.md#collections)). What it asks of t
 library is in [server.md](server.md#arranging-and-filing-many).
 
 Built: `make_collection` and `collection_tree`, which the New Collection form, the
-chooser and the details' popover use, and filing (`vm-filing`,
-`hoard_core::shell`): "Filing" and "The viewer" below are as the code has them. **Not
-built:** a reorder by hand (`place_items`, `step_items` and their `Filed`), a
-collection's own commands and the selection of collections. Their signatures are the
-design, and the slices that build them may change their spelling, not what they hold.
+chooser and the details' popover use, filing (`vm-filing`, `hoard_core::shell`), and the
+order of items changed by hand (`vm-item-order`, `hoard_core::grid::placing`): "Filing",
+"The viewer" and, but for the collections among a place's children, "An order changed by
+hand" below are as the code has them. **Not built:** `place_children` and
+`step_children`, a collection's own commands and the selection of collections. Their
+signatures are the design, and the slices that build them may change their spelling, not
+what they hold.
 
 **Filing** is the `ShellModel`'s, for the reason a selection's commands are: a
 `Selected` outlives its grid, and a drag hands one back after the place has changed.
@@ -1186,7 +1188,7 @@ pub struct Filed { /* … */ }
 
 #[uniffi::export]
 impl Filed {
-    /// The items added, taken out or moved.
+    /// The items added, taken out or moved, without those renumbered to make room.
     pub fn count(&self) -> u64;
     /// False where the library changed more items than a request can name, and so
     /// answered nothing to reverse it by.
@@ -1213,8 +1215,10 @@ pub enum FilingError {
   same of the one item, so that a move is one change whatever it holds
   ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md));
   `undo_filing` is `refile` with what was answered: `take` of `into` with the items
-  added, `put` of `out_of` with those taken out and their positions. Of a `Filed` of 0 it
-  answers 0 and sends nothing, and of one whose `can_undo` is false `Failed`. The library
+  added, `put` of `out_of` with those taken out and their positions, and `put` of a
+  collection filed into, or reordered, with the items moved or renumbered in it. Of a
+  `Filed` with nothing to put back it answers 0 and sends nothing, and of one whose
+  `can_undo` is false `Failed`. The library
   passes over an item that is no more, so filing one answers a `Filed` of 0, as for an
   item already there (owner, 2026-12-31).
 - **The order items are filed in** is the library's to find: `file` is sent with
@@ -1273,18 +1277,46 @@ impl GridModel {
   reloads in place at the answer, and at a refusal, which puts them back. With no answer
   the tiles go back to where they were and the grid says `may_have_changed`, since the
   library may have made the move and a reload would fail as well (owner, 2026-12-31).
+  What is moved is the loaded tiles of the selection, found by their items. `Earlier` and
+  `Later` are shown only when every item moved is loaded, since which is the first or the
+  last is not known otherwise; the rest comes with the reload. Only the loaded tiles are
+  placed again: a page not known whole after it is read again, and shows what it has.
+- **While a reorder is out** the grid asks for no page of items and drops the answer to one
+  asked for before, so that no older order shows, and a reload that a change of this
+  device's asks for waits. Reorders given meanwhile are shown on top of each other. After
+  the last answer the grid reloads once, if the library answered any of them, or a reload
+  waited; when none got an answer the tiles are put back as they were before the first.
+  A step or a place that moves nothing reloads nothing. A reload by the app, a new order
+  and a new search are read at once and forget what was before; a reorder that is answered
+  after one of them, and changed something, reads the grid again. The positions kept with the selection
+  are forgotten as at a new order, and the items stay selected. While tiles are shown
+  moved, `select` passes over those not loaded.
+- **Under an open viewer** nothing moves: a reorder is not shown, and the grid catches up
+  once the last one closes, as at an edit. Of one shown before the viewer opened, the
+  reload or the putting back waits for that too.
+- **`Refused`, with nothing sent and no tile moved:** another place, a smart collection,
+  another order than the collection's own, a search, "everything", a position that is a
+  folder tile or not loaded, a selection of another library, an `out_of` that is this
+  collection, and an `out_of` with a selection of this grid, whose items stay in the
+  collection. `TooMany` as for any selection.
 - A step is the library's to place, since the selected items need not be loaded or
   side by side: `move` with `keep` and `to`. `Earlier` gathers them before the item
   that precedes the first of them, `Later` after the item that follows the last of
   them; a step with nowhere to go changes nothing.
 - `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
   selection of this grid, whose `before` may be one of the items moved, and `PATCH
-  /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere.
+  /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere, which
+  is shown with the reload at the answer, and says `may_have_changed` with none. A
+  selection is of this grid when it was made in a grid of this collection, in this
+  library and with no search, whichever `GridModel` that was. Both are sent in the order
+  of [a selection's commands](#a-selection).
   `place_children` moves collections that are this place's children among
   themselves, and brings in those that are not; `step_children` is `PATCH
   /api/collections` with `keep` and `to`.
 - A reorder's `Filed` and a move's `Moved` hold every position the library says it
-  changed, not only the moved rows', so an undo restores the order exactly.
+  changed, not only the moved rows', so an undo restores the order exactly. A reorder that
+  changed more positions than a request can name cannot be undone, and its `count` is then
+  the items it named; a filing whose renumbered items are too many is undone without them.
 
 **A collection's commands** are the `ShellModel`'s, beside `make_collection`.
 

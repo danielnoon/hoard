@@ -351,6 +351,8 @@ pub struct Counting {
     pub refuse: Arc<std::sync::atomic::AtomicUsize>,
     /// The path whose next request gets no answer, once.
     pub fail_once: Arc<std::sync::Mutex<Option<String>>>,
+    /// The path whose next request the server answers, and the client is told was lost.
+    pub lose_once: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Counting {
@@ -366,6 +368,7 @@ impl Counting {
             bodies: Arc::default(),
             refuse: Arc::default(),
             fail_once: Arc::default(),
+            lose_once: Arc::default(),
         }
     }
 }
@@ -416,7 +419,19 @@ impl HttpClient for Counting {
                 detail: "refused".into(),
             });
         }
-        self.inner.send(request, timeout).await
+        let lost = self
+            .lose_once
+            .lock()
+            .unwrap()
+            .take_if(|loses| loses == path)
+            .is_some();
+        let answer = self.inner.send(request, timeout).await;
+        if lost {
+            return Err(hoard_core::http::HttpError::ConnectionLost {
+                detail: "lost".into(),
+            });
+        }
+        answer
     }
 
     async fn open(

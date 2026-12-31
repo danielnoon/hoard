@@ -183,7 +183,7 @@ pub(super) struct Data {
     /// items, which they keep.
     pub departed: BTreeMap<u64, Departed>,
     /// Counts the departures, the returns and the moves of the departed, and the times tiles
-    /// moved by hand were put back: a read of items asked for before the latest was asked
+    /// were moved by hand or put back: a read of items asked for before the latest was asked
     /// for at the wrong offset.
     pub departures: u64,
     /// The reorders by hand not answered yet.

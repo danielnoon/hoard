@@ -17,7 +17,7 @@ use crate::secrets::MemorySecretStore;
 
 /// A library with one collection, 7, which holds one item, and another, 8, of 300, whose
 /// IDs alone are answered with one more than was asked for. A search matches nothing, a
-/// summary panics, and no event stream ever opens, so that no notice reaches a grid.
+/// summary and a reorder of 8 panic, and no event stream ever opens, so that no notice reaches a grid.
 struct Server;
 
 #[async_trait::async_trait]
@@ -37,6 +37,7 @@ impl HttpClient for Server {
             (0..count).map(item).collect::<Vec<_>>()
         };
         let body = match path {
+            "collections/8/items" if request.method == HttpMethod::Patch => panic!("a reorder"),
             "collections/8/items" if ids => serde_json::json!({
                 "total": 300, "offset": 250, "until": null, "ids": of_many(11),
             }),
@@ -246,4 +247,40 @@ async fn a_summary_whose_read_panics_is_failed_and_is_read_again_only_when_asked
         assert_eq!(sent.count(), reads);
         grid.retry_summary();
     }
+}
+
+#[tokio::test]
+async fn a_reorder_whose_sending_panics_is_failed_and_the_grid_reads_itself_again() {
+    let (core, gate) = core("reorder").await;
+    let grid = core
+        .grid(Place::Collection { id: 8 }, 0, TextUnits::Utf8)
+        .unwrap();
+    let inner = Arc::downgrade(&grid.inner);
+    grid.show(0, 4);
+    until("the items were not read", || {
+        grid.state().own_order && matches!(grid.tiles(0, 1)[..], [Tile::Item { .. }])
+    })
+    .await;
+    quiet(&inner).await;
+    let first = grid.tiles(0, 1);
+    let read = |log: Vec<String>| {
+        let pages = log.iter().filter(|r| *r == "GET /api/collections/8/items");
+        pages.count()
+    };
+    let before = read(gate.log());
+    // The second waits for the first, and is never sent.
+    let steps = [
+        grid.step_items(0, Step::Later),
+        grid.step_items(0, Step::Later),
+    ];
+    let [one, two] = steps;
+    for stepped in <[_; 2]>::from(tokio::join!(one, two)) {
+        assert!(matches!(stepped, Err(FilingError::Failed { .. })));
+    }
+    quiet(&inner).await;
+    assert!(read(gate.log()) > before);
+    until("the library's order was not shown again", || {
+        grid.tiles(0, 1) == first
+    })
+    .await;
 }

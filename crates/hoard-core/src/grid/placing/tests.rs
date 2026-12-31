@@ -344,12 +344,18 @@ fn under_an_open_viewer_nothing_moves_until_it_closes() {
     assert_eq!(data.generation, generation);
 
     // And so is what the library answered read.
+    let asked = (data.generation, data.departures);
+    data.items.in_flight.insert(1);
     data.reorder_taken(&[0], Some(5));
     data.viewers.insert(VIEWER);
     data.apply(Reaction::ReloadNow, None);
     data.reorder_ended(Ended::Answered);
     data.follow_up();
     assert_eq!(data.generation, generation);
+    // A page asked for before is of the older order.
+    let shown = data.items.pages.clone();
+    data.answered(asked, ListKind::Items, 1, Ok(answer(100..200, 300)));
+    assert_eq!(data.items.pages, shown);
     data.close_viewer(VIEWER);
     assert_eq!(data.generation, generation + 1);
 }

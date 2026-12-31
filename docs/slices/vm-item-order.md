@@ -16,33 +16,33 @@ that order.
 Against a real `hoard-server` with the `GatedClient` in a new `tests/item_order.rs`, unless it
 says otherwise.
 
-- [ ] `place_items` of a selection of this grid moves the items before the one at `before`, or
+- [x] `place_items` of a selection of this grid moves the items before the one at `before`, or
   to the end with `None`, side by side in the order the collection had them, also when `before`
   is one of them. While the request is held at the gate, `tiles` already shows the new order;
   after the answer the grid's order is the library's.
-- [ ] `step_items` moves the selected items, or with nothing selected the item at `position`,
+- [x] `step_items` moves the selected items, or with nothing selected the item at `position`,
   `Earlier`, `Later`, `ToStart` and `ToEnd`, as server.md says, shown at once. Several steps
   given while the first is held end where the library's order ends, and no older order shows
   between the first step and the last answer.
-- [ ] `place_items` of a selection made elsewhere files it before `before`, in the order its own
+- [x] `place_items` of a selection made elsewhere files it before `before`, in the order its own
   grid shows, with `out_of` taken out of that collection in the same request; items already
   here stay where they are.
-- [ ] `undo_filing` of each of these restores every position exactly, after a renumbering too,
+- [x] `undo_filing` of each of these restores every position exactly, after a renumbering too,
   and for a filing with `out_of` in both collections. `Filed::count` is the items of the
   selection that moved, or were added or taken out, and not those renumbered.
-- [ ] A refusal reloads the grid, which puts the tiles back. With no answer the tiles are as
+- [x] A refusal reloads the grid, which puts the tiles back. With no answer the tiles are as
   they were before, `may_have_changed` is true and the grid is not `Failed`. When this
   device's own notice of the change came all the same, the grid reloads instead.
-- [ ] Answered `Refused`, with nothing sent and no tile moved: another place, a smart
+- [x] Answered `Refused`, with nothing sent and no tile moved: another place, a smart
   collection, another order than the collection's own, a search, "everything", a position that
   is a folder tile or not loaded, and `out_of` this collection. `TooMany` for such a selection.
-- [ ] Pure, in `grid/placing`: over random grids with pages missing and random moves in a row,
+- [x] Pure, in `grid/placing`: over random grids with pages missing and random moves in a row,
   every loaded tile is where a plain list of the same items has it, no item shows twice, the
   count stays, and putting back gives exactly the tiles there were.
-- [ ] The selection stays what it was through a reorder: the same items are selected, and
+- [x] The selection stays what it was through a reorder: the same items are selected, and
   `selected_in` finds them at their new positions. Read pages asked for before the call never
   overwrite the new order.
-- [ ] A step that has nowhere to go changes nothing and reloads nothing.
+- [x] A step that has nowhere to go changes nothing and reloads nothing.
 
 ## Out of scope
 
@@ -97,9 +97,13 @@ says otherwise.
 
 ## State
 
-In progress, 2026-12-31. Steps 1 to 5 of the plan are in the code, with the pure tests of
-`grid/placing`. The tests against the server and the documents are to come.
+Built, 2026-12-31: every step of the plan, and every acceptance check passes on the
+implementer's machine (`tests/item_order.rs`, the tests of `grid/placing`, one in
+`grid/tests.rs` for a sending that panics, and those of `shell/filing.rs`). CI has not run on it.
+
+Settled while building: `out_of` given with a selection of this grid is `Refused`, as is a
+selection of another library; core.md says so.
 
 ## Next step
 
-`crates/hoard-core/tests/item_order.rs`, then core.md and interaction.md.
+The orchestrator pushes, reads CI's run and has the slice reviewed.

@@ -436,6 +436,17 @@ mod tests {
         let refile = reverse(Filing::Remove { out_of: 2 }, done).unwrap();
         assert_eq!((refile.take, refile.put), (None, put(2, 2)));
 
+        // What was renumbered to make room goes back too, unless the library named none.
+        let renumbered = |moved| ItemsChanged {
+            moved: Some(moved),
+            ..answered(2, Some(Some(vec![id(1)])), Some(Some(vec![was(2)])))
+        };
+        let refile = reverse(moving, renumbered(Some(vec![was(3)]))).unwrap();
+        let both = [put(1, 3), put(2, 2)].concat();
+        assert_eq!((refile.take, refile.put), (take(1, 1), both));
+        let refile = reverse(moving, renumbered(None)).unwrap();
+        assert_eq!((refile.take, refile.put), (take(1, 1), put(2, 2)));
+
         // A part with no items is left out, and with neither it is of a count of 0.
         let done = answered(0, Some(Some(Vec::new())), Some(Some(Vec::new())));
         assert_eq!(reverse(moving, done), Some(Refile::default()));

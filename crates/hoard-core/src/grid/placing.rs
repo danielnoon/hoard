@@ -205,6 +205,8 @@ impl Data {
         };
         if self.show_moved(ListKind::Items, moved, target) {
             self.placing.before.get_or_insert(before);
+            // What was asked for until now is of the order before.
+            self.departures += 1;
             self.forget_positions();
         }
     }

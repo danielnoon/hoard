@@ -94,8 +94,12 @@ Owner, 2026-12-30, each the recommended option:
 
 ## State
 
-Approved by the owner, 2026-12-30. Steps 2 to 8 to do.
+Plan approved by the owner, 2026-12-30. Steps 1 to 7 done: the design and its
+mockups were approved by the owner on 2026-12-30 (settled in the writing and approved
+with it: a keyring that cannot be read is shown as that; forgetting gives up that
+library's adds; the row of the library on this computer does nothing in the Libraries
+dialog; a link waits for an open dialog). finish-slice: review not yet run.
 
 ## Next step
 
-Step 2.
+Step 8.

@@ -687,6 +687,8 @@ async fn forgetting_the_last_library_leaves_the_shell_with_none() {
                 triage: false,
                 delete_for_good: false,
             },
+            sensitive_granted: false,
+            shows_sensitive: false,
             inbox_count: None,
             collections: None,
             connection: ShellConnection::NoLibrary,

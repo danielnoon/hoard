@@ -1,12 +1,14 @@
 //! A grid's selection, against a real `hoard-server`.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionItemsChange, DeviceChange, Everything, InviteRequest, ItemId, ItemStateChange,
-    NewCollection, NewTag, Role, Selection, SelectionChange, SmartQuery, UserChange, Within,
+    CollectionId, CollectionItemsChange, DeviceChange, Everything, InviteRequest, ItemId,
+    ItemStateChange, NewCollection, NewTag, Role, Selection, SelectionChange, SmartQuery, TagId,
+    UserChange, Within,
 };
 use hoard_core::api::{ApiClient, GridPlace};
 use hoard_core::grid::{
@@ -16,9 +18,14 @@ use hoard_core::grid::{
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient, HANG};
 use hoard_core::libraries::HoardCore;
+use hoard_core::listener::ListenerError;
 use hoard_core::query::TextUnits;
 use hoard_core::secrets::MemorySecretStore;
-use hoard_core::shell::Place;
+use hoard_core::shell::{
+    Place, ShellConnection, ShellListener, ShellModel, ShellState, StateChange, StateError,
+    TrashEmptying,
+};
+use hoard_core::viewer::ViewerStatus;
 
 mod support;
 use support::scratch::Scratch;
@@ -152,6 +159,73 @@ async fn all(desktop: &Desktop) -> Arc<GridModel> {
     grid
 }
 
+/// The places that [`places`] makes.
+struct Places {
+    tag: TagId,
+    collection: CollectionId,
+    smart: CollectionId,
+}
+
+/// Files the items of [`filled`] in a tag, a regular collection and a smart one, and adds
+/// one more, `count + 1`, that only the smart one holds.
+async fn places(harness: &Harness, count: u64) -> Places {
+    let owner = harness.owner();
+    let new = |name: &str| NewCollection {
+        name: name.into(),
+        parent: None,
+        smart: None,
+    };
+    let collection = owner.make_collection(new("Hands")).await.unwrap().id;
+    // In an order of its own, the oldest first.
+    let add = CollectionItemsChange {
+        add: (1..=count).map(id).collect(),
+        ..Default::default()
+    };
+    (owner.change_collection_items(collection, add).await).unwrap();
+    // With a collection in it, whose tile comes before the items'.
+    let inside = NewCollection {
+        parent: Some(collection),
+        ..new("Left")
+    };
+    owner.make_collection(inside).await.unwrap();
+    let tag = NewTag {
+        name: "sketch".into(),
+        parent: None,
+    };
+    let tag = owner.make_tag(tag).await.unwrap().id;
+    let tagged = SelectionChange {
+        of: Some(Selection::Items((1..=count).map(id).collect())),
+        add_tag: Some(hoard_api::TagChoice::Id(tag)),
+        ..Default::default()
+    };
+    owner.change_items(tagged).await.unwrap();
+    let smart = NewCollection {
+        smart: Some(SmartQuery {
+            query: "title:red".into(),
+            sort: Some("added:asc".into()),
+        }),
+        ..new("Red")
+    };
+    let smart = owner.make_collection(smart).await.unwrap().id;
+    // Matched by the search as the filed are, and not of the collection.
+    let outside = id(count + 1);
+    (harness.state.database)
+        .write(move |tx| {
+            tx.execute(
+                "INSERT INTO items (id, inbox, title, added_at, changed_at)
+                 VALUES (?1, 0, 'red', 0, 0)",
+                [outside.as_bytes().as_slice()],
+            )
+        })
+        .await
+        .expect("an item more");
+    Places {
+        tag,
+        collection,
+        smart,
+    }
+}
+
 #[tokio::test]
 async fn a_range_longer_than_a_request_is_selected_at_once_and_becomes_its_items() {
     const COUNT: u64 = 20_500;
@@ -268,56 +342,12 @@ async fn a_range_is_read_of_every_kind_of_grid() {
     const COUNT: u64 = 250;
     let harness = filled(Harness::local_only(0).await, COUNT).await;
     let owner = harness.owner();
-    let everything = || Selection::Items((1..=COUNT).map(id).collect());
-    let new = |name: &str| NewCollection {
-        name: name.into(),
-        parent: None,
-        smart: None,
-    };
-    let collection = owner.make_collection(new("Hands")).await.unwrap().id;
-    // In an order of its own, the oldest first.
-    let add = CollectionItemsChange {
-        add: (1..=COUNT).map(id).collect(),
-        ..Default::default()
-    };
-    (owner.change_collection_items(collection, add).await).unwrap();
-    // With a collection in it, whose tile comes before the items'.
-    let inside = NewCollection {
-        parent: Some(collection),
-        ..new("Left")
-    };
-    owner.make_collection(inside).await.unwrap();
-    let tag = NewTag {
-        name: "sketch".into(),
-        parent: None,
-    };
-    let tag = owner.make_tag(tag).await.unwrap().id;
-    let tagged = SelectionChange {
-        of: Some(everything()),
-        add_tag: Some(hoard_api::TagChoice::Id(tag)),
-        ..Default::default()
-    };
-    owner.change_items(tagged).await.unwrap();
-    let smart = NewCollection {
-        smart: Some(SmartQuery {
-            query: "title:red".into(),
-            sort: Some("added:asc".into()),
-        }),
-        ..new("Red")
-    };
-    let smart = owner.make_collection(smart).await.unwrap().id;
-    // Matched by the search as the filed are, and not of the collection.
+    let Places {
+        tag,
+        collection,
+        smart,
+    } = places(&harness, COUNT).await;
     let outside = id(COUNT + 1);
-    (harness.state.database)
-        .write(move |tx| {
-            tx.execute(
-                "INSERT INTO items (id, inbox, title, added_at, changed_at)
-                 VALUES (?1, 0, 'red', 0, 0)",
-                [outside.as_bytes().as_slice()],
-            )
-        })
-        .await
-        .expect("an item more");
     let desktop = desktop(&harness).await;
 
     let reads = async |grid: Arc<GridModel>, folders: u64, at: &dyn Fn(u64) -> u64| {
@@ -383,7 +413,7 @@ async fn a_range_is_read_of_every_kind_of_grid() {
     reads(searched, 0, &newest).await;
 
     let trashed = SelectionChange {
-        of: Some(everything()),
+        of: Some(Selection::Items((1..=COUNT).map(id).collect())),
         trashed: Some(true),
         ..Default::default()
     };
@@ -581,4 +611,672 @@ async fn a_notice_of_many_reloads_this_devices_grids_and_tells_others_and_viewer
     until("the item is read again", || in_inbox() == Some(false)).await;
     until("the grid is told", || grid.state().may_have_changed).await;
     harness.stop().await;
+}
+
+/// Lets the owner see sensitive items, on this device.
+async fn sees_sensitive(harness: &Harness) {
+    let owner = harness.owner();
+    let me = owner.me().await.unwrap().user.id;
+    let granted = UserChange {
+        sensitive_granted: Some(true),
+        ..Default::default()
+    };
+    owner.change_user(me, granted).await.unwrap();
+    let shows = DeviceChange {
+        shows_sensitive: Some(true),
+        ..Default::default()
+    };
+    owner.change_this_device(shows).await.unwrap();
+}
+
+/// What a change of state changes of an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Row {
+    inbox: bool,
+    sensitive: bool,
+    trashed: bool,
+}
+
+impl Row {
+    fn after(mut self, change: StateChange) -> Row {
+        match change {
+            StateChange::MoveToTrash => self.trashed = true,
+            StateChange::Restore => self.trashed = false,
+            StateChange::MarkTriaged => self.inbox = false,
+            StateChange::ReturnToInbox => self.inbox = true,
+            StateChange::MarkSensitive => self.sensitive = true,
+            StateChange::MarkNotSensitive => self.sensitive = false,
+        }
+        self
+    }
+}
+
+/// Every item's state, by its number.
+async fn rows(harness: &Harness) -> BTreeMap<u64, Row> {
+    (harness.state.database)
+        .write(|tx| {
+            let mut rows =
+                tx.prepare("SELECT id, inbox, sensitive, trashed_at IS NOT NULL FROM items")?;
+            let rows = rows.query_map([], |row| {
+                let id: [u8; 16] = row.get(0)?;
+                let state = Row {
+                    inbox: row.get(1)?,
+                    sensitive: row.get(2)?,
+                    trashed: row.get(3)?,
+                };
+                Ok((u128::from_be_bytes(id) as u64, state))
+            })?;
+            rows.collect::<Result<_, _>>()
+                .map_err(hoard_server::accounts::Error::from)
+        })
+        .await
+        .expect("the items are read")
+}
+
+/// Puts every item in `row`, but the first `already` of them as `change` leaves them. No
+/// notice tells of it.
+async fn put(harness: &Harness, row: Row, already: u64, change: StateChange) {
+    (harness.state.database)
+        .write(move |tx| {
+            for (up_to, row) in [(u64::MAX, row), (already, row.after(change))] {
+                tx.execute(
+                    "UPDATE items SET inbox = ?1, sensitive = ?2,
+                         trashed_at = CASE WHEN ?3 THEN added_at + 1 END
+                     WHERE id <= ?4",
+                    (
+                        row.inbox,
+                        row.sensitive,
+                        row.trashed,
+                        id(up_to).as_bytes().as_slice(),
+                    ),
+                )?;
+            }
+            Ok::<_, hoard_server::accounts::Error>(())
+        })
+        .await
+        .expect("the items are put so");
+}
+
+/// Adds an item in `row` that every grid would hold, had it been read an hour from now.
+async fn add_later(harness: &Harness, n: u64, row: Row, tag: TagId, collection: CollectionId) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let at = now.unwrap().as_millis() as i64 + 3_600_000;
+    (harness.state.database)
+        .write(move |tx| {
+            let id = id(n);
+            let id = id.as_bytes().as_slice();
+            tx.execute(
+                "INSERT INTO items (id, inbox, sensitive, trashed_at, title, added_at, changed_at)
+                 VALUES (?1, ?2, ?3, CASE WHEN ?4 THEN ?5 END, 'red', ?5, ?5)",
+                (id, row.inbox, row.sensitive, row.trashed, at),
+            )?;
+            tx.execute(
+                "INSERT INTO item_tags (tag_id, item_id, added_at) VALUES (?1, ?2, ?3)",
+                (tag.0, id, at),
+            )?;
+            tx.execute(
+                "INSERT INTO collection_items (collection_id, item_id, position, added_at)
+                 VALUES (?1, ?2, 1000000, ?3)",
+                (collection.0, id, at),
+            )?;
+            Ok::<_, hoard_server::accounts::Error>(())
+        })
+        .await
+        .expect("an item more");
+}
+
+async fn remove(harness: &Harness, n: u64) {
+    let delete = "DELETE FROM items WHERE id = ?1";
+    (harness.state.database)
+        .write(move |tx| tx.execute(delete, [id(n).as_bytes().as_slice()]))
+        .await
+        .expect("it is removed");
+}
+
+#[tokio::test]
+async fn each_change_is_of_the_selection_alone_in_every_kind_of_grid_and_undone_exactly() {
+    const COUNT: u64 = 130;
+    /// How many are as asked before the change, where the grid holds such items.
+    const ALREADY: u64 = 3;
+    const CHANGES: [StateChange; 6] = [
+        StateChange::MoveToTrash,
+        StateChange::Restore,
+        StateChange::MarkTriaged,
+        StateChange::ReturnToInbox,
+        StateChange::MarkSensitive,
+        StateChange::MarkNotSensitive,
+    ];
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let Places {
+        tag,
+        collection,
+        smart,
+    } = places(&harness, COUNT).await;
+    sees_sensitive(&harness).await;
+    let later = COUNT + 2;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let places = [
+        (Place::All, false),
+        (Place::Inbox, false),
+        (Place::Trash, false),
+        (Place::Tag { id: tag.0 }, false),
+        (Place::Collection { id: collection.0 }, false),
+        (Place::Collection { id: smart.0 }, false),
+        (Place::All, true),
+    ];
+    for (place, search) in places {
+        for change in CHANGES {
+            for everything in [false, true] {
+                let what = format!("{change:?} in {place:?}, {search}, {everything}");
+                // In the grid, and not as asked where the grid can hold that.
+                let row = Row {
+                    inbox: change != StateChange::ReturnToInbox || place == Place::Inbox,
+                    sensitive: change == StateChange::MarkNotSensitive,
+                    trashed: place == Place::Trash,
+                };
+                let leaves = match change {
+                    StateChange::MoveToTrash => place != Place::Trash,
+                    StateChange::Restore => place == Place::Trash,
+                    StateChange::MarkTriaged => place == Place::Inbox,
+                    _ => false,
+                };
+                let already = if leaves { 0 } else { ALREADY };
+                put(&harness, row, already, change).await;
+
+                let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+                ready(&grid).await;
+                if search {
+                    let search = GridSearch {
+                        text: "title:red".into(),
+                        everywhere: true,
+                    };
+                    grid.set_search(Some(search)).unwrap();
+                    until("the search is shown", || {
+                        let state = grid.state();
+                        state.search.is_some_and(|search| search.results_shown)
+                    })
+                    .await;
+                }
+                let folders = grid.state().children_count.unwrap_or(0);
+                let items = grid.state().item_count.unwrap();
+                shown(&grid, folders).await;
+                let picked: BTreeSet<u64> = [0, 1, 2, 7, items - 1, items - 2]
+                    .into_iter()
+                    .map(|at| folders + at)
+                    .collect();
+                shown(&grid, folders + items - 1).await;
+                shown(&grid, folders).await;
+                if everything {
+                    grid.select_all();
+                }
+                for at in &picked {
+                    grid.select(*at, *at, !everything);
+                }
+                read(&grid).await;
+                let taken = grid.selected().expect(&what);
+                add_later(&harness, later, row, tag, collection).await;
+                let before = rows(&harness).await;
+                // The one filed nowhere is only in the others.
+                let filed = matches!(place, Place::Tag { .. })
+                    || place == Place::Collection { id: collection.0 };
+                let members = if filed { COUNT } else { COUNT + 1 };
+                assert_eq!(items, members, "{what}");
+                let expected: BTreeMap<u64, Row> = (before.iter())
+                    .map(|(n, row)| match *n <= members && holds(&taken, *n) {
+                        true => (*n, row.after(change)),
+                        false => (*n, *row),
+                    })
+                    .collect();
+                let differ = expected.iter().filter(|(n, row)| before[n] != **row);
+                let differ = differ.count() as u64;
+
+                let done = shell.change_selected(taken, change).await.expect(&what);
+                assert_eq!(rows(&harness).await, expected, "{what}");
+                assert_eq!((done.count(), done.change()), (differ, change), "{what}");
+                assert!(done.can_undo());
+                assert_eq!(shell.undo(done).await, Ok(differ), "{what}");
+                assert_eq!(rows(&harness).await, before, "{what}");
+                remove(&harness, later).await;
+            }
+        }
+    }
+    harness.stop().await;
+}
+
+/// Watches the shell and hears nothing: the tests ask its state.
+struct Deaf;
+
+impl ShellListener for Deaf {
+    fn on_change(&self, _: ShellState) -> Result<(), ListenerError> {
+        Ok(())
+    }
+}
+
+/// The shell, read and connected.
+async fn watched(desktop: &Desktop) -> Arc<ShellModel> {
+    let shell = desktop.core.shell();
+    shell.watch(Arc::new(Deaf));
+    until("the shell is read", || {
+        let state = shell.state();
+        state.role.is_some() && state.connection == ShellConnection::Connected
+    })
+    .await;
+    shell
+}
+
+/// How many changes over a selection were sent.
+fn changes_sent(desktop: &Desktop) -> usize {
+    let urls = desktop.urls.lock().unwrap();
+    urls.iter().filter(|url| *url == "PATCH /api/items").count()
+}
+
+/// Polls the command once, which takes it, and gives what waits for its answer.
+async fn taken<T: Send + 'static>(
+    command: impl Future<Output = T> + Send + 'static,
+) -> std::pin::Pin<Box<dyn Future<Output = T> + Send>> {
+    let mut command = Box::pin(command);
+    let first = std::future::poll_fn(|cx| std::task::Poll::Ready(command.as_mut().poll(cx)));
+    assert!(first.await.is_pending(), "it is answered already");
+    command
+}
+
+fn trashing(
+    shell: &Arc<ShellModel>,
+    of: Arc<Selected>,
+) -> impl Future<Output = Result<u64, StateError>> + Send + 'static {
+    let shell = shell.clone();
+    async move {
+        let done = shell.change_selected(of, StateChange::MoveToTrash).await?;
+        Ok(done.count())
+    }
+}
+
+#[tokio::test]
+async fn a_command_waits_for_a_range_though_its_selection_ended() {
+    const COUNT: u64 = 600;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    let held = desktop.gate.hold(HttpMethod::Get, ALL, At::Send);
+    grid.select(300, 349, true);
+    held.reached(1).await;
+    let selected = grid.selected().unwrap();
+    let answer = taken(trashing(&shell, selected)).await;
+    grid.end_selecting();
+    assert_eq!(changes_sent(&desktop), 0);
+    held.open();
+    assert_eq!(answer.await, Ok(50));
+    assert_eq!(
+        desktop.reads_of_ids(),
+        1,
+        "the grid's read is the command's too"
+    );
+    assert_eq!(trashed(&harness).await, (251..=300).collect::<Vec<u64>>());
+    harness.stop().await;
+}
+
+async fn trashed(harness: &Harness) -> Vec<u64> {
+    let rows = rows(harness).await.into_iter();
+    rows.filter_map(|(n, row)| row.trashed.then_some(n))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_command_whose_grid_is_gone_reads_the_range_itself() {
+    let harness = filled(Harness::local_only(0).await, 600).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    let held = desktop.gate.hold(HttpMethod::Get, ALL, At::Send);
+    grid.select(300, 349, true);
+    held.reached(1).await;
+    let answer = taken(trashing(&shell, grid.selected().unwrap())).await;
+    drop(grid);
+    held.open();
+    assert_eq!(answer.await, Ok(50));
+    assert_eq!(trashed(&harness).await, (251..=300).collect::<Vec<u64>>());
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_range_that_failed_is_read_once_more_and_then_the_command_is_not_sent() {
+    let harness = filled(Harness::local_only(0).await, 600).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    let fail = || *desktop.fail_once.lock().unwrap() = Some(ALL.into());
+    fail();
+    grid.select(5, 9, true);
+    grid.select(300, 349, true);
+    assert_eq!(read(&grid).await.count, 55);
+    let selected = grid.selected().unwrap();
+    fail();
+    let answer = trashing(&shell, selected.clone()).await;
+    assert!(
+        matches!(answer, Err(StateError::NoAnswer { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(changes_sent(&desktop), 0);
+    // The grid gave the range up: what was loaded is left to act on.
+    let state = selection(&grid);
+    assert_eq!((state.count, state.range_lost), (5, true));
+    assert_eq!(trashing(&shell, grid.selected().unwrap()).await, Ok(5));
+    // What was taken before can be tried again whole; five are in the Trash by now, and
+    // so the range is given up as moved.
+    assert_eq!(trashing(&shell, selected).await, Ok(0));
+
+    // One that fails and then answers is no failure of the command's.
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    fail();
+    grid.select(300, 349, true);
+    read(&grid).await;
+    let selected = grid.selected().unwrap();
+    assert_eq!(trashing(&shell, selected).await, Ok(50));
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_range_given_up_leaves_what_was_loaded_to_act_on() {
+    let harness = filled(Harness::local_only(0).await, 600).await;
+    let owner = harness.owner();
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let _opens = desktop.gate.hold_opens();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    shown(&grid, 550).await;
+    let held = desktop.gate.hold(HttpMethod::Get, ALL, At::Send);
+    grid.select(10, 560, true);
+    held.reached(1).await;
+    let answer = taken(trashing(&shell, grid.selected().unwrap())).await;
+    let trashed = ItemStateChange {
+        trashed: Some(true),
+        ..Default::default()
+    };
+    owner.change_item(id(600 - 300), trashed).await.unwrap();
+    held.open();
+    // The loaded: 0 to 199 and 400 to 599.
+    assert_eq!(answer.await, Ok(190 + 161));
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn too_many_items_and_a_collection_of_another_query_change_nothing() {
+    const COUNT: u64 = 100_002;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let owner = harness.owner();
+    let query = |text: &str| SmartQuery {
+        query: text.into(),
+        sort: None,
+    };
+    let red = NewCollection {
+        name: "Red".into(),
+        parent: None,
+        smart: Some(query("title:red")),
+    };
+    let red = owner.make_collection(red).await.unwrap().id;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let _opens = desktop.gate.hold_opens();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    let held = desktop.gate.hold(HttpMethod::Get, ALL, At::Send);
+    grid.select(0, COUNT - 2, true);
+    assert_eq!(selection(&grid).size, SelectionSize::TooMany);
+    let selected = grid.selected().unwrap();
+    let many = trashing(&shell, selected.clone()).await;
+    assert_eq!(many, Err(StateError::TooMany));
+    let deleted = shell.delete_selected_for_good(selected).await;
+    assert_eq!(deleted, Err(StateError::TooMany));
+    held.open();
+    assert_eq!(changes_sent(&desktop), 0);
+
+    let smart = Place::Collection { id: red.0 };
+    let grid = desktop.core.grid(smart, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    grid.select_all();
+    let selected = grid.selected().unwrap();
+    let other = hoard_api::CollectionChange {
+        query: Some("title:blue".into()),
+        ..Default::default()
+    };
+    owner.change_collection(red, other).await.unwrap();
+    let answer = trashing(&shell, selected).await;
+    assert_eq!(answer, Err(StateError::ResultChanged));
+    assert!(trashed(&harness).await.is_empty());
+
+    // More than a request can name are changed, and cannot be undone.
+    grid.end_selecting();
+    let grid = all(&desktop).await;
+    grid.select_all();
+    assert_eq!(selection(&grid).size, SelectionSize::BeyondUndo);
+    let of = grid.selected().unwrap();
+    let done = shell.change_selected(of, StateChange::MarkTriaged).await;
+    let done = done.unwrap();
+    assert_eq!((done.count(), done.can_undo()), (COUNT, false));
+    let sent = changes_sent(&desktop);
+    let undone = shell.undo(done).await;
+    assert!(
+        matches!(undone, Err(StateError::Failed { .. })),
+        "{undone:?}"
+    );
+    assert_eq!(changes_sent(&desktop), sent);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_grid_shows_the_change_at_its_answer_and_under_a_viewer_catches_up_after_it() {
+    const COUNT: u64 = 300;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    // No notice comes.
+    let opens = desktop.gate.hold_opens();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    grid.select(2, 4, true);
+    let of = grid.selected().unwrap();
+    let done = shell.change_selected(of, StateChange::MoveToTrash).await;
+    let count = |expected: u64| {
+        let grid = &grid;
+        async move {
+            until("the count", || grid.state().item_count == Some(expected)).await;
+        }
+    };
+    count(COUNT - 3).await;
+    assert_eq!(shell.undo(done.unwrap()).await, Ok(3));
+    // What comes back is in no grid's tiles, so that waits for a notice.
+    grid.reload();
+    count(COUNT).await;
+    grid.end_selecting();
+
+    opens.open();
+    until("the stream is open", || {
+        desktop.open.load(Ordering::SeqCst) > 0
+    })
+    .await;
+    shown(&grid, 0).await;
+    let viewer = grid.open(0);
+    grid.select(2, 4, true);
+    let of = grid.selected().unwrap();
+    let moved = shell.change_selected(of, StateChange::MoveToTrash).await;
+    assert_eq!(moved.unwrap().count(), 3);
+    // A departed tile is given by no selection, and keeps its place.
+    grid.select_all();
+    let around = [Run { first: 0, count: 2 }, Run { first: 5, count: 1 }];
+    until("the three are found gone", || {
+        grid.selected_in(0, 6) == around
+    })
+    .await;
+    assert_eq!(grid.state().item_count, Some(COUNT));
+    drop(viewer);
+    count(COUNT - 3).await;
+    until("the tiles moved up", || {
+        matches!(&grid.tiles(2, 1)[..], [Tile::Item { item }] if item.id == id(COUNT - 5).to_string())
+    })
+    .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_item_marked_sensitive_leaves_unless_the_device_sees_them() {
+    const COUNT: u64 = 300;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let desktop = desktop(&harness).await;
+    let shell = watched(&desktop).await;
+    let grid = all(&desktop).await;
+    let inbox = desktop.core.grid(Place::Inbox, 0, TextUnits::Utf8).unwrap();
+    ready(&inbox).await;
+    shown(&grid, 0).await;
+    // As the owner is from the start.
+    assert!(shell.state().sensitive_granted && !shell.state().shows_sensitive);
+
+    grid.select(1, 3, true);
+    let marked = |n: u64, sensitive| shell.set_sensitive(id(n).to_string(), sensitive);
+    assert_eq!(marked(COUNT - 2, true).await, Ok(()));
+    assert_eq!(selection(&grid).count, 2);
+    for grid in [&grid, &inbox] {
+        until("it left", || grid.state().item_count == Some(COUNT - 1)).await;
+    }
+
+    shown(&grid, 0).await;
+    let viewer = grid.open(0);
+    until("it is shown", || {
+        viewer.state().status == ViewerStatus::Ready
+    })
+    .await;
+    assert_eq!(marked(COUNT, true).await, Ok(()));
+    until("it is gone", || viewer.state().status == ViewerStatus::Gone).await;
+    // It keeps its place under the viewer.
+    assert_eq!(viewer.state().position, Some(0));
+    assert_eq!(grid.state().item_count, Some(COUNT - 1));
+    grid.select_all();
+    assert_eq!(grid.selected_in(0, 3), [Run { first: 1, count: 2 }]);
+    drop(viewer);
+    until("it left", || grid.state().item_count == Some(COUNT - 2)).await;
+
+    let owner = harness.owner();
+    let me = owner.me().await.unwrap().user.id;
+    for granted in [false, true] {
+        let grant = UserChange {
+            sensitive_granted: Some(granted),
+            ..Default::default()
+        };
+        owner.change_user(me, grant).await.unwrap();
+        until("the grant", || shell.state().sensitive_granted == granted).await;
+    }
+    assert!(!shell.state().shows_sensitive);
+    assert_eq!(shell.show_sensitive(true).await, Ok(()));
+    until("the switch", || shell.state().shows_sensitive).await;
+    for grid in [&grid, &inbox] {
+        until("both are back", || grid.state().item_count == Some(COUNT)).await;
+    }
+    until("the count is read", || {
+        shell.state().inbox_count == Some(COUNT)
+    })
+    .await;
+
+    shown(&grid, 0).await;
+    let viewer = grid.open(5);
+    let known = || viewer.state().item.and_then(|item| item.sensitive);
+    until("it is read", || known() == Some(false)).await;
+    assert_eq!(marked(COUNT - 5, true).await, Ok(()));
+    until("the viewer says so", || known() == Some(true)).await;
+    until(
+        "the tile does",
+        || matches!(&grid.tiles(5, 1)[..], [Tile::Item { item }] if item.sensitive),
+    )
+    .await;
+    assert_eq!(viewer.state().status, ViewerStatus::Ready);
+    assert_eq!(grid.state().item_count, Some(COUNT));
+
+    drop(viewer);
+    assert_eq!(shell.show_sensitive(false).await, Ok(()));
+    until("the switch is off", || !shell.state().shows_sensitive).await;
+    until("they are out", || {
+        grid.state().item_count == Some(COUNT - 3)
+    })
+    .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_selection_of_the_trash_is_deleted_for_good_and_the_rest_stays() {
+    const COUNT: u64 = 300;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let owner = harness.owner();
+    // One is sensitive, which this device does not see.
+    let sensitive = ItemStateChange {
+        sensitive: Some(true),
+        trashed: Some(true),
+        ..Default::default()
+    };
+    owner.change_item(id(1), sensitive).await.unwrap();
+    let trashed = SelectionChange {
+        of: Some(Selection::Items((2..=COUNT).map(id).collect())),
+        trashed: Some(true),
+        ..Default::default()
+    };
+    owner.change_items(trashed).await.unwrap();
+    let desktop = desktop(&harness).await;
+    let shell = watched(&desktop).await;
+    let trash = desktop.core.grid(Place::Trash, 0, TextUnits::Utf8).unwrap();
+    let state = ready(&trash).await;
+    assert_eq!((state.item_count, state.unseen), (Some(COUNT - 1), true));
+    until("the stream is open", || {
+        desktop.open.load(Ordering::SeqCst) > 0
+    })
+    .await;
+
+    // The job cannot delete while a blob is pinned.
+    let pin = harness.state.blobs.pin().await;
+    shown(&trash, 0).await;
+    trash.select(0, 9, true);
+    let of = trash.selected().unwrap();
+    let picked: Vec<u64> = (1..=COUNT).filter(|n| holds(&of, *n)).collect();
+    assert_eq!(picked.len(), 10);
+    assert_eq!(shell.delete_selected_for_good(of).await, Ok(()));
+    assert!(matches!(
+        shell.state().emptying,
+        TrashEmptying::Running { .. }
+    ));
+    drop(pin);
+    until("it is done", || shell.state().emptying == TrashEmptying::No).await;
+    until("they left the grid", || {
+        trash.state().item_count == Some(COUNT - 11)
+    })
+    .await;
+    let left: Vec<u64> = rows(&harness).await.into_keys().collect();
+    let expected: Vec<u64> = (1..=COUNT).filter(|n| !picked.contains(n)).collect();
+    assert_eq!(left, expected);
+
+    // An item this device does not see goes, and no notice names it to this device.
+    assert!(trash.state().unseen);
+    take_out_the_hidden(&harness).await;
+    trash.end_selecting();
+    trash.select(0, 0, true);
+    let of = trash.selected().unwrap();
+    assert_eq!(shell.delete_selected_for_good(of).await, Ok(()));
+    until("nothing is hidden", || !trash.state().unseen).await;
+    harness.stop().await;
+}
+
+/// Takes the hidden item out of the Trash, as a purge's last batch of items that the
+/// device does not see does, telling nothing.
+async fn take_out_the_hidden(harness: &Harness) {
+    (harness.state.database)
+        .write(|tx| {
+            tx.execute(
+                "UPDATE items SET trashed_at = NULL WHERE id = ?1",
+                [id(1).as_bytes().as_slice()],
+            )
+        })
+        .await
+        .expect("it is out");
 }

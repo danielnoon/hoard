@@ -160,11 +160,13 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 Approved by the owner, 2026-12-30. Built (8348c99e, b5417951, f8a15c81). finish-slice:
 acceptance checks shown (`tests/filing.rs`, 14 passed, run by the orchestrator), scope and
 documents compared, the review has run (once, extra-large model). Its findings are under
-**Next step**; the fixes are not reviewed again. Not verified: the review fixes.
+**Next step**, all six built (82347cdf, a846afc7 and the commit of this line), with the
+narrow tests, clippy and the measurement run. The fixes are not reviewed again. Not
+verified: the full check and the Windows build, which are CI's.
 
 ## Next step
 
-The implementer makes these, test first, and nothing else:
+The orchestrator pushes, reads CI's run and closes the slice. What the implementer built:
 
 1. **A renumbering stops soon** (review, defect 2). In `room`, rows renumbered and the rows
    the room is for stand `GAP / 2` apart, not `GAP`, so that rows a gap apart take up the

@@ -2712,19 +2712,22 @@ needing `edit_items`:
   Measured by `tests/selection_at_scale.rs` (`a_filing_of_100_000_of_a_million_items`) on
   the developer's machine on 2026-12-30, release build, library on disk, medians of five.
   The 100,000 items lie all over the library, in a collection of their own, and are filed
-  out of it into another that holds 100,000 others, at its end (before its first item takes
-  as long, 1.96 to 2.42 s):
+  out of it into another that holds 100,000 others, a gap apart: at its end (before its
+  first item takes 2.00 to 2.53 s) and before its last, where there is no room and as many
+  of the others are renumbered:
 
   | Change | `items`, `order` All | `items`, `order` the collection | `all`, the collection | `all`, a tag |
   |---|---|---|---|---|
-  | `file` with `out_of` | 2.11 s | 1.95 s | 2.04 s | 2.07 s |
-  | `refile` with `put` and `take`, its undo | 2.43 s | 2.22 s | 2.19 s | 2.47 s |
-  | `unfile` | 1.51 s | 1.40 s | 1.56 s | 1.59 s |
-  | `refile` with `put`, its undo | 1.82 s | 1.74 s | 1.80 s | 1.87 s |
+  | `file` with `out_of`, at the end | 2.00 s | 2.06 s | 2.18 s | 2.19 s |
+  | `refile` with `put` and `take`, its undo | 2.28 s | 2.38 s | 2.43 s | 2.39 s |
+  | `file` with `out_of`, before the last | 2.37 s | 2.43 s | 2.57 s | 2.74 s |
+  | `refile` with `put` and `take`, its undo | 2.34 s | 2.43 s | 2.42 s | 2.62 s |
+  | `unfile` | 1.47 s | 1.51 s | 1.61 s | 1.59 s |
+  | `refile` with `put`, its undo | 1.82 s | 1.88 s | 1.90 s | 1.95 s |
 
   A reorder of all 100,000 items of the collection takes 0.71 s, and its undo, a `refile`
-  that only moves them, 0.87 s. A filing before an item with no room there, which renumbers
-  the rows before it as well, was not measured.
+  that only moves them, 0.92 s. Moving one item into a used-up gap before the last of
+  100,000 takes 5 ms, and so does its undo.
 
 **One collection's items.** `PATCH /api/collections/{id}/items`, which files, takes
 out and reorders items named one by one, answers 200 with what it did

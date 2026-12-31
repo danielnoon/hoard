@@ -176,7 +176,7 @@ Approving it cuts the slices that build it.
   who may see sensitive items, and failed jobs. Designs issue #41, which `library-problems` closes.
 - [x] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
   and hiding built-in ones. Takes issue #49.
-- [ ] `design-gnome-libraries` (after `design-gnome-library-settings`): pairing the desktop
+- [x] `design-gnome-libraries` (after `design-gnome-library-settings`): pairing the desktop
   with other libraries, switching between them, and where their tokens are kept. Takes
   issue #72.
 - [ ] `design-gnome-moving-in` (after `design-gnome-library-settings`): adding by URL and

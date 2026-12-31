@@ -150,9 +150,33 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 
 ## State
 
-Built, 2026-12-30, every step of the plan. The figures at 100,000 items are in server.md,
-every median within the budget.
+Approved by the owner, 2026-12-30. Built (8348c99e, b5417951, f8a15c81). finish-slice:
+acceptance checks shown (`tests/filing.rs`, 14 passed, run by the orchestrator), scope and
+documents compared, the review has run (once, extra-large model). Its findings are under
+**Next step**; the fixes are not reviewed again. Not verified: the review fixes.
 
 ## Next step
 
-The orchestrator's check and the review.
+The implementer makes these, test first, and nothing else:
+
+1. **A renumbering stops soon** (review, defect 2). In `room`, rows renumbered and the rows
+   the room is for stand `GAP / 2` apart, not `GAP`, so that rows a gap apart take up the
+   shift and the loop ends at the first row that is low enough already: read the rows before
+   `at` as the loop goes, or in growing chunks, not all of them, and stop there. No row
+   rises, none after the target is touched, as now. Unit tests: 1 row into a used-up gap
+   before the last of 20,000 rows, and 1,024 rows before the last of them, change a number
+   of rows in proportion to those moved (assert a bound), the order is right, and putting
+   back what was answered restores every position; many drops in one spot in a row keep the
+   order right.
+2. **Measure it**: `a_filing_of_100_000_of_a_million_items` also files the 100,000 before
+   the last item of `into`, and moves one item into a used-up gap there. The figures go in
+   server.md in place of "was not measured".
+3. **Positions at the bound** (defect 3): only the words are wrong. The comment of
+   `POSITIONS` and server.md say that no position is refused that the library made unless
+   it was first given one near the bound.
+4. **server.md, "The order"**: the new spacing; ties come of a `refile` too; a `refile`'s
+   `put` can raise a position. "Undo": an item filed again by an undo is filed by whoever
+   undid it, then.
+5. **Tests**: `a_filing_that_is_refused_changes_nothing` asserts that `edited()` is empty; a
+   `keep` move and a `to` step in a collection with no room; `order` with `all` is refused
+   before `Edited::of` runs.

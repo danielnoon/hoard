@@ -94,8 +94,8 @@ Owner, 2026-12-30, each the recommended option:
 
 ## State
 
-Planned, 2026-12-30; awaiting the owner's approval of this plan.
+Approved by the owner, 2026-12-30. Steps 2 to 8 to do.
 
 ## Next step
 
-Step 2, once approved.
+Step 2.

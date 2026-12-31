@@ -29,6 +29,7 @@ use crate::libraries::{Active, LibraryRole, Shared};
 use crate::listener::{ListenerError, Listeners};
 use crate::runtime::{Core, Task};
 use crate::states::{Change, answer_of};
+use crate::viewer::{EditError, SelectionEdit};
 
 mod emptying;
 mod records;
@@ -42,7 +43,7 @@ pub use records::{
     ShellCollectionKind, ShellConnection, ShellError, ShellState, TrashEmptying,
 };
 use records::{MAX_NAME_CHARS, checked_name};
-pub use selection::Changed;
+pub use selection::{Changed, Edited};
 
 /// The most collections one request asks for.
 const PAGE: u32 = 500;
@@ -795,6 +796,45 @@ impl ShellModel {
             std::future::ready(Ok(Selection::Items(items))),
         );
         Ok(answer_of(undone).await?.count)
+    }
+
+    /// Edits every item of a selection, in one request, in the order of every other command
+    /// of that library. A built-in field and a tag's name are checked at once, and a custom
+    /// field when its turn comes, against the fields there are then. The selection stays.
+    pub async fn edit_selected(
+        &self,
+        of: Arc<Selected>,
+        edit: SelectionEdit,
+    ) -> Result<Arc<Edited>, EditError> {
+        if of.too_many() {
+            return Err(EditError::TooMany);
+        }
+        let (library, _) = of.library();
+        let states = &self.inner.shared.states;
+        let edit = selection::Edit::new(states.clone(), of, edit)?;
+        let wait = states.take_over(&self.inner.core, library, edit.send());
+        Ok(Arc::new(answer_of(wait).await?))
+    }
+
+    /// Reverses exactly what `edited` changed. Answers how many items it put back. `Failed`
+    /// for an `Edited` that cannot be undone, and `Refused` where the tag, the field or the
+    /// choice is no more.
+    pub async fn undo_edit(&self, edited: Arc<Edited>) -> Result<u64, EditError> {
+        let Some(undo) = edited.undo().cloned() else {
+            return Err(EditError::Failed {
+                detail: "the library answered nothing to reverse the edit by".into(),
+            });
+        };
+        if edited.count() == 0 {
+            return Ok(0);
+        }
+        let (library, client) = edited.library();
+        let (states, told) = (self.inner.shared.states.clone(), library.clone());
+        let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
+            let done = selection::change(&states, &told, &client, undo).await?;
+            Ok::<u64, EditError>(done.count)
+        });
+        answer_of(wait).await
     }
 
     /// Asks the library to delete a selection of the Trash for good. Answers when the

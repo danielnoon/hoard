@@ -6,12 +6,14 @@
 use std::fmt;
 
 use hoard_api::{
-    Field, FieldValue, ItemFieldSet, ItemFieldsChange, ItemTagsChange, TagChoice, TagId,
+    BUILT_IN_KEYS, ErrorCode, Field, FieldEdit, FieldValue, ItemFieldSet, ItemFieldsChange,
+    ItemTagsChange, SelectionChange, TagChoice, TagId,
 };
 
 use super::records::{Details, DetailsValue, FieldKind};
 use crate::api::ClientError;
 use crate::http::HttpError;
+use crate::states::StateError;
 use crate::upload_queue::TagToAdd;
 
 /// The longest web address, in characters, as the server keeps it.
@@ -28,8 +30,13 @@ pub enum EditError {
     NotAllowed,
     /// A 404: the item is no more, or is not seen.
     Gone,
-    /// A 400 though the check passed: a tag, a field or a choice that is no more.
+    /// A 400 though the check passed: a tag, a field or a choice that is no more. Over a
+    /// selection a 404 too, of a tag or of the collection it is in.
     Refused { detail: String },
+    /// A selection of more IDs than a request can name. Nothing was sent.
+    TooMany,
+    /// `result_changed`: "everything" in a smart collection whose query is another now.
+    ResultChanged,
     /// May pass: no connection, a time limit, a lost connection, a 5xx.
     NoAnswer { detail: String },
     /// Anything else: an answer that cannot be read, a status not named above.
@@ -64,6 +71,8 @@ impl fmt::Display for EditError {
             EditError::NotAllowed => write!(f, "not allowed"),
             EditError::Gone => write!(f, "the item is gone"),
             EditError::Refused { detail } => write!(f, "refused: {detail}"),
+            EditError::TooMany => write!(f, "too many items are selected one by one"),
+            EditError::ResultChanged => write!(f, "the collection's query is another now"),
             EditError::NoAnswer { detail } => write!(f, "no answer: {detail}"),
             EditError::Failed { detail } => write!(f, "failed: {detail}"),
         }
@@ -75,6 +84,10 @@ impl std::error::Error for EditError {}
 impl From<ClientError> for EditError {
     fn from(error: ClientError) -> Self {
         match &error {
+            ClientError::Refused {
+                code: ErrorCode::ResultChanged,
+                ..
+            } => EditError::ResultChanged,
             ClientError::Refused { status: 403, .. } => EditError::NotAllowed,
             ClientError::Refused { status: 404, .. } => EditError::Gone,
             ClientError::Refused { status: 400, .. } => EditError::Refused {
@@ -94,6 +107,36 @@ impl From<ClientError> for EditError {
             _ => EditError::Failed {
                 detail: error.to_string(),
             },
+        }
+    }
+}
+
+/// Why the selection could not be named, or its edit not sent.
+impl From<StateError> for EditError {
+    fn from(error: StateError) -> Self {
+        match error {
+            StateError::NoLibrary => EditError::NoLibrary,
+            StateError::NotAllowed => EditError::NotAllowed,
+            StateError::Gone => EditError::Gone,
+            StateError::TooMany => EditError::TooMany,
+            StateError::ResultChanged => EditError::ResultChanged,
+            StateError::NoAnswer { detail } => EditError::NoAnswer { detail },
+            StateError::Failed { detail } => EditError::Failed { detail },
+            StateError::NotInTrash => EditError::Failed {
+                detail: error.to_string(),
+            },
+        }
+    }
+}
+
+impl EditError {
+    /// Why an edit over a selection was not made: what is not found is no item, which would
+    /// be passed over, but the tag or the collection it names.
+    pub(crate) fn over_selection(error: ClientError) -> EditError {
+        let detail = error.to_string();
+        match EditError::from(error) {
+            EditError::Gone => EditError::Refused { detail },
+            error => error,
         }
     }
 }
@@ -199,13 +242,16 @@ pub fn change_for(
 
 /// The request that adds `tag`, its name checked.
 pub fn add_tag_change(tag: &TagToAdd) -> Result<ItemTagsChange, ValueProblem> {
-    let choice = match tag {
+    Ok(ItemTagsChange {
+        add: vec![tag_choice(tag)?],
+        remove: vec![],
+    })
+}
+
+fn tag_choice(tag: &TagToAdd) -> Result<TagChoice, ValueProblem> {
+    Ok(match tag {
         TagToAdd::Existing { id } => TagChoice::Id(TagId(*id)),
         TagToAdd::New { name } => TagChoice::Name(check_tag_name(name)?),
-    };
-    Ok(ItemTagsChange {
-        add: vec![choice],
-        remove: vec![],
     })
 }
 
@@ -214,6 +260,56 @@ pub fn remove_tag_change(tag: i64) -> ItemTagsChange {
     ItemTagsChange {
         add: vec![],
         remove: vec![TagId(tag)],
+    }
+}
+
+/// An edit of every item of a selection.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum SelectionEdit {
+    /// Gives the items a tag there is, or one by a name, which is made when there is none.
+    AddTag { tag: TagToAdd },
+    RemoveTag { tag: i64 },
+    /// Sets a field by its key: a built-in one a person sets (`rating`, `artist`, `album`,
+    /// `source`, `date`) or a custom field.
+    SetField { key: String, value: DetailsValue },
+    ClearField { key: String },
+}
+
+impl SelectionEdit {
+    /// Whether it is of a custom field, whose value is checked against those there are.
+    pub(crate) fn is_custom(&self) -> bool {
+        match self {
+            SelectionEdit::AddTag { .. } | SelectionEdit::RemoveTag { .. } => false,
+            SelectionEdit::SetField { key, .. } | SelectionEdit::ClearField { key } => {
+                !BUILT_IN_KEYS.contains(&key.to_lowercase().as_str())
+            }
+        }
+    }
+
+    /// The request that makes the edit, but for its selection: its value is checked, against
+    /// `fields`, the custom fields read, and sent as an edit of one item is.
+    pub(crate) fn request(&self, fields: &[Field]) -> Result<SelectionChange, ValueProblem> {
+        let mut request = SelectionChange::default();
+        let (key, value) = match self {
+            SelectionEdit::AddTag { tag } => {
+                request.add_tag = Some(tag_choice(tag)?);
+                return Ok(request);
+            }
+            SelectionEdit::RemoveTag { tag } => {
+                request.remove_tag = Some(TagId(*tag));
+                return Ok(request);
+            }
+            SelectionEdit::SetField { key, value } => (key, Some(value.clone())),
+            SelectionEdit::ClearField { key } => (key, None),
+        };
+        let Checked { change, effect } = checked(key, value, fields)?;
+        // The library takes neither the title nor the description of many.
+        let Effect::Field { key, .. } = effect else {
+            return Err(ValueProblem::WrongType);
+        };
+        let value = change.set.into_iter().next().map(|set| set.value);
+        request.field = Some(FieldEdit { key, value });
+        Ok(request)
     }
 }
 
@@ -249,7 +345,7 @@ fn editable<'a>(key: &str, fields: &'a [Field]) -> Option<(String, Kind, Option<
     if let Some(kind) = built_in {
         return Some((lower, kind, None));
     }
-    if hoard_api::BUILT_IN_KEYS.contains(&lower.as_str()) {
+    if BUILT_IN_KEYS.contains(&lower.as_str()) {
         return None;
     }
     let field = fields.iter().find(|f| f.key.to_lowercase() == lower)?;

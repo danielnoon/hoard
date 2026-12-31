@@ -33,13 +33,14 @@ mod departed;
 mod records;
 mod search;
 mod selection;
+mod summary;
 
 use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_tiles};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
-    GridState, GridStatus, ItemKind, PathStep, RecentSearch, Run, SearchAnswer, SearchView,
-    SelectedSensitive, SelectionSize, SelectionState, SortField, SortKind, SortValue, Thumbnails,
-    Tile,
+    GridState, GridStatus, Held, ItemKind, PathStep, RecentSearch, Run, SearchAnswer, SearchView,
+    SelectedSensitive, SelectionSize, SelectionState, SelectionSummary, SelectionSummaryState,
+    SortField, SortKind, SortValue, SummaryField, Thumbnails, Tile,
 };
 use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
 pub use selection::Selected;
@@ -156,7 +157,7 @@ impl Inner {
         if self.stopped.load(Ordering::SeqCst) {
             return;
         }
-        let (generation, jobs, sort, range) = {
+        let (generation, jobs, sort, range, summary) = {
             let mut data = self.data.lock().expect("grid lock");
             let jobs = data.plan();
             (
@@ -164,6 +165,7 @@ impl Inner {
                 jobs,
                 data.read_sort().as_ref().map(ToString::to_string),
                 data.next_range(),
+                data.next_summary(),
             )
         };
         for job in jobs {
@@ -177,6 +179,13 @@ impl Inner {
             self.core
                 .spawn_detached(async move { inner.run_range(range).await });
         }
+        if let Some(read) = summary {
+            self.core.spawn_detached(self.clone().run_summary(read));
+        }
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
     }
 
     async fn run(self: Arc<Self>, generation: u64, job: Job, sort: Option<String>) {
@@ -693,12 +702,22 @@ impl Inner {
 
     /// What a notice of changed items asks, done.
     fn items_changed(self: &Arc<Self>, items: &[ItemId], places: &[ApiPlace], device: Option<i64>) {
-        self.mutate(|data| data.items_changed(items, places, device, self.device));
+        self.mutate(|data| {
+            // In whichever place: one picked by hand may have left the grid's.
+            data.summary_stale();
+            data.items_changed(items, places, device, self.device);
+        });
     }
 
     /// What a notice that names no items asks, done.
     fn notice_changed(self: &Arc<Self>, notice: Notice, device: Option<i64>) {
         self.mutate(|data| {
+            match notice {
+                // The account says which items this device sees.
+                Notice::Tags | Notice::Me => data.summary_stale(),
+                Notice::Fields => data.summary_fields_stale(),
+                Notice::Collections => {}
+            }
             let reaction = data.react_to_notice(notice, device, self.device);
             data.note_notice_during_search(notice, device, self.device);
             data.apply(reaction, None);
@@ -723,6 +742,22 @@ impl states::Observer for Inner {
     ) {
         if self.follows(library) {
             self.mutate(|data| data.selection_answered(change, result));
+        }
+    }
+
+    fn selection_edited(
+        self: Arc<Self>,
+        library: &(String, i64),
+        done: Option<&SelectionChanged>,
+    ) {
+        if self.follows(library) {
+            self.mutate(|data| data.selection_edited(done));
+        }
+    }
+
+    fn item_edited(self: Arc<Self>, library: &(String, i64)) {
+        if self.follows(library) {
+            self.mutate(Data::summary_edited);
         }
     }
 
@@ -1114,6 +1149,7 @@ async fn follow_events(
             }
             Update::Connection(Connection::Connected) => inner.mutate(Data::connected),
             Update::Event(ServerEvent::Reset) => inner.mutate(|data| {
+                data.summary_fields_stale();
                 if react_to_reset() == Reaction::MayHaveChanged {
                     data.state.may_have_changed = true;
                 }
@@ -1352,6 +1388,17 @@ impl GridModel {
     pub fn selected(&self) -> Option<Arc<Selected>> {
         let names = self.inner.data.lock().expect("grid lock").selected()?;
         Some(Arc::new(Selected::new(names, &self.inner)))
+    }
+
+    /// Keeps `SelectionState::summary` current while `keep` is true: an app asks while it
+    /// shows the details of the selection. It ends with the selection.
+    pub fn summarise_selection(&self, keep: bool) {
+        self.inner.mutate(|data| data.summarise_selection(keep));
+    }
+
+    /// Reads a summary that failed again, and with it the ranges whose read failed.
+    pub fn retry_summary(&self) {
+        self.inner.mutate(Data::retry_summary);
     }
 
     /// Adds the search set to the library's recent searches, if its text is good and

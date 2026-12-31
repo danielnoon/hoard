@@ -56,8 +56,8 @@ fn run(first: u64, count: u64) -> Run {
 }
 
 /// The library, and the grid over it.
-struct World {
-    data: Data,
+pub(in crate::grid) struct World {
+    pub(in crate::grid) data: Data,
     /// The items there are, in the order they were added.
     items: Vec<usize>,
     sensitive: BTreeSet<usize>,
@@ -65,13 +65,13 @@ struct World {
     /// departed.
     run: Vec<usize>,
     /// The pages asked for and not answered.
-    reads: Vec<(u64, Job)>,
+    pub(in crate::grid) reads: Vec<(u64, Job)>,
     /// The ranges asked for and not answered.
-    ranges: Vec<Weak<RangeRead>>,
+    pub(in crate::grid) ranges: Vec<Weak<RangeRead>>,
 }
 
 impl World {
-    fn new(count: usize) -> World {
+    pub(in crate::grid) fn new(count: usize) -> World {
         World::of(Data::new(Place::All, None), count)
     }
 
@@ -100,7 +100,7 @@ impl World {
     }
 
     /// What follows every change, as `Inner::mutate` and `Inner::pump` do it.
-    fn follow(&mut self) {
+    pub(in crate::grid) fn follow(&mut self) {
         self.data.follow_up();
         loop {
             let jobs = self.data.plan();
@@ -124,7 +124,7 @@ impl World {
     }
 
     /// The library answers a page now.
-    fn land(&mut self, read: usize) {
+    pub(in crate::grid) fn land(&mut self, read: usize) {
         let (generation, job) = self.reads.remove(read);
         let Job::Page {
             page,
@@ -166,19 +166,19 @@ impl World {
         }
     }
 
-    fn show(&mut self, first: u64) {
+    pub(in crate::grid) fn show(&mut self, first: u64) {
         self.data.shown = Some((first, 20));
         self.follow();
         self.land_all();
     }
 
-    fn select(&mut self, first: u64, last: u64, selected: bool) {
+    pub(in crate::grid) fn select(&mut self, first: u64, last: u64, selected: bool) {
         self.data.select(first, last, selected);
         self.follow();
     }
 
     /// The library answers a range now. Returns the items, if it stands.
-    fn answer(&mut self, range: usize) -> Option<Vec<usize>> {
+    pub(in crate::grid) fn answer(&mut self, range: usize) -> Option<Vec<usize>> {
         let range = self.ranges.remove(range);
         let mut stood = None;
         let end = match range.upgrade() {
@@ -203,7 +203,7 @@ impl World {
         stood
     }
 
-    fn fail(&mut self, range: usize) {
+    pub(in crate::grid) fn fail(&mut self, range: usize) {
         let range = self.ranges.remove(range);
         self.data.range_read(&range, RangeEnd::Failed);
         self.follow();
@@ -231,7 +231,7 @@ impl World {
     }
 
     fn state(&self) -> SelectionState {
-        self.data.state.selection.expect("a selection")
+        self.data.state.selection.clone().expect("a selection")
     }
 
     fn count(&self) -> u64 {
@@ -242,8 +242,13 @@ impl World {
         self.data.selected_in(0, u64::MAX)
     }
 
+    /// How many ranges are not known.
+    pub(in crate::grid) fn unread(&self) -> usize {
+        (self.data.selection.as_ref()).map_or(0, |selection| selection.unread.len())
+    }
+
     /// The items of the set, the picked or those taken out.
-    fn set(&self) -> BTreeSet<usize> {
+    pub(in crate::grid) fn set(&self) -> BTreeSet<usize> {
         let named = &self.data.selection.as_ref().unwrap().named;
         (named.iter().filter(|(_, named)| named.held))
             .map(|(id, _)| number(*id))
@@ -720,7 +725,8 @@ impl HttpClient for Asked {
 
 #[tokio::test]
 async fn a_range_whose_read_fails_while_a_command_waits_for_it_is_read_once_more() {
-    for again in [true, false] {
+    // One that failed before is read again by the grid for its summary.
+    for (again, failed) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut world = World::new(1000);
         world.select(300, 349, true);
         let (http, mut asked) = mpsc::unbounded_channel();
@@ -739,6 +745,13 @@ async fn a_range_whose_read_fails_while_a_command_waits_for_it_is_read_once_more
             let detail = "refused".into();
             let _ = answer.send(Err(HttpError::Connect { detail }));
         };
+
+        if failed {
+            let mut earlier = Box::pin(reader.read(&world.ranges[0], || false));
+            assert!(poll_once(&mut earlier).await.is_none());
+            fail(asked.try_recv().expect("the earlier read"));
+            assert!(poll_once(&mut earlier).await.is_some());
+        }
 
         // The grid reads the range, and the command waits for that read.
         let mut grid = Box::pin(reader.read(&world.ranges[0], || false));
@@ -967,10 +980,10 @@ fn a_notice_of_many_is_met_as_one_of_items_not_loaded() {
 }
 
 /// SplitMix64: enough for a test, and the same everywhere.
-struct Random(u64);
+pub(in crate::grid) struct Random(pub(in crate::grid) u64);
 
 impl Random {
-    fn next(&mut self) -> u64 {
+    pub(in crate::grid) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -978,13 +991,13 @@ impl Random {
         z ^ (z >> 31)
     }
 
-    fn below(&mut self, bound: usize) -> usize {
+    pub(in crate::grid) fn below(&mut self, bound: usize) -> usize {
         (self.next() % bound as u64) as usize
     }
 }
 
 /// Prints the seed if the test fails while it lives.
-struct Seed(u64);
+pub(in crate::grid) struct Seed(pub(in crate::grid) u64);
 
 impl Drop for Seed {
     fn drop(&mut self) {

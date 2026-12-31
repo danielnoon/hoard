@@ -493,7 +493,7 @@ impl Data {
             // The search's first read may be from before the change.
             self.after_install.reload = true;
         }
-        let named = |item: &ItemId| changed.items.as_ref().is_some_and(|all| all.contains(item));
+        let named = |item: &ItemId| changed.names(item);
         if !self.viewers.is_empty() {
             self.catch_up = true;
             for departed in self.departed.values_mut() {
@@ -509,16 +509,42 @@ impl Data {
             }
             return;
         }
+        self.read_again_if(changed, self.loses_by(change));
+    }
+
+    /// Reads the grid again at the answer of a change over a selection, where no viewer is
+    /// open: when it may hold an item of those changed and `shows` says that would show, or
+    /// its first reads may be from before the change.
+    fn read_again_if(&mut self, changed: &SelectionChanged, shows: bool) {
         let held = || {
             let tiles = self.items.pages.values().flat_map(|loaded| &loaded.tiles);
             let mut items = tiles.filter_map(super::selection::item_of);
-            items.any(|(item, _)| named(&item))
+            items.any(|(item, _)| changed.names(&item))
         };
-        if changed.items.is_none() || (self.loses_by(change) && held()) {
+        if changed.items.is_none() || (shows && held()) {
             self.apply(Reaction::ReloadNow, None);
         } else if self.learning() {
-            // As at one item's: the first reads may be from before the change.
+            // As at one item's.
             self.reload_pending = true;
+        }
+    }
+
+    /// An edit over a selection was answered: `done` is what it changed, `None` where it
+    /// failed. Which of the items that takes out of the grid only the library can tell, so
+    /// the grid is read again, under an open viewer once that is closed, and none leaves the
+    /// selection.
+    pub(super) fn selection_edited(&mut self, done: Option<&SelectionChanged>) {
+        self.summary_edited();
+        let Some(changed) = done.filter(|changed| changed.count > 0) else {
+            return;
+        };
+        if self.search_out {
+            self.after_install.reload = true;
+        }
+        if self.viewers.is_empty() {
+            self.read_again_if(changed, true);
+        } else {
+            self.catch_up = true;
         }
     }
 

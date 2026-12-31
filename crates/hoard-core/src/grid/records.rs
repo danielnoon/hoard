@@ -12,6 +12,7 @@ use crate::http::{HttpError, HttpRequest};
 use crate::query::QueryCheck;
 use crate::runtime::TaskFailed;
 use crate::shell::{Place, ShellCollectionKind};
+use crate::viewer::{DetailsTag, DetailsValue, FieldKind};
 
 /// How a grid is ordered.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -370,7 +371,7 @@ impl Tile {
 }
 
 /// What a grid shows of its place, apart from the tiles.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct GridState {
     pub place: Place,
     /// A collection's or tag's name; `None` elsewhere and until read.
@@ -413,7 +414,7 @@ pub struct GridState {
 }
 
 /// What is selected in a grid, apart from which tiles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SelectionState {
     /// The items picked; or, with `everything`, the grid's count less those taken out.
     pub count: u64,
@@ -430,6 +431,65 @@ pub struct SelectionState {
     pub sensitive: SelectedSensitive,
     /// Rises with every change of what is selected: a list asks `selected_in` again.
     pub version: u64,
+    /// What the items have in common, while [`GridModel::summarise_selection`] keeps it.
+    ///
+    /// [`GridModel::summarise_selection`]: super::GridModel::summarise_selection
+    pub summary: SelectionSummaryState,
+}
+
+/// How far the summary of a selection is.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum SelectionSummaryState {
+    /// Nobody asked, or nothing is selected, or more than a request can name.
+    None,
+    /// Being read for the first time, or again after the selection changed: what is in
+    /// common is not known.
+    Reading,
+    Ready {
+        summary: SelectionSummary,
+    },
+    /// It, the library's fields or a range of the selection could not be read.
+    Failed {
+        can_retry: bool,
+    },
+}
+
+/// What the items of a selection have in common.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SelectionSummary {
+    /// Those the library has and shows this device.
+    pub count: u64,
+    /// The tags every selected item carries, by name.
+    pub tags: Vec<DetailsTag>,
+    /// A row for each field a person sets, in the order of one item's details, without the
+    /// title and the description.
+    pub fields: Vec<SummaryField>,
+}
+
+/// What the items of a selection hold in one field.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SummaryField {
+    pub key: String,
+    /// `None` for a built-in field, which the app names, as in `DetailsField`.
+    pub name: Option<String>,
+    /// For a value every item shares: where it opens, as `DetailsField::link`.
+    pub link: Option<String>,
+    pub kind: FieldKind,
+    /// A choice field's choices by name, in the field's order; empty otherwise.
+    pub choices: Vec<String>,
+    pub held: Held,
+}
+
+/// Whether the items of a selection hold one value in a field.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum Held {
+    /// No item has a value.
+    None,
+    Same {
+        value: DetailsValue,
+    },
+    /// The items differ, one that has no value from one that has.
+    Mixed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]

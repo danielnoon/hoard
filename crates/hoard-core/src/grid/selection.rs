@@ -19,7 +19,9 @@ use hoard_api::{
 
 use super::Inner;
 use super::data::{Data, PAGE, Step};
-use super::records::{Run, SelectedSensitive, SelectionSize, SelectionState, Tile};
+use super::records::{
+    Run, SelectedSensitive, SelectionSize, SelectionState, SelectionSummaryState, Tile,
+};
 use super::search::SearchRead;
 use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::shell::Place;
@@ -203,33 +205,42 @@ impl RangeReader {
         range: &Weak<RangeRead>,
         stopped: impl Fn() -> bool,
     ) -> RangeEnd {
+        self.read_or_wait(range, stopped).await.0
+    }
+
+    /// As [`RangeReader::read`]; and whether the read was made here.
+    async fn read_or_wait(
+        &self,
+        range: &Weak<RangeRead>,
+        stopped: impl Fn() -> bool,
+    ) -> (RangeEnd, bool) {
         let held = |read: Arc<RangeRead>| (read.turn.clone(), read.failures());
         let Some((turn, failures)) = range.upgrade().map(held) else {
-            return RangeEnd::Failed;
+            return (RangeEnd::Failed, false);
         };
         let _turn = turn.lock().await;
         match range.upgrade() {
-            None => return RangeEnd::Failed,
+            None => return (RangeEnd::Failed, false),
             Some(read) => {
                 if let Some(end) = read.end() {
-                    return end;
+                    return (end, false);
                 }
                 if read.failures() != failures {
-                    return RangeEnd::Failed;
+                    return (RangeEnd::Failed, false);
                 }
             }
         }
         let end = self.read_now(range, stopped).await;
         // Of one that nothing holds any more nothing hears.
         let Some((read, end)) = range.upgrade().zip(end) else {
-            return RangeEnd::Failed;
+            return (RangeEnd::Failed, true);
         };
         match &end {
             RangeEnd::Items(ids) => read.tell(Some(ids.clone())),
             RangeEnd::Lost => read.tell(None),
             RangeEnd::Failed => drop(read.failures.fetch_add(1, Ordering::SeqCst)),
         }
-        end
+        (end, true)
     }
 
     /// `None` when it was stopped, or nothing holds the range any more.
@@ -663,27 +674,31 @@ impl Selection {
         self.tally = tally;
     }
 
-    fn state(&self, total: u64, version: u64) -> SelectionState {
+    fn size(&self, total: u64) -> SelectionSize {
+        let most = SELECTION_IDS as u64;
+        if self.tally.count > most {
+            SelectionSize::TooMany
+        } else if self.everything && total > most {
+            SelectionSize::BeyondUndo
+        } else {
+            SelectionSize::Fits
+        }
+    }
+
+    fn state(&self, total: u64, version: u64, summary: SelectionSummaryState) -> SelectionState {
         let Tally {
-            count,
             unread,
             sensitive,
             plain,
             unknown,
+            ..
         } = self.tally;
-        let most = SELECTION_IDS as u64;
         SelectionState {
             count: self.count(total),
             everything: self.everything,
             reading: self.unread.iter().any(|range| !range.failed),
             range_lost: self.lost,
-            size: if count > most {
-                SelectionSize::TooMany
-            } else if self.everything && total > most {
-                SelectionSize::BeyondUndo
-            } else {
-                SelectionSize::Fits
-            },
+            size: self.size(total),
             sensitive: if self.everything || unread + unknown > 0 || (sensitive > 0 && plain > 0) {
                 SelectedSensitive::SomeOrUnknown
             } else if sensitive > 0 {
@@ -692,6 +707,7 @@ impl Selection {
                 SelectedSensitive::None
             },
             version,
+            summary,
         }
     }
 }
@@ -703,7 +719,7 @@ pub(super) struct Names {
     /// The items named one by one, or left out, are more than a request can name.
     too_many: bool,
     /// What everything is of; `None` for a selection of items.
-    everything: Option<EverythingOf>,
+    pub(super) everything: Option<EverythingOf>,
     named: HashMap<ItemId, Named>,
     /// The ranges that were out, whose items are known once they answer.
     unread: Vec<Arc<RangeRead>>,
@@ -720,7 +736,7 @@ impl Names {
     }
 
     /// The items named one by one, or left out of everything, by what is known now.
-    fn listed(&self) -> Vec<ItemId> {
+    pub(super) fn listed(&self) -> Vec<ItemId> {
         let named = self.named.iter();
         let mut last: HashMap<ItemId, (u64, bool)> =
             (named.map(|(id, named)| (*id, (named.seq, named.held)))).collect();
@@ -780,15 +796,19 @@ impl Selected {
     }
 
     /// The selection as a request names it, once every range of it is read. One whose read
-    /// failed, before or while this waits for it, is read once more; if that fails too, the
-    /// grid gives the range up and nothing is named.
+    /// failed, before or while this waits for it, is read once more, here: a read that
+    /// someone else makes meanwhile is not that one. If it fails too, the grid gives the
+    /// range up and nothing is named.
     pub(crate) async fn selection(&self) -> Result<ApiSelection, StateError> {
         for range in &self.names.unread {
-            let (held, first) = (Arc::downgrade(range), range.failures() == 0);
-            let mut end = self.reader.read(&held, || false).await;
-            if first && matches!(end, RangeEnd::Failed) {
-                end = self.reader.read(&held, || false).await;
-            }
+            let held = Arc::downgrade(range);
+            let end = loop {
+                let first = range.failures() == 0;
+                let (end, here) = self.reader.read_or_wait(&held, || false).await;
+                if !matches!(end, RangeEnd::Failed) || (here && !first) {
+                    break end;
+                }
+            };
             let failed = matches!(end, RangeEnd::Failed);
             if let Some(grid) = self.grid.upgrade() {
                 grid.range_settled(range, if failed { RangeEnd::Lost } else { end });
@@ -970,6 +990,10 @@ impl Data {
             sort: of.sort.clone(),
             until,
         });
+        if (self.selection.as_ref()).is_some_and(|selection| selection.everything) {
+            // It names what the grid now holds.
+            self.summary_stale();
+        }
     }
 
     /// The items loaded at the positions `span`, in order, without the departed.
@@ -1053,7 +1077,37 @@ impl Data {
 
     pub(super) fn selection_state(&self) -> Option<SelectionState> {
         let total = self.library_total().unwrap_or(0);
-        (self.selection.as_ref()).map(|selection| selection.state(total, self.selection_version))
+        let version = self.selection_version;
+        (self.selection.as_ref())
+            .map(|selection| selection.state(total, version, self.summary_state()))
+    }
+
+    /// Whether anything is selected, and no more than a request can name.
+    pub(super) fn can_name_selection(&self) -> bool {
+        let total = self.library_total().unwrap_or(0);
+        (self.selection.as_ref()).is_some_and(|selection| {
+            selection.count(total) > 0 && selection.size(total) != SelectionSize::TooMany
+        })
+    }
+
+    /// Whether the items of a range are not known, its read being out or having failed.
+    pub(super) fn has_unread_ranges(&self) -> bool {
+        (self.selection.as_ref()).is_some_and(|selection| !selection.unread.is_empty())
+    }
+
+    /// Whether a range is still being read.
+    pub(super) fn is_reading_ranges(&self) -> bool {
+        let mut unread = self.selection.iter().flat_map(|selection| &selection.unread);
+        unread.any(|range| !range.failed)
+    }
+
+    /// Has the ranges whose read failed read again, held as asked meanwhile.
+    pub(super) fn retry_ranges(&mut self) {
+        let unread = (self.selection.iter_mut()).flat_map(|selection| &mut selection.unread);
+        for range in unread.filter(|range| range.failed) {
+            range.failed = false;
+            self.range_reads.push_back(Arc::downgrade(&range.read));
+        }
     }
 }
 
@@ -1066,4 +1120,4 @@ pub(super) fn item_of(tile: &Tile) -> Option<(ItemId, bool)> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

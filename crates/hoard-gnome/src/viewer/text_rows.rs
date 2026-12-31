@@ -58,6 +58,8 @@ pub fn outcome_of(error: &EditError, kind: RowKind) -> Outcome {
         EditError::NotAllowed => Outcome::NotAllowed,
         EditError::NoAnswer { .. } | EditError::Failed { .. } => Outcome::NotSaved,
         EditError::NoLibrary | EditError::Gone | EditError::Refused { .. } => Outcome::Refused,
+        // Of a selection alone, which no row edits.
+        EditError::TooMany | EditError::ResultChanged => Outcome::Refused,
     }
 }
 

@@ -423,7 +423,7 @@ pub struct Item {
     pub attachments: Vec<Attachment>,
 }
 
-/// A tag an item carries, with where it is in the tree.
+/// A tag an item carries, or every item of a selection, with where it is in the tree.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ItemTag {
     pub id: TagId,
@@ -814,7 +814,7 @@ pub struct SelectionSummary {
     /// How many items of the selection the caller sees.
     pub count: u64,
     /// The tags every one of them carries itself, by lowercase name.
-    pub tags: Vec<TagRef>,
+    pub tags: Vec<ItemTag>,
     /// Every field an edit over a selection takes: `rating`, `artist`, `album`, `source`
     /// and `date`, then the custom fields in the order `GET /api/fields` gives.
     pub fields: Vec<SummaryField>,

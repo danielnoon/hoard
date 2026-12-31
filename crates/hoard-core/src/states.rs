@@ -1,8 +1,9 @@
-//! The commands that change the state of items, not yet answered (docs/design/core.md, "An
-//! item's state" and "A selection"): shared by every view-model and sent in the order they
-//! were taken, whatever becomes of the futures that wait for them. One on an item waits for
-//! those before it on that item or over a selection, and one over a selection for all
-//! before it.
+//! The commands that change items, not yet answered (docs/design/core.md, "An item's state"
+//! and "A selection"): shared by every view-model and sent in the order they were taken,
+//! whatever becomes of the futures that wait for them. One on an item's state waits for
+//! those before it on that item's or over a selection, and one over a selection for all
+//! before it. A viewer sends the edits of its items itself: each has a place here, which
+//! waits for those over a selection alone, and which those over one wait for.
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -12,7 +13,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 
-use hoard_api::{ErrorCode, ItemId, ItemStateChange, Selection, SelectionChange};
+use hoard_api::{
+    ErrorCode, ItemId, ItemStateChange, ItemsChanged, Selection, SelectionChange,
+};
 use tokio::sync::oneshot;
 
 use crate::api::{ApiClient, ClientError};
@@ -166,12 +169,26 @@ impl From<StateChange> for Change {
     }
 }
 
-/// What a change over a selection changed.
+/// What a change over a selection, or an edit of it, changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SelectionChanged {
     pub count: u64,
     /// `None` when they are more than a request can name.
     pub items: Option<HashSet<ItemId>>,
+}
+
+impl SelectionChanged {
+    pub(crate) fn of(done: &ItemsChanged) -> SelectionChanged {
+        SelectionChanged {
+            count: done.count,
+            items: (done.changed.as_ref()).map(|items| items.iter().copied().collect()),
+        }
+    }
+
+    /// Whether the library named the item among those it changed.
+    pub(crate) fn names(&self, item: &ItemId) -> bool {
+        self.items.as_ref().is_some_and(|items| items.contains(item))
+    }
 }
 
 /// A library and the device it is used as.
@@ -201,10 +218,48 @@ pub(crate) trait Observer: Send + Sync {
         change: Change,
         result: &Result<SelectionChanged, StateError>,
     );
+
+    /// An edit over a selection, or the undo of one, was answered: `done` is what it
+    /// changed, and `None` of one that failed, which the library may have made all the same.
+    /// Called as `selection_answered` is.
+    fn selection_edited(self: Arc<Self>, library: &Library, done: Option<&SelectionChanged>);
+
+    /// An edit of one item, which a viewer sent, was answered. Called as `answered` is.
+    fn item_edited(self: Arc<Self>, _library: &Library) {}
 }
 
 /// What answers a command's future.
-pub(crate) type Answer<T = ()> = oneshot::Receiver<Result<T, StateError>>;
+pub(crate) type Answer<T = (), E = StateError> = oneshot::Receiver<Result<T, E>>;
+
+/// What a command is of, which says what it waits for.
+#[derive(Debug, Clone, Copy)]
+enum Of {
+    State(ItemId, Change),
+    /// The edits of an item, which keep their own order among themselves.
+    Edit,
+    Selection,
+}
+
+/// The place of an item's edit among the library's commands, until it is dropped. The edit
+/// is sent once its turn has come.
+pub(crate) struct Place {
+    turn: Option<oneshot::Receiver<()>>,
+    _held: oneshot::Sender<()>,
+}
+
+impl Place {
+    /// What waits for the turn. It answers false when the edit is not to be sent: a command
+    /// it waited for panicked.
+    pub(crate) fn turn(&mut self) -> impl Future<Output = bool> + Send + 'static {
+        let turn = self.turn.take();
+        async move {
+            match turn {
+                Some(turn) => turn.await.is_ok(),
+                None => false,
+            }
+        }
+    }
+}
 
 /// What sends a command, and tells the observers of its answer. It ends with the call that
 /// answers the command's future.
@@ -213,8 +268,7 @@ type Work = Pin<Box<dyn Future<Output = Box<dyn FnOnce() + Send>> + Send>>;
 /// A command taken and not yet answered.
 struct Command {
     number: u64,
-    /// `None` for one over a selection.
-    of: Option<(ItemId, Change)>,
+    of: Of,
     /// `None` once it is being sent.
     work: Option<Work>,
     /// Holds what answers the future, so that a command whose sending panicked is answered
@@ -239,13 +293,14 @@ impl Queues {
         let commands = self.commands.get_mut(library).into_iter().flatten();
         for (place, command) in commands.enumerate() {
             let waits = match command.of {
-                Some((item, _)) => !before.insert(item),
-                None => place > 0,
+                Of::State(item, _) => !before.insert(item),
+                Of::Edit => false,
+                Of::Selection => place > 0,
             };
             if !waits && let Some(work) = command.work.take() {
                 ready.push((command.number, work));
             }
-            if command.of.is_none() {
+            if matches!(command.of, Of::Selection) {
                 break;
             }
         }
@@ -271,16 +326,18 @@ impl Queues {
             let fails = command.number == number
                 || everything
                 || match command.of {
-                    Some((item, _)) => items.contains(&item),
-                    None => !failed.is_empty(),
+                    Of::State(item, _) => items.contains(&item),
+                    Of::Edit => false,
+                    Of::Selection => !failed.is_empty(),
                 };
             if !fails {
                 left.push_back(command);
                 continue;
             }
             match command.of {
-                Some((item, _)) => drop(items.insert(item)),
-                None => everything = true,
+                Of::State(item, _) => drop(items.insert(item)),
+                Of::Edit => {}
+                Of::Selection => everything = true,
             }
             failed.push(command);
         }
@@ -320,7 +377,7 @@ impl ItemStates {
             observer.taken(&library, item, change);
         }
         let (states, told) = (self.clone(), library.clone());
-        self.queue(core, library, Some((item, change)), async move {
+        self.queue(core, library, Of::State(item, change), async move {
             let result = change.send(&client, item).await.map_err(StateError::from);
             for observer in states.observers() {
                 observer.answered(&told, item, change, &result);
@@ -343,12 +400,7 @@ impl ItemStates {
         self.take_over(core, library, async move {
             let request = change.request(of.await?);
             let answer = client.change_items(request).await;
-            let result = answer
-                .map_err(StateError::from)
-                .map(|done| SelectionChanged {
-                    count: done.count,
-                    items: done.changed.map(|items| items.into_iter().collect()),
-                });
+            let result = (answer.map_err(StateError::from)).map(|done| SelectionChanged::of(&done));
             for observer in states.observers() {
                 observer.selection_answered(&told, change.into(), &result);
             }
@@ -357,22 +409,51 @@ impl ItemStates {
     }
 
     /// Takes a command over a selection, which `work` sends in its turn.
-    pub(crate) fn take_over<T: Send + 'static>(
+    pub(crate) fn take_over<T: Send + 'static, E: Send + 'static>(
         self: &Arc<Self>,
         core: &Core,
         library: Library,
-        work: impl Future<Output = Result<T, StateError>> + Send + 'static,
-    ) -> Answer<T> {
-        self.queue(core, library, None, work)
+        work: impl Future<Output = Result<T, E>> + Send + 'static,
+    ) -> Answer<T, E> {
+        self.queue(core, library, Of::Selection, work)
     }
 
-    fn queue<T: Send + 'static>(
+    /// Takes the place of an edit of one item, which whoever takes it sends in its turn.
+    pub(crate) fn take_place(self: &Arc<Self>, core: &Core, library: Library) -> Place {
+        let (come, turn) = oneshot::channel();
+        let (held, let_go) = oneshot::channel::<()>();
+        let _ = self.queue(core, library, Of::Edit, async move {
+            let _ = come.send(());
+            let _ = let_go.await;
+            Ok::<(), StateError>(())
+        });
+        Place {
+            turn: Some(turn),
+            _held: held,
+        }
+    }
+
+    /// Tells the observers that an edit over a selection was answered.
+    pub(crate) fn selection_edited(&self, library: &Library, done: Option<&SelectionChanged>) {
+        for observer in self.observers() {
+            observer.selection_edited(library, done);
+        }
+    }
+
+    /// Tells the observers that an edit of one item was answered.
+    pub(crate) fn item_edited(&self, library: &Library) {
+        for observer in self.observers() {
+            observer.item_edited(library);
+        }
+    }
+
+    fn queue<T: Send + 'static, E: Send + 'static>(
         self: &Arc<Self>,
         core: &Core,
         library: Library,
-        of: Option<(ItemId, Change)>,
-        work: impl Future<Output = Result<T, StateError>> + Send + 'static,
-    ) -> Answer<T> {
+        of: Of,
+        work: impl Future<Output = Result<T, E>> + Send + 'static,
+    ) -> Answer<T, E> {
         let (answer, wait) = oneshot::channel();
         let answer = Arc::new(Mutex::new(Some(answer)));
         let held = answer.clone();
@@ -443,7 +524,10 @@ impl Drop for Sending {
         };
         // An observer that panicked before may again, which must not leave this drop.
         let _ = catch_unwind(AssertUnwindSafe(|| {
-            for (item, change) in failed.iter().filter_map(|command| command.of) {
+            for command in &failed {
+                let Of::State(item, change) = command.of else {
+                    continue;
+                };
                 for observer in self.states.observers() {
                     observer.answered(&self.library, item, change, &Err(not_sent()));
                 }
@@ -488,11 +572,11 @@ async fn run(mut sending: Sending, work: Work) {
 
 /// The answer to a command; the wait ends unanswered only when the task that sends it
 /// panicked or the core stopped.
-pub(crate) async fn answer_of<T>(wait: Answer<T>) -> Result<T, StateError> {
-    wait.await.unwrap_or_else(|_| Err(not_sent()))
+pub(crate) async fn answer_of<T, E: From<StateError>>(wait: Answer<T, E>) -> Result<T, E> {
+    wait.await.unwrap_or_else(|_| Err(not_sent().into()))
 }
 
-fn not_sent() -> StateError {
+pub(crate) fn not_sent() -> StateError {
     StateError::Failed {
         detail: "the task that sent it panicked, or the core stopped".into(),
     }
@@ -616,6 +700,11 @@ mod tests {
             )
         }
 
+        /// The place of an edit of an item.
+        fn edit(&self) -> Place {
+            (self.states).take_place(&self.core, ("lib".to_owned(), 1))
+        }
+
         /// The next request, which must be on `item`.
         async fn next(&mut self, item: Option<u8>) -> Request {
             let next = tokio::time::timeout(HANG, self.asked.recv()).await;
@@ -722,6 +811,54 @@ mod tests {
         assert_eq!(done(item).await, Ok(()));
     }
 
+    /// Whether the edit's turn has come, once it is known.
+    async fn turn(place: &mut Place) -> bool {
+        let turn = tokio::time::timeout(HANG, place.turn()).await;
+        turn.expect("its turn comes, or never will")
+    }
+
+    #[tokio::test]
+    async fn an_edit_waits_for_those_over_a_selection_alone_and_they_for_it() {
+        let mut queue = Queue::new();
+        let state = queue.item(1);
+        let (mut first, mut second) = (queue.edit(), queue.edit());
+        // Neither waits for the other, nor for a change of an item's state, nor that for them.
+        let other = queue.item(2);
+        assert!(turn(&mut first).await && turn(&mut second).await);
+        let over = queue.selection("lib");
+        let (mut after, later) = (queue.edit(), queue.item(3));
+        for _ in 0..2 {
+            let next = tokio::time::timeout(HANG, queue.asked.recv()).await;
+            next.expect("a request comes").unwrap().answered();
+        }
+        assert_eq!((done(state).await, done(other).await), (Ok(()), Ok(())));
+        assert_eq!(queue.being_sent(), [true, true, false, false, false]);
+        drop(second);
+        drop(first);
+        let request = queue.next(None).await;
+        assert_eq!(queue.being_sent(), [true, false, false]);
+        request.answered();
+        assert_eq!(done(over).await.unwrap().count, 2);
+        assert!(turn(&mut after).await);
+        queue.next(Some(3)).await.answered();
+        assert_eq!(done(later).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn an_edit_that_waited_for_a_panic_is_not_sent_and_leaves_no_place() {
+        let mut queue = Queue::new();
+        let over = queue.selection("lib");
+        let mut after = queue.edit();
+        drop(queue.next(None).await);
+        assert_eq!(done(over).await, Err(not_sent()));
+        assert!(!turn(&mut after).await);
+        assert!(queue.being_sent().is_empty());
+        drop(after);
+        let next = queue.selection("lib");
+        queue.next(None).await.answered();
+        assert_eq!(done(next).await.unwrap().count, 2);
+    }
+
     #[tokio::test]
     async fn a_selection_that_cannot_be_named_sends_nothing_and_lets_the_next_go() {
         let mut queue = Queue::new();
@@ -793,6 +930,8 @@ mod tests {
             _: &Result<SelectionChanged, StateError>,
         ) {
         }
+
+        fn selection_edited(self: Arc<Self>, _: &Library, _: Option<&SelectionChanged>) {}
     }
 
     #[tokio::test]

@@ -13,6 +13,7 @@ use super::records::{
 };
 use super::search::SearchRead;
 use super::selection::{AskedOf, EverythingOf, RangeRead, Selection};
+use super::summary::Summary;
 use crate::query::QueryState;
 use crate::shell::{Place, ShellCollectionKind};
 
@@ -221,6 +222,8 @@ pub(super) struct Data {
     /// The ranges of the selection to read, and whether one is being read.
     pub range_reads: VecDeque<Weak<RangeRead>>,
     pub range_out: bool,
+    /// What the selected items have in common.
+    pub summary: Summary,
 }
 
 /// What the notices that touched a search while its first read was out ask for.
@@ -320,6 +323,7 @@ impl Data {
             everything_of: None,
             range_reads: VecDeque::new(),
             range_out: false,
+            summary: Summary::default(),
         };
         data.derive();
         data
@@ -636,6 +640,7 @@ impl Data {
             self.state.refreshing = false;
         }
         self.derive_search();
+        self.follow_summary();
         self.state.selection = self.selection_state();
         self.state.status = if let Some(reason) = &self.failure {
             GridStatus::Failed {

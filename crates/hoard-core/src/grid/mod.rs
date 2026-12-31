@@ -558,12 +558,19 @@ impl Inner {
             .states
             .take_over(&self.core, library, async move {
                 let done = match items.await {
-                    Ok(items) => shell::reorder(&states, told, client, collection, items, to).await,
-                    Err(error) => Err(error.into()),
-                };
-                taken.end = match &done {
-                    Err(FilingError::NoAnswer { .. }) => Ended::NoAnswer,
-                    _ => Ended::Answered,
+                    Ok(items) => {
+                        let sent = shell::reorder(&states, told, client, collection, items, to);
+                        let done = sent.await;
+                        taken.end = match &done {
+                            Err(FilingError::NoAnswer { .. }) => Ended::NoAnswer,
+                            _ => Ended::Answered,
+                        };
+                        done
+                    }
+                    Err(error) => {
+                        taken.end = Ended::NotSent;
+                        Err(error.into())
+                    }
                 };
                 // Before the call is answered.
                 drop(taken);
@@ -615,8 +622,8 @@ impl Inner {
                     if matches!(done, Err(FilingError::NoAnswer { .. }))
                         && let Some(grid) = grid.upgrade()
                     {
-                        // The library may have made it.
-                        grid.mutate(|data| data.state.may_have_changed = true);
+                        // The library may have made it, which only its own order shows.
+                        grid.mutate(|data| data.state.may_have_changed |= data.shows_own_order());
                     }
                     done
                 });

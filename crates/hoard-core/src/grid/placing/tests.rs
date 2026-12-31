@@ -9,6 +9,7 @@ use crate::grid::data::{self, Job, Reaction};
 use crate::grid::records::{GridItem, GridStatus, ItemKind};
 use crate::http::HttpError;
 use crate::shell::ShellCollectionKind;
+use crate::states::Change;
 
 const VIEWER: u64 = 1;
 
@@ -248,13 +249,70 @@ fn the_last_answer_reads_the_grid_again_once() {
 fn a_reload_that_waits_is_made_where_the_reorder_got_no_answer() {
     let mut data = grid(300, [0]);
     let generation = data.generation;
+    let before = loaded(&data);
     data.reorder_taken(&[0], Some(5));
     data.apply(Reaction::ReloadNow, None);
     data.reorder_ended(Ended::NoAnswer);
     data.follow_up();
     assert_eq!(data.generation, generation + 1);
+    assert_eq!(loaded(&data), before, "put back, should the reload fail");
+
+    // So it is of one whose sending panicked.
+    data.reorder_taken(&[0], Some(5));
+    data.reorder_ended(Ended::Failed);
+    assert_eq!(data.generation, generation + 2);
+    assert_eq!(loaded(&data), before);
+}
+
+#[test]
+fn a_reload_that_waits_for_a_viewer_too_is_made_after_the_tiles_go_back() {
+    let mut data = grid(300, [0]);
+    let (generation, before) = (data.generation, loaded(&data));
+    data.reorder_taken(&[0], Some(5));
+    data.apply(Reaction::ReloadNow, None);
+    data.viewers.insert(VIEWER);
+    let shown = loaded(&data);
+    data.reorder_ended(Ended::NoAnswer);
+    data.follow_up();
+    assert_eq!((data.generation, loaded(&data)), (generation, shown));
+    assert!(data.state.may_have_changed);
+    data.close_viewer(VIEWER);
+    assert_eq!((data.generation, loaded(&data)), (generation + 1, before));
+}
+
+#[test]
+fn what_left_under_a_viewer_does_not_come_back_with_the_tiles() {
+    // The viewer closes after the reorder was lost, or before.
+    for closed_first in [false, true] {
+        let mut data = grid(300, [0]);
+        let generation = data.generation;
+        data.reorder_taken(&[0], Some(5));
+        data.viewers.insert(VIEWER);
+        data.command_taken(id(3), Change::MoveToTrash);
+        data.command_answered(id(3), Change::MoveToTrash, &Ok(()));
+        assert_eq!(data.departed.len(), 1);
+        if closed_first {
+            data.close_viewer(VIEWER);
+            data.reorder_ended(Ended::NoAnswer);
+        } else {
+            data.reorder_ended(Ended::NoAnswer);
+            data.close_viewer(VIEWER);
+        }
+        assert_eq!(data.generation, generation + 1);
+        assert_eq!(data.items.total, Some(299));
+        let left = (0..100).filter(|n| *n != 3).map(id);
+        assert_eq!(loaded(&data), (0..).zip(left).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn one_never_sent_goes_back_and_leaves_the_grid_as_it_was() {
+    let mut data = grid(300, [0]);
+    let pages = data.items.pages.clone();
+    data.reorder_taken(&[0], Some(5));
+    data.reorder_ended(Ended::NotSent);
+    assert_eq!(data.items.pages, pages);
     assert!(!data.state.may_have_changed);
-    assert!(data.placing.before.is_none());
 }
 
 #[test]

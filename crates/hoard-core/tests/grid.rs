@@ -2179,7 +2179,7 @@ async fn a_new_order_after_the_fields_could_not_be_read_reads_them_again() {
     harness.add_item().await;
     text_field(&owner, "mood").await;
     let desktop = desktop(&harness).await;
-    *desktop.fail_once.lock().unwrap() = Some("/api/fields".into());
+    *desktop.fail_once.lock().unwrap() = Some("GET /api/fields".into());
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     let state = ready(&grid).await;
     assert!(!state.sortable.iter().any(|f| f.key == "mood"));
@@ -2288,7 +2288,7 @@ async fn a_searchs_failure_stays_when_the_places_order_is_refused_under_it() {
     let items = gate.hold(HttpMethod::Get, "/api/places/all/items", At::Send);
     let grid = core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
     items.reached(1).await;
-    *fail_once.lock().unwrap() = Some("/api/search".into());
+    *fail_once.lock().unwrap() = Some("GET /api/search".into());
     grid.set_search(search("title:red", false)).unwrap();
     until(&grid, "a failed search", |s| {
         matches!(s.status, GridStatus::Failed { .. })

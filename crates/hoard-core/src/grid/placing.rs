@@ -2,11 +2,12 @@
 //! at the call, and the grid reads no items until the library has answered
 //! (docs/design/core.md, "Collections", "An order changed by hand").
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use hoard_api::ItemId;
 
 use super::data::{Data, ListKind, Loaded, PAGE};
+use super::departed::closed_up;
 use super::records::{GridOrder, Step, Tile};
 use super::selection::{AskedOf, item_of};
 use crate::shell::{FilingError, Place};
@@ -136,6 +137,8 @@ pub(super) enum Ended {
     Answered,
     /// It may have been made.
     NoAnswer,
+    /// Nothing was sent.
+    NotSent,
     /// Its sending panicked, or it was never sent for that of one before it.
     Failed,
 }
@@ -156,7 +159,7 @@ impl Data {
         }
     }
 
-    fn shows_own_order(&self) -> bool {
+    pub(super) fn shows_own_order(&self) -> bool {
         self.reading.is_none() && self.state.order == Some(GridOrder::Collection)
     }
 
@@ -224,35 +227,55 @@ impl Data {
     }
 
     /// A reorder ended, and the observers were told of what it changed. After the last one
-    /// out the grid is read again if the library answered any and tiles moved, or a reload
-    /// waits; where none got an answer the tiles are put back. Under an open viewer either
-    /// is done once that is closed.
+    /// out the tiles are put back if the library answered none, and the grid is read again
+    /// if it answered any and tiles moved, or a reload waits. The tiles go back first, so
+    /// that a reload that fails leaves the order the library last gave. Under an open viewer
+    /// both are done once that is closed.
     pub(super) fn reorder_ended(&mut self, end: Ended) {
         let placing = &mut self.placing;
         placing.out = placing.out.saturating_sub(1);
         placing.answered |= end == Ended::Answered;
-        placing.lost |= end != Ended::Answered;
+        placing.lost |= matches!(end, Ended::NoAnswer | Ended::Failed);
         placing.reload |= end == Ended::Failed;
         if placing.out > 0 {
             return;
         }
         let placing = std::mem::take(placing);
-        let reload = placing.reload
-            || (placing.waits && self.reload_pending)
-            || (placing.answered && placing.before.is_some());
+        let moved = placing.answered && placing.before.is_some();
+        let reload = moved || placing.reload || (placing.waits && self.reload_pending);
+        if !moved {
+            self.placing.before = placing.before;
+            // The library may have made it.
+            self.state.may_have_changed |= placing.lost && self.shows_own_order();
+        }
         let watched = !self.viewers.is_empty();
+        if !watched {
+            self.put_back();
+        }
         if reload && watched {
             self.catch_up = true;
             self.reload_pending = false;
         } else if reload {
             self.begin_generation_keeping_failure(true);
-        } else {
-            self.placing.before = placing.before;
-            // The library may have made it.
-            self.state.may_have_changed |= placing.lost && self.shows_own_order();
-            if !watched {
-                self.put_back();
-            }
+        }
+    }
+
+    /// Takes the items that departed under a viewer out of the tiles kept to be put back.
+    /// These are given up where one was not loaded then: the places after it are not known.
+    pub(super) fn forget_in_before(&mut self, gone: &HashSet<ItemId>) {
+        let Some(mut before) = self.placing.before.take() else {
+            return;
+        };
+        let mut at = Vec::new();
+        for (page, loaded) in &before.pages {
+            let tiles = (u64::from(*page) * PAGE..).zip(&loaded.tiles);
+            let left =
+                tiles.filter(|(_, tile)| item_of(tile).is_some_and(|(id, _)| gone.contains(&id)));
+            at.extend(left.map(|(at, _)| at));
+        }
+        if at.len() == gone.len() {
+            before.pages = closed_up(before.pages, &at);
+            self.placing.before = Some(before);
         }
     }
 

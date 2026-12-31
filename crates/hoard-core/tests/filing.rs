@@ -527,7 +527,7 @@ async fn a_filing_that_cannot_be_made_says_why_and_changes_nothing() {
         );
     }
 
-    *desktop.fail_once.lock().unwrap() = Some("/api/items".into());
+    *desktop.fail_once.lock().unwrap() = Some("PATCH /api/items".into());
     let lost = file(Filing::Add { into: into.0 }).await.err();
     assert!(
         matches!(lost, Some(FilingError::NoAnswer { .. })),

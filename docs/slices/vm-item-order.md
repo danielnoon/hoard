@@ -109,9 +109,7 @@ Checked by the orchestrator, 2026-12-31: `tests/item_order.rs` 11 passed and
 file accounted for; core.md and interaction.md match the code. The one sleep in the tests is
 a poll with a deadline. Pushed as ae3a1c80; its CI run and the independent review are out.
 
-For "Not verified": a search that takes over while a reorder is out has no test; the rules
-under an open viewer and at the app's own reload are shown by pure tests only; no screen
-uses any of it yet.
+For "Not verified": no screen uses any of it yet.
 
 Open: gnome-screens.md says a step at the start or end "only gathers" the tiles, where
 server.md, core.md and the code change nothing. For the owner.
@@ -120,24 +118,11 @@ Reviewed, 2026-12-31 (one pass, on ae3a1c80): three low defects and some hardeni
 listed under Next step. Filed instead: a range of a selection still unread when its
 collection is reordered is read at its old offsets.
 
+The review's six points are fixed, 2026-12-31, each with its test; core.md says the rules
+that changed. Two things the fixes settled: what departed under a viewer does not come back
+with the tiles put back at its closing, and a reorder refused or lost, which changes no
+item, is told to no other model. CI has not run on the fixes.
+
 ## Next step
 
-The implementer fixes these, each with a test that fails before it, and reports:
-
-1. **A lost reorder with a reload waiting** (`Data::reorder_ended`): when the last reorder
-   ends with none answered and tiles were shown moved, the tiles are put back and
-   `may_have_changed` is set *before* the waiting reload begins, so that a reload that
-   fails leaves the order the library last gave. The reload is still made (acceptance check
-   5: this device's own notice reloads the grid). Under an open viewer both wait for its
-   closing, in that order. A reorder that panicked is treated the same. core.md, "While a
-   reorder is out", says so.
-2. **Nothing was sent** (`Inner::reorder`): when `items.await` fails, the tiles go back and
-   `may_have_changed` is not set, since the library cannot have made the move.
-3. **A filing from elsewhere with no answer** (`Inner::place_items`) sets `may_have_changed`
-   only where the grid still shows its collection's own order, as `reorder_ended` does.
-4. **Tests against the server:** the loss known first and the notice after it, the order
-   check 5 names and no test runs; a reorder held at the gate with a viewer opened and
-   closed; one held while the app reloads, sets a new order, and searches.
-5. **Test support:** `lose_once` and `fail_once` match the method as well as the path.
-6. **A kept selection summary** is not read again for a reorder the library answered, which
-   changes no item's data.
+The orchestrator checks the fixes, pushes, and closes the slice when CI is green.

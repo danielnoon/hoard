@@ -1277,6 +1277,8 @@ impl GridModel {
   reloads in place at the answer, and at a refusal, which puts them back. With no answer
   the tiles go back to where they were and the grid says `may_have_changed`, since the
   library may have made the move and a reload would fail as well (owner, 2026-12-31).
+  Where nothing was sent, since the items of the selection could not be read, they go back
+  and the grid says nothing.
   What is moved is the loaded tiles of the selection, found by their items. `Earlier` and
   `Later` are shown only when every item moved is loaded, since which is the first or the
   last is not known otherwise; the rest comes with the reload. Only the loaded tiles are
@@ -1285,7 +1287,9 @@ impl GridModel {
   asked for before, so that no older order shows, and a reload that a change of this
   device's asks for waits. Reorders given meanwhile are shown on top of each other. After
   the last answer the grid reloads once, if the library answered any of them, or a reload
-  waited; when none got an answer the tiles are put back as they were before the first.
+  waited; when none got an answer the tiles are put back as they were before the first,
+  and that before a reload that waited, so that one that fails leaves the order the library
+  last gave. A reorder whose sending panicked is put back and reloads.
   A step or a place that moves nothing reloads nothing. A reload by the app, a new order
   and a new search are read at once and forget what was before; a reorder that is answered
   after one of them, and changed something, reads the grid again. The positions kept with the selection
@@ -1293,7 +1297,8 @@ impl GridModel {
   moved, `select` passes over those not loaded.
 - **Under an open viewer** nothing moves: a reorder is not shown, and the grid catches up
   once the last one closes, as at an edit. Of one shown before the viewer opened, the
-  reload or the putting back waits for that too.
+  putting back and the reload wait for that too, in that order; what departed under the
+  viewer does not come back with the tiles.
 - **`Refused`, with nothing sent and no tile moved:** another place, a smart collection,
   another order than the collection's own, a search, "everything", a position that is a
   folder tile or not loaded, a selection of another library, an `out_of` that is this
@@ -1306,7 +1311,8 @@ impl GridModel {
 - `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
   selection of this grid, whose `before` may be one of the items moved, and `PATCH
   /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere, which
-  is shown with the reload at the answer, and says `may_have_changed` with none. A
+  is shown with the reload at the answer, and with none says `may_have_changed`, if the
+  grid still shows the collection's own order. A
   selection is of this grid when it was made in a grid of this collection, in this
   library and with no search, whichever `GridModel` that was. Both are sent in the order
   of [a selection's commands](#a-selection).

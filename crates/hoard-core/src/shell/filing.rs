@@ -298,13 +298,17 @@ pub(crate) async fn reorder(
         ),
         None => (named.len(), named.len()),
     });
-    let done = moved.map(|(changed, _)| SelectionChanged {
-        count: changed as u64,
-        // No grid but the collection's own shows it.
-        items: Some(HashSet::new()),
-        collections: vec![collection],
-    });
-    states.selection_edited(&library, done.as_ref());
+    // One refused, lost or that moved nothing is nothing to the observers: the grid it was
+    // made in learns how it ended by itself.
+    if let Some((changed @ 1.., _)) = moved {
+        let done = SelectionChanged {
+            count: changed as u64,
+            // No grid but the collection's own shows it.
+            items: Some(HashSet::new()),
+            collections: vec![collection],
+        };
+        states.selection_edited(&library, Some(&done));
+    }
     let undo = answer?.moved.map(|was| Refile {
         put: (!was.is_empty())
             .then_some(PutItems {

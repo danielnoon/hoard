@@ -2282,7 +2282,7 @@ async fn a_title_edit_shows_at_once_where_there_are_no_details_and_is_put_back_i
     assert_eq!(trashed.await.unwrap(), Ok(()));
 
     // And one that fails.
-    *desktop.fail_once.lock().unwrap() = Some(path);
+    *desktop.fail_once.lock().unwrap() = Some(format!("PATCH {path}"));
     assert!(matches!(
         named(viewer.clone(), "Failed").await,
         Err(EditError::NoAnswer { .. })

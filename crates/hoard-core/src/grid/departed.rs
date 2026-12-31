@@ -114,6 +114,29 @@ impl Departed {
     }
 }
 
+/// The tiles without those at the positions `gone`, in order, the rest closed up.
+pub(super) fn closed_up(pages: BTreeMap<u32, Loaded>, gone: &[u64]) -> BTreeMap<u32, Loaded> {
+    let mut closed: BTreeMap<u32, Loaded> = BTreeMap::new();
+    for (page, loaded) in pages {
+        for (position, tile) in (u64::from(page) * PAGE..).zip(loaded.tiles) {
+            let Err(before) = gone.binary_search(&position) else {
+                continue;
+            };
+            let offset = position - before as u64;
+            let moved = closed
+                .entry((offset / PAGE) as u32)
+                .or_insert_with(|| Loaded {
+                    tiles: Vec::new(),
+                    fresh: false,
+                    placed: false,
+                });
+            moved.tiles.resize((offset % PAGE) as usize, Tile::Waiting);
+            moved.tiles.push(tile);
+        }
+    }
+    closed
+}
+
 /// This device's commands on one item, not yet answered.
 #[derive(Debug, Default)]
 pub(super) struct Out {
@@ -536,7 +559,10 @@ impl Data {
     /// leaves the selection. The grid of a collection a filing names is read again though it
     /// holds none of the items: it may gain them.
     pub(super) fn selection_edited(&mut self, done: Option<&SelectionChanged>) {
-        self.summary_edited();
+        // An order changed by hand changes nothing a summary tells.
+        if !done.is_some_and(SelectionChanged::is_of_order) {
+            self.summary_edited();
+        }
         let Some(changed) = done.filter(|changed| changed.count > 0) else {
             return;
         };
@@ -871,39 +897,22 @@ impl Data {
         self.put_off.clear();
         let catch_up = std::mem::take(&mut self.catch_up);
         if self.departed.is_empty() {
+            self.put_back();
             if catch_up {
                 self.apply(Reaction::ReloadNow, None);
-            } else {
-                self.put_back();
             }
             return;
         }
         self.mark_strays(|_| true);
-        let mut pages: BTreeMap<u32, Loaded> = BTreeMap::new();
-        for (page, loaded) in std::mem::take(&mut self.items.pages) {
-            for (at, tile) in loaded.tiles.into_iter().enumerate() {
-                let position = u64::from(page) * PAGE + at as u64;
-                if self.departed.contains_key(&position) {
-                    continue;
-                }
-                let offset = self.library_offset(position);
-                let moved = pages
-                    .entry((offset / PAGE) as u32)
-                    .or_insert_with(|| Loaded {
-                        tiles: Vec::new(),
-                        fresh: false,
-                        placed: false,
-                    });
-                moved.tiles.resize((offset % PAGE) as usize, Tile::Waiting);
-                moved.tiles.push(tile);
-            }
-        }
-        self.items.pages = pages;
+        let gone: Vec<u64> = self.departed.keys().copied().collect();
+        self.items.pages = closed_up(std::mem::take(&mut self.items.pages), &gone);
+        self.forget_in_before(&self.departed.values().map(|left| left.item).collect());
         self.items.total = self.library_total();
         self.close_up_selection();
         self.departed.clear();
         self.departures += 1;
         self.state.tiles_version += 1;
+        self.put_back();
         self.apply(Reaction::ReloadNow, None);
     }
 

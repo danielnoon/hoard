@@ -9,8 +9,8 @@ use hoard_api::{
 };
 use hoard_core::api::ApiClient;
 use hoard_core::grid::{
-    GridListener, GridModel, GridOrder, GridSearch, GridState, GridStatus, Run, Selected, Step,
-    Tile,
+    GridListener, GridModel, GridOrder, GridSearch, GridState, GridStatus, Run, Selected,
+    SelectionSummaryState, Step, Tile,
 };
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient, HANG, RequestGate};
@@ -55,6 +55,7 @@ struct Desktop {
     gate: Arc<GatedClient>,
     fail_once: Arc<Mutex<Option<String>>>,
     lose_once: Arc<Mutex<Option<String>>>,
+    hold_events: Arc<Mutex<Option<Arc<RequestGate>>>>,
     _dir: Scratch,
 }
 
@@ -64,6 +65,7 @@ async fn desktop(harness: &Harness) -> Desktop {
     let tap = Counting::new(&harness.socket);
     let (urls, bodies, gate) = (tap.urls.clone(), tap.bodies.clone(), tap.gate.clone());
     let (fail_once, lose_once) = (tap.fail_once.clone(), tap.lose_once.clone());
+    let hold_events = tap.hold_events.clone();
     let (store, tcp) = (dir.path().join("device"), harness.tcp());
     let core = tokio::task::spawn_blocking(move || {
         HoardCore::new(
@@ -82,6 +84,7 @@ async fn desktop(harness: &Harness) -> Desktop {
         gate,
         fail_once,
         lose_once,
+        hold_events,
         _dir: dir,
     }
 }
@@ -95,6 +98,18 @@ impl Desktop {
     fn hold_reorders(&self, collection: CollectionId) -> Arc<RequestGate> {
         let path = items_path(collection);
         self.gate.hold(HttpMethod::Patch, &path, At::Send)
+    }
+
+    /// The next reorder of `collection` is not sent, and gets no answer.
+    fn fail_reorder(&self, collection: CollectionId) {
+        let request = format!("PATCH {}", items_path(collection));
+        *self.fail_once.lock().unwrap() = Some(request);
+    }
+
+    /// The next reorder of `collection` is made, and gets no answer.
+    fn lose_reorder(&self, collection: CollectionId) {
+        let request = format!("PATCH {}", items_path(collection));
+        *self.lose_once.lock().unwrap() = Some(request);
     }
 
     /// How many pages of the collection's items were asked for.
@@ -642,10 +657,11 @@ async fn with_no_answer_the_tiles_go_back_or_the_grid_follows_its_notice() {
     let owner = harness.owner();
     let hands = collection(&owner, "Hands", 1..=6).await;
     let desktop = desktop(&harness).await;
+    // A read of the same path is not the one that fails.
+    desktop.fail_reorder(hands);
     let grid = grid_in(&desktop, hands).await;
     let tiles = grid.tiles(0, 6);
     let read = desktop.pages_read(hands);
-    *desktop.fail_once.lock().unwrap() = Some(items_path(hands));
     let of = pick(&grid, &[1]);
     let lost = grid.place_items(of.clone(), Some(4), None).await.err();
     assert!(
@@ -664,14 +680,14 @@ async fn with_no_answer_the_tiles_go_back_or_the_grid_follows_its_notice() {
     let from = grid_of(&desktop, Place::All).await;
     grid.reload();
     until("the grid is read", || !grid.state().refreshing).await;
-    *desktop.fail_once.lock().unwrap() = Some("/api/items".into());
+    *desktop.fail_once.lock().unwrap() = Some("PATCH /api/items".into());
     let lost = grid.place_items(pick(&from, &[1]), Some(4), None).await;
     assert!(matches!(lost.err(), Some(FilingError::NoAnswer { .. })));
     assert!(grid.state().may_have_changed);
 
     // Made all the same: the notice says so, before the loss is known or after.
     let answers = (desktop.gate).hold(HttpMethod::Patch, &items_path(hands), At::Answer);
-    *desktop.lose_once.lock().unwrap() = Some(items_path(hands));
+    desktop.lose_reorder(hands);
     let mut notices = harness.notices();
     let placed = placing(&grid, &of, Some(4)).await;
     assert_eq!(support::next_change(&mut notices).await, [id(1)]);
@@ -915,5 +931,299 @@ async fn pages_asked_for_before_a_reorder_do_not_overwrite_it_and_the_selection_
             assert_eq!(*item, expected[*at], "position {at}");
         }
     }
+    harness.stop().await;
+}
+
+fn by_title() -> GridOrder {
+    GridOrder::Field {
+        key: "title".into(),
+        descending: false,
+    }
+}
+
+/// The items 1 to `count` by their titles.
+fn titled(count: u64) -> Vec<ItemId> {
+    let mut titled: Vec<u64> = (1..=count).collect();
+    titled.sort_by_key(|n| (n * 7919) % 100_003);
+    ids(titled)
+}
+
+fn is_no_answer(placed: Placed) {
+    let error = placed.err();
+    assert!(
+        matches!(error, Some(FilingError::NoAnswer { .. })),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_notice_that_comes_after_the_loss_is_known_reloads_the_grid() {
+    let harness = filled(6).await;
+    let hands = collection(&harness.owner(), "Hands", 1..=6).await;
+    let desktop = desktop(&harness).await;
+    let grid = grid_in(&desktop, hands).await;
+    let of = pick(&grid, &[1]);
+    let events = RequestGate::new();
+    *desktop.hold_events.lock().unwrap() = Some(events.clone());
+    desktop.lose_reorder(hands);
+    is_no_answer(grid.place_items(of, Some(4), None).await);
+    let made = ids([2, 3, 4, 1, 5, 6]);
+    assert_eq!(ids_of(&harness, hands).await, made);
+    assert_eq!(shown(&grid), ids(1..=6), "put back");
+    assert!(grid.state().may_have_changed);
+
+    *desktop.hold_events.lock().unwrap() = None;
+    events.open();
+    until("the grid reloads", || {
+        shown(&grid) == made && !grid.state().may_have_changed
+    })
+    .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_reorder_never_sent_goes_back_and_the_grid_has_not_changed() {
+    let harness = filled(600).await;
+    let hands = collection(&harness.owner(), "Hands", 1..=600).await;
+    let desktop = desktop(&harness).await;
+    let _opens = desktop.gate.hold_opens();
+    let place = Place::Collection { id: hands.0 };
+    let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+    grid.show(0, 20);
+    until("the first pages are loaded", || {
+        grid.state().status == GridStatus::Ready && loaded(&grid).len() == 200
+    })
+    .await;
+    let before = loaded(&grid);
+    // A range of the selection cannot be read, when it is made nor when it is acted on.
+    let fail = || {
+        let request = format!("GET {}", items_path(hands));
+        *desktop.fail_once.lock().unwrap() = Some(request);
+    };
+    fail();
+    grid.select(5, 5, true);
+    grid.select(300, 349, true);
+    until("the range is not read", || {
+        !grid.state().selection.unwrap().reading
+    })
+    .await;
+    fail();
+    let sent = desktop.changes_sent();
+    let of = grid.selected().unwrap();
+    is_no_answer(grid.place_items(of, Some(9), None).await);
+    assert_eq!(desktop.changes_sent(), sent);
+    assert_eq!(loaded(&grid), before);
+    assert!(!grid.state().may_have_changed);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_filing_with_no_answer_says_nothing_of_a_grid_in_another_order() {
+    let harness = filled(6).await;
+    let hands = collection(&harness.owner(), "Hands", 1..=4).await;
+    let desktop = desktop(&harness).await;
+    let _opens = desktop.gate.hold_opens();
+    let grid = grid_in(&desktop, hands).await;
+    let all = grid_of(&desktop, Place::All).await;
+    let of = pick(&all, &[5]);
+    let held = desktop.gate.hold(HttpMethod::Patch, "/api/items", At::Send);
+    *desktop.lose_once.lock().unwrap() = Some("PATCH /api/items".into());
+    let placed = placing(&grid, &of, Some(1)).await;
+    held.reached(1).await;
+    grid.set_order(by_title()).unwrap();
+    until("the order by title is shown", || shown(&grid) == titled(4)).await;
+    held.open();
+    is_no_answer(placed.await);
+    assert!(!grid.state().may_have_changed);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn under_a_viewer_what_a_reorder_shows_or_takes_back_waits_for_it_to_close() {
+    let harness = filled(6).await;
+    let hands = collection(&harness.owner(), "Hands", 1..=6).await;
+    let desktop = desktop(&harness).await;
+    // Only the answers tell of the changes.
+    let _opens = desktop.gate.hold_opens();
+    let grid = grid_in(&desktop, hands).await;
+    let held = desktop.hold_reorders(hands);
+
+    // Opened and closed while it is out.
+    let stepped = stepping(&grid, 0, Step::ToEnd).await;
+    held.reached(1).await;
+    let made = ids([2, 3, 4, 5, 6, 1]);
+    let read = desktop.pages_read(hands);
+    drop(grid.open(0));
+    desktop.settled().await;
+    assert_eq!(shown(&grid), made);
+    assert_eq!(desktop.pages_read(hands), read);
+    held.release();
+    assert_eq!(stepped.await, Ok(()));
+    until("the grid is read again", || {
+        desktop.pages_read(hands) == read + 1 && !grid.state().refreshing
+    })
+    .await;
+    assert_eq!(shown(&grid), made);
+
+    // Answered while it is open. A new grid, so that no read is out.
+    drop(grid);
+    let grid = grid_in(&desktop, hands).await;
+    let read = desktop.pages_read(hands);
+    let stepped = stepping(&grid, 5, Step::ToStart).await;
+    held.reached(2).await;
+    let viewer = grid.open(0);
+    held.release();
+    assert_eq!(stepped.await, Ok(()));
+    desktop.settled().await;
+    assert_eq!(shown(&grid), ids(1..=6));
+    assert_eq!(desktop.pages_read(hands), read, "not under it");
+    drop(viewer);
+    until("the grid is read again", || {
+        desktop.pages_read(hands) == read + 1
+    })
+    .await;
+
+    // One answered and one lost while it is open.
+    drop(grid);
+    let grid = grid_in(&desktop, hands).await;
+    let stepped = stepping(&grid, 0, Step::ToEnd).await;
+    held.reached(3).await;
+    let viewer = grid.open(0);
+    desktop.lose_reorder(hands);
+    // This one is past the point where it is lost; the next is not.
+    let lost = stepping(&grid, 0, Step::Later).await;
+    held.release();
+    assert_eq!(stepped.await, Ok(()));
+    held.release();
+    assert!(matches!(lost.await, Err(FilingError::NoAnswer { .. })));
+    assert_eq!(shown(&grid), made, "nothing moves");
+    drop(viewer);
+    let last = ids_of(&harness, hands).await;
+    until("the grid is as the library has it", || shown(&grid) == last).await;
+
+    // Taken under it: shown once it closes.
+    drop(grid);
+    let grid = grid_in(&desktop, hands).await;
+    let viewer = grid.open(0);
+    let before = shown(&grid);
+    let stepped = stepping(&grid, 0, Step::ToEnd).await;
+    held.release();
+    assert_eq!(stepped.await, Ok(()));
+    assert_eq!(shown(&grid), before);
+    drop(viewer);
+    let last = ids_of(&harness, hands).await;
+    assert_ne!(last, before);
+    until("the grid catches up", || shown(&grid) == last).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_reorder_lost_under_a_viewer_is_put_back_once_it_closes() {
+    let harness = filled(6).await;
+    let hands = collection(&harness.owner(), "Hands", 1..=6).await;
+    let desktop = desktop(&harness).await;
+    let _opens = desktop.gate.hold_opens();
+    let grid = grid_in(&desktop, hands).await;
+    let held = desktop.hold_reorders(hands);
+    desktop.lose_reorder(hands);
+    let stepped = stepping(&grid, 0, Step::ToEnd).await;
+    held.reached(1).await;
+    let viewer = grid.open(0);
+    held.open();
+    assert!(matches!(stepped.await, Err(FilingError::NoAnswer { .. })));
+    assert_eq!(shown(&grid), ids([2, 3, 4, 5, 6, 1]), "nothing moves");
+    assert!(grid.state().may_have_changed);
+    drop(viewer);
+    assert_eq!(shown(&grid), ids(1..=6));
+    assert!(grid.state().may_have_changed);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_reload_an_order_and_a_search_by_the_app_do_not_wait_for_a_reorder() {
+    let harness = filled(6).await;
+    let hands = collection(&harness.owner(), "Hands", 1..=6).await;
+    let desktop = desktop(&harness).await;
+    let _opens = desktop.gate.hold_opens();
+    let grid = grid_in(&desktop, hands).await;
+    let held = desktop.hold_reorders(hands);
+
+    let stepped = stepping(&grid, 0, Step::ToEnd).await;
+    held.reached(1).await;
+    grid.reload();
+    until("the library's order is read", || shown(&grid) == ids(1..=6)).await;
+    held.release();
+    assert_eq!(stepped.await, Ok(()));
+    let made = ids([2, 3, 4, 5, 6, 1]);
+    until("the grid is read again", || shown(&grid) == made).await;
+
+    let stepped = stepping(&grid, 5, Step::ToStart).await;
+    held.reached(2).await;
+    grid.set_order(by_title()).unwrap();
+    until("the order by title is shown", || shown(&grid) == titled(6)).await;
+    held.release();
+    assert_eq!(stepped.await, Ok(()));
+    desktop.settled().await;
+    assert_eq!(shown(&grid), titled(6));
+    grid.set_order(GridOrder::Collection).unwrap();
+    until("its own order is read", || shown(&grid) == ids(1..=6)).await;
+
+    let stepped = stepping(&grid, 0, Step::ToEnd).await;
+    held.reached(3).await;
+    let search = GridSearch {
+        text: "title:red".into(),
+        everywhere: false,
+    };
+    grid.set_search(Some(search)).unwrap();
+    // The newest added first.
+    let found = ids((1..=6).rev());
+    until("the results are shown", || shown(&grid) == found).await;
+    held.release();
+    assert_eq!(stepped.await, Ok(()));
+    desktop.settled().await;
+    assert_eq!(shown(&grid), found);
+    grid.set_search(None).unwrap();
+    until("the place is read again", || shown(&grid) == made).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_reorder_does_not_read_the_selections_summary_again() {
+    let harness = filled(6).await;
+    let owner = harness.owner();
+    let hands = collection(&owner, "Hands", 1..=6).await;
+    let desktop = desktop(&harness).await;
+    // A notice that names a selected item has it read again, whatever it is of.
+    let _opens = desktop.gate.hold_opens();
+    let grid = grid_in(&desktop, hands).await;
+    let of = pick(&grid, &[1, 2]);
+    grid.summarise_selection(true);
+    let summary = || grid.state().selection.unwrap().summary;
+    until("the summary is read", || {
+        matches!(summary(), SelectionSummaryState::Ready { .. })
+    })
+    .await;
+    let summaries = || {
+        let urls = desktop.urls.lock().unwrap();
+        let read = urls.iter().filter(|url| *url == "POST /api/items/summary");
+        read.count()
+    };
+    assert_eq!(summaries(), 1);
+    assert!(grid.place_items(of.clone(), None, None).await.is_ok());
+    until("the grid is read again", || !grid.state().refreshing).await;
+    desktop.settled().await;
+    assert_eq!(summaries(), 1);
+
+    // Nor where it is refused.
+    let remove = CollectionItemsChange {
+        remove: vec![id(5)],
+        ..Default::default()
+    };
+    owner.change_collection_items(hands, remove).await.unwrap();
+    let at = shown(&grid).iter().position(|item| *item == id(5));
+    let refused = grid.place_items(of, Some(at.unwrap() as u64), None).await;
+    assert!(matches!(refused.err(), Some(FilingError::Refused { .. })));
+    desktop.settled().await;
+    assert_eq!(summaries(), 1);
     harness.stop().await;
 }

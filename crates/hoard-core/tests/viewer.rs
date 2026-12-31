@@ -2883,14 +2883,40 @@ async fn a_collection_filed_into_shows_after_its_answer_and_one_taken_out_of_at_
 async fn an_unfile_a_viewer_role_may_not_make_is_put_back() {
     let harness = Harness::start().await;
     let id = harness.add_item().await;
-    let old = filed_in(&harness.owner(), "Old", Some(id)).await;
-    let (core, _dir) = paired_core(&harness, "Ada", Role::Viewer).await;
+    let owner = harness.owner();
+    let old = filed_in(&owner, "Old", Some(id)).await;
+    // A viewer's core over a gate, which the bundled one's is not.
+    let dir = Scratch::new();
+    let gate = GatedClient::new(harness.tcp());
+    let (store, client) = (dir.path().join("device"), gate.clone());
+    let core = tokio::task::spawn_blocking(move || {
+        let secrets = Arc::new(MemorySecretStore::new());
+        let store = store.to_string_lossy().into_owned();
+        HoardCore::new(client, secrets, store, None, None).expect("a core starts")
+    })
+    .await
+    .unwrap();
+    let invite = InviteRequest {
+        name: "Ada".into(),
+        role: Role::Viewer,
+    };
+    let link = owner.invite(invite).await.unwrap().link;
+    core.pair(link, "Phone".into()).await.unwrap();
     let viewer = core.viewer(id.to_string()).unwrap();
     ready(&viewer).await;
-    assert_eq!(
-        viewer.unfile(id.to_string(), old.0).await,
-        Err(EditError::NotAllowed)
-    );
+
+    let path = format!("/api/collections/{}/items", old.0);
+    let held = gate.hold(HttpMethod::Patch, &path, At::Send);
+    let taking = spawn_edit(&viewer, move |v| async move {
+        v.unfile(id.to_string(), old.0).await
+    });
+    held.reached(1).await;
+    until(&viewer, "the collection gone at once", |s| {
+        collection_names(s).is_empty()
+    })
+    .await;
+    held.open();
+    assert_eq!(taking.await.unwrap(), Err(EditError::NotAllowed));
     assert_eq!(collection_names(&viewer.state()), ["Old"], "put back");
 }
 
@@ -2899,6 +2925,8 @@ async fn a_filing_given_before_a_step_is_still_sent() {
     let harness = Harness::local_only(0).await;
     let owner = harness.owner();
     let ids = three(&harness).await;
+    let (first, second) = (ids[0], ids[1]);
+    let old = filed_in(&owner, "Old", Some(first)).await;
     let into = filed_in(&owner, "Into", None).await;
     let desktop = desktop(&harness).await;
     let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
@@ -2908,14 +2936,27 @@ async fn a_filing_given_before_a_step_is_still_sent() {
     ready(&viewer).await;
     let path = format!("/api/collections/{}/items", into.0);
     let held = desktop.gate.hold(HttpMethod::Patch, &path, At::Send);
-    let first = ids[0];
     let filing = spawn_edit(&viewer, move |v| async move {
         v.file(first.to_string(), into.0).await
     });
     held.reached(1).await;
+    // Behind the held one, and taken once it shows.
+    let taking = spawn_edit(&viewer, move |v| async move {
+        v.unfile(first.to_string(), old.0).await
+    });
+    until(&viewer, "the second taken", |s| {
+        collection_names(s).is_empty()
+    })
+    .await;
     viewer.next();
+    until(&viewer, "the next item", |s| {
+        current(s) == second.to_string()
+    })
+    .await;
     held.open();
     assert_eq!(filing.await.unwrap(), Ok(()));
+    assert_eq!(taking.await.unwrap(), Ok(()));
     let item = owner.item(first).await.unwrap();
-    assert_eq!(item.collections.len(), 1);
+    let collections: Vec<_> = item.collections.iter().map(|c| c.id).collect();
+    assert_eq!(collections, [into]);
 }

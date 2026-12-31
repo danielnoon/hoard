@@ -114,35 +114,12 @@ Approved by the owner, 2026-12-31. Built (c199cd5c, a380f8c6).
 - CI on a380f8c6: every job but `windows`, which was running.
 - Review: run once (Opus, on a380f8c6). Its findings are the round below.
 
+The round after the review is built (2026-12-31), all four points: `cargo test -p
+hoard-core`, `-p hoard-server` and `-p hoard-api` and `cargo clippy` of the three pass
+here, and `cargo xtask openapi` rewrote the document. Of point 1, the Trash without
+`triage` is shown by a unit test in `collections.rs`, since every role that files may
+triage. CI has not run on the round.
+
 ## Next step
 
-Points 1, 2 and 4 are built; point 3 is next.
-
-One round of fixes by the implementer, tests first, then the checks above again and CI:
-
-1. **A stale `order` does not refuse a filing** (owner, 2026-12-31). Server,
-   `collections::file_over_naming`, for `Selection::Items` alone: an `order` whose grid the
-   library cannot read holds none of the items, so they are filed by their IDs, the rule there
-   is for items a grid does not hold. That is a tag or a collection that is no more, a smart
-   collection whose query is another by now, one that is of another kind than named, a search
-   that is no longer valid, and a sort by a field that is no more. Still refused: a
-   `sort` that is no sort's text, the Trash for a caller without `triage`, `order` with `all`,
-   and any database error. `into`, `out_of` and `before` are checked as they are. Tests in
-   hoard-server's `tests/filing.rs` for each; in the core's `tests/filing.rs` a selection
-   picked in a tag deleted since, and one picked in a smart collection whose query changed
-   since, are filed and undone. `FileItems::order`'s comment (hoard-api), `change_items`'
-   description where it says otherwise, the generated OpenAPI document, and server.md
-   ("The order", "Refused") say it.
-2. **A grid of a collection a filing names reloads at the answer**, not at the notice alone,
-   when the library changed anything: `SelectionChanged` says which collections the filing or
-   the `refile` named, and `Data::selection_edited` reads the grid of one of them again (its
-   own items or a search scoped to it) though it holds none of the items. Tests with the event
-   stream held (`gate.hold_opens()`): the grid of `into` after `Add`, and the grid of
-   `out_of` after the undo of a `Remove`.
-3. **Tests that show less than their check**, `tests/viewer.rs`:
-   `a_filing_given_before_a_step_is_still_sent` queues a second filing behind the held one,
-   steps, asserts the item shown is the next one, then sees both sent.
-   `an_unfile_a_viewer_role_may_not_make_is_put_back` holds the request and sees the
-   collection gone from the details before the refusal puts it back.
-4. **Missing tests**, core `tests/filing.rs`: a filing of a selection whose range is still
-   being read waits for it; a smart collection as `out_of` is `Refused`.
+The orchestrator checks the round, pushes and reads CI's run.

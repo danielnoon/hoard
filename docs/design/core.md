@@ -1227,7 +1227,11 @@ pub enum FilingError {
   shown before the answer, nothing tried again, waiting for ranges still being read.
 - **`Filing::Add` does not end the selection** and takes nothing out of it, as an
   edit does not. `Remove` and `Move` are the app's to end the mode for. The grids
-  reload in place at the answer.
+  reload in place at the answer: those that hold an item changed, and those of a
+  collection the filing or its undo names, or of a search scoped to it, which may hold
+  none of them yet. A grid or a tag the `Selected` was made in that is gone or changed
+  since refuses nothing: the items are filed by their IDs
+  ([server.md](server.md#arranging-and-filing-many)).
 - **The viewer** files the item it shows: `ItemViewer::file(item: String, collection: i64)`
   and `unfile(item: String, collection: i64)`, by the rules of
   [an edit](#editing-an-item): sent in the order made, the item read again after each, an

@@ -515,6 +515,7 @@ impl World {
         } = self.several.take().unwrap();
         let changed = changed.expect("the library made it");
         let result = Ok(SelectionChanged {
+            collections: Vec::new(),
             count: changed.len() as u64,
             items: listed.then(|| changed.into_iter().map(id).collect()),
         });

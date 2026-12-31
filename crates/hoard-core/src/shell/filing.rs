@@ -228,6 +228,9 @@ mod tests {
     use hoard_api::{ItemId, ItemPosition};
 
     use super::*;
+    use crate::http::testing::MemoryHttpClient;
+    use crate::libraries::HoardCore;
+    use crate::secrets::MemorySecretStore;
 
     fn id(n: u8) -> ItemId {
         ItemId::new_v7(1, [n; 10])
@@ -346,12 +349,33 @@ mod tests {
             let done = answered(200_000, added, taken);
             assert_eq!(reverse(filing, done), None, "{filing:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_undo_of_a_filing_that_cannot_be_undone_is_failed_and_sends_nothing() {
+        let http = Arc::new(MemoryHttpClient::new());
         let filed = Filed {
             library: ("lib".into(), 1),
-            client: ApiClient::local(Arc::new(crate::http::testing::MemoryHttpClient::new())),
+            // A request over it would go nowhere, and answer `NoAnswer`.
+            client: ApiClient::local(http.clone()),
             count: 200_000,
             undo: None,
         };
         assert!(!filed.can_undo());
+        let store = std::env::temp_dir().join(format!("hoard-core-filing-{}", std::process::id()));
+        let dir = store.to_string_lossy().into_owned();
+        // It is made off the runtime's threads, as the shell's own tests make it.
+        let core = tokio::task::spawn_blocking(move || {
+            HoardCore::new(http, Arc::new(MemorySecretStore::new()), dir, None, None).unwrap()
+        })
+        .await
+        .unwrap();
+        let undone = core.shell().undo_filing(Arc::new(filed)).await;
+        assert!(
+            matches!(undone, Err(FilingError::Failed { .. })),
+            "{undone:?}"
+        );
+        drop(core);
+        let _ = std::fs::remove_dir_all(store);
     }
 }

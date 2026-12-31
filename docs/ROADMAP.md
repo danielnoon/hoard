@@ -170,7 +170,7 @@ Approving it cuts the slices that build it.
   slideshow, each view with a source of its own; how a layout is made and changed, how
   free it is, and what plays sound. Built after slideshows of one view, and may move to
   a later milestone.
-- [ ] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
+- [x] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
   who may see sensitive items, and failed jobs. Designs issue #41, which `library-problems` closes.
 - [ ] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
   and hiding built-in ones. Takes issue #49.

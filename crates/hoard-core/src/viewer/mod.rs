@@ -24,7 +24,7 @@ use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::route::Passed;
 use crate::runtime::{Core, Task};
-use crate::states::{self, StateError};
+use crate::states::{self, SelectionChanged, StateError};
 use crate::upload_queue::TagToAdd;
 
 mod edit;
@@ -593,6 +593,24 @@ impl states::Observer for Inner {
         if *library == self.key {
             self.items_changed(&[item]);
         }
+    }
+
+    /// So it is where the change may have been of it: unless the library named the items it
+    /// changed, and not this one.
+    fn selection_answered(
+        self: Arc<Self>,
+        library: &(String, i64),
+        _: states::Change,
+        result: &Result<SelectionChanged, StateError>,
+    ) {
+        if *library != self.key {
+            return;
+        }
+        let named = result.as_ref().ok().and_then(|done| done.items.as_ref());
+        self.update(|data| {
+            data.reread |= (data.shown())
+                .is_some_and(|shown| named.is_none_or(|items| items.contains(&shown)));
+        });
     }
 }
 

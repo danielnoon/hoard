@@ -105,8 +105,9 @@ one item and with the grids right afterwards.
 ## State
 
 Approved by the owner, 2026-12-30, ahead of `vm-selection`'s close. Held against what that slice
-built (ebd366db): nothing in the plan changes. Not begun.
+built (ebd366db): nothing in the plan changes. Steps 1 to 8 are written, with the tests of
+`states.rs` and of the grid's data.
 
 ## Next step
 
-The implementer begins at step 1 of the plan.
+The tests against a server (step 10), then the apps (step 9) and the documents (step 11).

@@ -183,11 +183,11 @@ impl World {
                 let served: Vec<usize> = served.take(read.count as usize).copied().collect();
                 let ids: Vec<ItemId> = served.iter().map(|n| id(*n)).collect();
                 if read.stands(&ids, &[list.len() as u64]) {
-                    read.tell(&ids);
+                    read.tell(Some(ids.clone()));
                     stood = Some(served);
                     RangeEnd::Items(ids)
                 } else {
-                    read.tell(&[]);
+                    read.tell(None);
                     RangeEnd::Lost
                 }
             }
@@ -317,13 +317,13 @@ fn a_range_is_selected_at_once_and_becomes_its_items() {
     assert_eq!((state.count, state.reading), (890, true));
     assert_eq!(world.all_selected(), [run(10, 890)]);
     let taken = world.data.selected().unwrap();
-    assert!(taken.holds(id(20).to_string()), "it was loaded");
-    assert!(!taken.holds(id(500).to_string()), "not known yet");
+    assert!(taken.holds(id(20)), "it was loaded");
+    assert!(!taken.holds(id(500)), "not known yet");
     assert!(world.answer(0).is_some());
     let state = world.state();
     assert_eq!((state.count, state.reading), (890, false));
     assert_eq!(world.set(), (10..900).collect());
-    assert!(taken.holds(id(500).to_string()));
+    assert!(taken.holds(id(500)));
 
     // Taken out again, over tiles never loaded, from a range that has answered.
     world.select(300, 399, false);
@@ -331,8 +331,8 @@ fn a_range_is_selected_at_once_and_becomes_its_items() {
     assert!(world.answer(0).is_some());
     assert_eq!(world.count(), 790);
     assert!(!world.set().contains(&350));
-    assert_eq!(taken.count(), 890);
-    assert!(taken.holds(id(350).to_string()), "it does not change");
+    assert_eq!(taken.count, 890);
+    assert!(taken.holds(id(350)), "it does not change");
 
     // And out of everything.
     world.data.select_all();
@@ -342,8 +342,8 @@ fn a_range_is_selected_at_once_and_becomes_its_items() {
     let taken = world.data.selected().unwrap();
     world.answer(0);
     assert_eq!(world.count(), 900);
-    assert!(!taken.holds(id(550).to_string()));
-    assert!(taken.holds(id(650).to_string()));
+    assert!(!taken.holds(id(550)));
+    assert!(taken.holds(id(650)));
 }
 
 #[test]
@@ -648,11 +648,10 @@ fn a_selection_that_ended_has_nothing_read_unless_it_was_taken() {
     let range = data.next_range().expect("it is waited for");
     assert!(data.next_range().is_none(), "one at a time");
     let ids: Vec<ItemId> = (300..500).map(id).collect();
-    range.upgrade().unwrap().tell(&ids);
+    range.upgrade().unwrap().tell(Some(ids.clone()));
     data.range_read(&range, RangeEnd::Items(ids));
     assert!(data.selection.is_none());
-    assert!(taken.holds(id(400).to_string()));
-    assert!(!taken.holds("no id".into()));
+    assert!(taken.holds(id(400)));
 }
 
 #[test]
@@ -1024,12 +1023,12 @@ impl Model {
     }
 }
 
-/// The grid and the model of its selection, with a `Selected` taken of it and the model as
+/// The grid and the model of its selection, with a [`Names`] taken of it and the model as
 /// it was then.
 struct Both {
     world: World,
     model: Model,
-    taken: Option<(Arc<Selected>, Model)>,
+    taken: Option<(Names, Model)>,
     /// How often a selection with ranges held as asked was held against the model: its
     /// count, its tiles.
     told: (usize, usize),
@@ -1119,7 +1118,7 @@ fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize) {
                     world.data.selection.is_some() && world.count() > 0
                 );
                 if let Some(selected) = selected {
-                    assert_eq!(selected.count(), world.count());
+                    assert_eq!(selected.count, world.count());
                     both.taken = Some((selected, model.clone()));
                 }
             }
@@ -1269,7 +1268,7 @@ impl Both {
         if let Some((selected, was)) = &self.taken {
             let known = was.known();
             for n in (step % 37..COUNT).step_by(37) {
-                let holds = selected.holds(id(n).to_string());
+                let holds = selected.holds(id(n));
                 assert_eq!(holds, known.contains(&n) != was.everything, "{n} was taken");
             }
         }

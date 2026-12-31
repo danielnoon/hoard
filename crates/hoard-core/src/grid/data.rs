@@ -12,7 +12,7 @@ use super::records::{
     sortable as sortable_fields,
 };
 use super::search::SearchRead;
-use super::selection::{AskedOf, RangeRead, Selection};
+use super::selection::{AskedOf, EverythingOf, RangeRead, Selection};
 use crate::query::QueryState;
 use crate::shell::{Place, ShellCollectionKind};
 
@@ -183,6 +183,11 @@ pub(super) struct Data {
     /// Counts the departures, the returns and the moves of the departed: a read of items
     /// asked for before the latest was asked for at the wrong offset.
     pub departures: u64,
+    /// A change over a selection, or the end of a `purge` job, came while a viewer was open:
+    /// the grid is read again once the last is closed.
+    pub catch_up: bool,
+    /// The library shows this device sensitive items, as far as is known.
+    pub sees_sensitive: bool,
     /// This device's commands on items' states not yet answered.
     pub commands: HashMap<ItemId, Out>,
     /// The items with commands answered well that are in what the grid holds, or in the
@@ -210,6 +215,9 @@ pub(super) struct Data {
     /// What the tiles were last read as, kept through a reload until its first read
     /// answers; `None` while no position names an item.
     pub asked_of: Option<AskedOf>,
+    /// What "everything" names: the place or the search shown, as its first read last
+    /// answered, kept through a new order; `None` until then.
+    pub everything_of: Option<EverythingOf>,
     /// The ranges of the selection to read, and whether one is being read.
     pub range_reads: VecDeque<Weak<RangeRead>>,
     pub range_out: bool,
@@ -297,6 +305,8 @@ impl Data {
             after_install: AfterInstall::default(),
             departed: BTreeMap::new(),
             departures: 0,
+            catch_up: false,
+            sees_sensitive: false,
             commands: HashMap::new(),
             accounted: HashMap::new(),
             held: BTreeSet::new(),
@@ -307,6 +317,7 @@ impl Data {
             selection: None,
             selection_version: 0,
             asked_of: None,
+            everything_of: None,
             range_reads: VecDeque::new(),
             range_out: false,
         };

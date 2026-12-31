@@ -16,7 +16,7 @@ use super::data::{Data, ListKind, Loaded, PAGE, Reaction, react, same_tiles};
 use super::records::{GridFailure, Tile};
 use crate::api::ApiClient;
 use crate::shell::Place;
-use crate::states::{Change, StateError};
+use crate::states::{Change, SelectionChanged, StateError};
 
 /// What the items a grid shows have in common, as a change of state can end it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,8 +29,11 @@ enum Holds {
 }
 
 impl Holds {
-    /// Whether `change` takes an item out.
-    fn loses_by(self, change: Change) -> bool {
+    /// Whether `change` takes an item out, for a device that `sees` sensitive items or not.
+    fn loses_by(self, change: Change, sees: bool) -> bool {
+        if change == Change::MarkSensitive {
+            return !sees;
+        }
         match self {
             Holds::NotTrashed => change == Change::MoveToTrash,
             Holds::Inbox => matches!(change, Change::MoveToTrash | Change::MarkTriaged),
@@ -39,7 +42,10 @@ impl Holds {
     }
 
     /// Whether `change` can bring an item in.
-    fn gains_by(self, change: Change) -> bool {
+    fn gains_by(self, change: Change, sees: bool) -> bool {
+        if change == Change::MarkNotSensitive {
+            return !sees;
+        }
         match self {
             Holds::NotTrashed => change == Change::Restore,
             Holds::Inbox => matches!(change, Change::Restore | Change::ReturnToInbox),
@@ -53,6 +59,7 @@ impl Holds {
 struct ItemState {
     trashed: bool,
     triaged: bool,
+    sensitive: bool,
     deleted: bool,
 }
 
@@ -63,14 +70,18 @@ impl ItemState {
             Change::Restore => self.trashed = false,
             Change::MarkTriaged => self.triaged = true,
             Change::ReturnToInbox => self.triaged = false,
+            Change::MarkSensitive => self.sensitive = true,
+            Change::MarkNotSensitive => self.sensitive = false,
             Change::DeleteForGood => self.deleted = true,
         }
         self
     }
 
-    /// Whether a grid of `holds` has the item, read now.
-    fn belongs(self, holds: Holds) -> bool {
+    /// Whether a grid of `holds` has the item, read now by a device that `sees` sensitive
+    /// items or not.
+    fn belongs(self, holds: Holds, sees: bool) -> bool {
         !self.deleted
+            && (sees || !self.sensitive)
             && match holds {
                 Holds::NotTrashed => !self.trashed,
                 Holds::Inbox => !self.trashed && !self.triaged,
@@ -141,6 +152,16 @@ impl Data {
             (None, Place::Trash) => Holds::Trash,
             _ => Holds::NotTrashed,
         }
+    }
+
+    /// Whether `change` takes an item out of the grid.
+    fn loses_by(&self, change: Change) -> bool {
+        self.holds().loses_by(change, self.sees_sensitive)
+    }
+
+    /// Whether `change` can bring an item into the grid.
+    fn gains_by(&self, change: Change) -> bool {
+        self.holds().gains_by(change, self.sees_sensitive)
     }
 
     /// The position in the run of an item loaded.
@@ -216,7 +237,6 @@ impl Data {
     /// Whether a command out may take an item out of the library's list, and whether one
     /// may bring one back.
     fn commands_out(&self) -> (bool, bool) {
-        let holds = self.holds();
         let (mut leaving, mut returning) = (false, false);
         for (item, out) in &self.commands {
             if let Some(at) = self.departed_at(*item) {
@@ -229,7 +249,7 @@ impl Data {
                     });
             } else if self.items.learned || self.position_of(*item).is_some() {
                 leaving |= self.leaving(*item);
-                returning |= self.strays_by(*item, |change| holds.gains_by(change));
+                returning |= self.strays_by(*item, |change| self.gains_by(change));
             }
         }
         (leaving, returning)
@@ -260,7 +280,7 @@ impl Data {
     /// Never in the Trash's grid once it has its snapshot: an item trashed again is newer.
     fn comes_back(&self, state: ItemState) -> bool {
         let holds = self.holds();
-        state.belongs(holds) && (holds != Holds::Trash || !self.items.learned)
+        state.belongs(holds, self.sees_sensitive) && (holds != Holds::Trash || !self.items.learned)
     }
 
     /// Corrects the departed by an answer that another device's change made differ from
@@ -311,9 +331,8 @@ impl Data {
 
     /// Whether a command out would take the item out, which is loaded or may be counted.
     fn leaving(&self, item: ItemId) -> bool {
-        let holds = self.holds();
         self.commands.get(&item).is_some_and(|out| {
-            out.changes.iter().any(|change| holds.loses_by(*change))
+            out.changes.iter().any(|change| self.loses_by(*change))
                 && (out.stray || self.position_of(item).is_some())
         })
     }
@@ -365,12 +384,12 @@ impl Data {
                 self.commands.remove(&item);
             }
         }
-        let holds = self.holds();
+        let (loses, gains) = (self.loses_by(change), self.gains_by(change));
         let well = result.is_ok();
         let watched = !self.viewers.is_empty();
         let position = self.position_of(item);
         let departed = self.departed_at(item);
-        if well && holds.loses_by(change) {
+        if well && loses {
             self.leave_selection(item, position.or(departed));
         }
         if well {
@@ -394,7 +413,12 @@ impl Data {
         if well && let Some(at) = departed {
             let departed = self.departed.get_mut(&at).expect("it departed");
             departed.state = departed.state.after(change);
-            if self.items.learned && matches!(change, Change::Restore | Change::ReturnToInbox) {
+            if self.items.learned
+                && matches!(
+                    change,
+                    Change::Restore | Change::ReturnToInbox | Change::MarkNotSensitive
+                )
+            {
                 // The generation's first read was not taken with this command out: it has
                 // not counted what the command brings back.
                 departed.carried = false;
@@ -414,14 +438,18 @@ impl Data {
                 }
             }
         } else if let Some(at) = position
-            && holds.loses_by(change)
+            && loses
             && (well || (!watched && *result == Err(StateError::Gone)))
         {
             if watched {
                 let departed = Departed {
                     item,
                     tile: self.items.get(at).cloned().unwrap_or(Tile::Waiting),
-                    state: ItemState::default().after(change),
+                    state: ItemState {
+                        trashed: self.holds() == Holds::Trash,
+                        ..ItemState::default()
+                    }
+                    .after(change),
                     uncertain: false,
                     found: false,
                     carried: false,
@@ -431,10 +459,7 @@ impl Data {
             } else {
                 self.apply(Reaction::ReloadNow, None);
             }
-        } else if well
-            && position.is_none()
-            && (self.learning() || (stray && (holds.loses_by(change) || holds.gains_by(change))))
-        {
+        } else if well && position.is_none() && (self.learning() || (stray && (loses || gains))) {
             // This generation's reads may be from before the change. The reload waits
             // for the first of them.
             self.reload_pending = true;
@@ -444,6 +469,62 @@ impl Data {
             } else {
                 self.apply(Reaction::ReloadNow, None);
             }
+        }
+    }
+
+    /// A change over a selection was answered. With no viewer open the grid reloads, as at
+    /// the answer to one item's command, if it holds an item the change takes out, or cannot
+    /// tell. Under one the change is met at its notice as another device's, and the grid
+    /// catches up once the viewer is closed.
+    pub(super) fn selection_answered(
+        &mut self,
+        change: Change,
+        result: &Result<SelectionChanged, StateError>,
+    ) {
+        self.held.clear();
+        let Ok(changed) = result else {
+            return;
+        };
+        if changed.count == 0 {
+            return;
+        }
+        if self.search_out {
+            // The search's first read may be from before the change.
+            self.after_install.reload = true;
+        }
+        let named = |item: &ItemId| changed.items.as_ref().is_some_and(|all| all.contains(item));
+        if !self.viewers.is_empty() {
+            self.catch_up = true;
+            for departed in self.departed.values_mut() {
+                if named(&departed.item) {
+                    departed.state = departed.state.after(change);
+                }
+            }
+            return;
+        }
+        let held = || {
+            let tiles = self.items.pages.values().flat_map(|loaded| &loaded.tiles);
+            let mut items = tiles.filter_map(super::selection::item_of);
+            items.any(|(item, _)| named(&item))
+        };
+        if changed.items.is_none() || (self.loses_by(change) && held()) {
+            self.apply(Reaction::ReloadNow, None);
+        } else if self.learning() {
+            // As at one item's: the first reads may be from before the change.
+            self.reload_pending = true;
+        }
+    }
+
+    /// A `purge` job ended, whose last batch may have been of items this device does not
+    /// see: the Trash is read again, under a viewer once that is closed.
+    pub(super) fn purge_ended(&mut self) {
+        if self.place() != Place::Trash {
+            return;
+        }
+        if self.viewers.is_empty() {
+            self.apply(Reaction::ReloadNow, None);
+        } else {
+            self.catch_up = true;
         }
     }
 
@@ -650,8 +731,8 @@ impl Data {
 
     /// Does what a notice of changed items asks, `mine` being this grid's device. Under
     /// an open viewer it has the pages of the loaded items it names read again. This
-    /// device's own is left alone for the items its commands took out, unless what became
-    /// of one is uncertain, for those that a command out would take out and for those of a
+    /// device's own is left alone for the items its commands took out, once for each command
+    /// unless what became of one is uncertain, for those that a command out would take out and for those of a
     /// page not read again yet with a command out, whose answer accounts for them, and,
     /// once, for one not loaded whose command was accounted for: its notice comes after a
     /// reload that read what it says.
@@ -708,7 +789,7 @@ impl Data {
             }
             let late = self.take_accounted(*item);
             if let Some(departed) = departed.and_then(|at| self.departed.get_mut(&at)) {
-                if std::mem::take(&mut departed.uncertain) || departed.found {
+                if std::mem::take(&mut departed.uncertain) || departed.found || !late {
                     left.push(*item);
                 }
             } else if self.position_of(*item).is_some() || !late {
@@ -731,7 +812,8 @@ impl Data {
     }
 
     /// Counts a viewer out and forgets the tile it wanted. After the last, the departed
-    /// are taken out, positions and count becoming the library's, and the grid reloads.
+    /// are taken out, positions and count becoming the library's, and the grid reloads; so
+    /// it does for a change it was to catch up with.
     pub(super) fn close_viewer(&mut self, viewer: u64) {
         self.viewers.remove(&viewer);
         self.viewing.remove(&viewer);
@@ -741,7 +823,11 @@ impl Data {
         self.named.clear();
         self.unclear.clear();
         self.put_off.clear();
+        let catch_up = std::mem::take(&mut self.catch_up);
         if self.departed.is_empty() {
+            if catch_up {
+                self.apply(Reaction::ReloadNow, None);
+            }
             return;
         }
         self.mark_strays(|_| true);
@@ -802,10 +888,10 @@ impl Data {
             for (page, loaded) in &mut self.items.pages {
                 loaded.placed &= !misread.contains(page);
             }
-            let holds = self.holds();
+            let (holds, sees) = (self.holds(), self.sees_sensitive);
             self.departed.retain(|_, departed| {
                 departed.carried = true;
-                departed.found || !departed.state.belongs(holds)
+                departed.found || !departed.state.belongs(holds, sees)
             });
         } else {
             self.mark_strays(|_| true);

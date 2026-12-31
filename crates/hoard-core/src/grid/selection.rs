@@ -9,16 +9,24 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
-use hoard_api::{ItemId, SELECTION_IDS};
+use hoard_api::{
+    CollectionId, CollectionItemsQuery, Everything, GridIds, GridQuery, ItemId, Place as ApiPlace,
+    SELECTION_IDS, SearchQuery, SearchWithin, Selection as ApiSelection, TagId, Within,
+};
 
-use super::data::{Data, PAGE};
+use super::Inner;
+use super::data::{Data, PAGE, Step};
 use super::records::{Run, SelectedSensitive, SelectionSize, SelectionState, Tile};
 use super::search::SearchRead;
+use crate::api::{ApiClient, ClientError, GridPlace};
+use crate::shell::Place;
+use crate::states::StateError;
 
 /// The most IDs one request answers.
-pub(super) const RANGE_IDS: u64 = 10_000;
+const RANGE_IDS: u64 = 10_000;
 
 /// Positions, as ranges in order that do not touch.
 type Runs = Vec<Range<u64>>;
@@ -93,6 +101,25 @@ pub(super) struct AskedOf {
     pub until: Option<i64>,
 }
 
+/// What "everything" names: a grid as it was last read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct EverythingOf {
+    /// `None` for the place's own items.
+    search: Option<SearchRead>,
+    /// A smart collection's query, by which its items were read.
+    query: Option<String>,
+    sort: Option<String>,
+    until: i64,
+}
+
+/// The items of a range, once the library has said.
+#[derive(Debug)]
+struct Known {
+    /// In the range's order; `None` where the result had moved, and it is given up.
+    ids: Option<Vec<ItemId>>,
+    set: HashSet<ItemId>,
+}
+
 /// A range whose items are read, as it was asked for.
 #[derive(Debug)]
 pub(super) struct RangeRead {
@@ -113,8 +140,12 @@ pub(super) struct RangeRead {
     total: u64,
     /// The items at its ends, where they were loaded.
     ends: (Option<ItemId>, Option<ItemId>),
-    /// Its items once read; none where it was given up.
-    answer: OnceLock<HashSet<ItemId>>,
+    /// What it came to, for all who hold it.
+    answer: OnceLock<Known>,
+    /// How many reads of it failed.
+    failures: AtomicU64,
+    /// Held by whoever reads it, so that the others wait for that read.
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl RangeRead {
@@ -130,18 +161,191 @@ impl RangeRead {
             && ((first.is_some() && last.is_some()) || totals.iter().all(|t| *t == self.total))
     }
 
-    /// Lets each [`Selected`] that waits for the range know its items.
-    pub(super) fn tell(&self, ids: &[ItemId]) {
-        let _ = self.answer.set(ids.iter().copied().collect());
+    /// Keeps what the range came to: its items, or `None` where it is given up.
+    pub(super) fn tell(&self, ids: Option<Vec<ItemId>>) {
+        let set = ids.iter().flatten().copied().collect();
+        let _ = self.answer.set(Known { ids, set });
+    }
+
+    fn end(&self) -> Option<RangeEnd> {
+        let known = self.answer.get()?;
+        Some(known.ids.clone().map_or(RangeEnd::Lost, RangeEnd::Items))
+    }
+
+    fn failures(&self) -> u64 {
+        self.failures.load(Ordering::SeqCst)
     }
 }
 
 /// How the read of a range ended.
+#[derive(Debug, Clone)]
 pub(super) enum RangeEnd {
     Items(Vec<ItemId>),
     /// The result moved: it is given up.
     Lost,
     Failed,
+}
+
+/// What reads the items of ranges: a grid's place and its library, without the grid.
+#[derive(Clone)]
+pub(super) struct RangeReader {
+    pub client: ApiClient,
+    pub place: Place,
+    pub utc_offset: i32,
+}
+
+impl RangeReader {
+    /// Reads the range, for as long as something holds it and not `stopped`. While someone
+    /// else reads it this waits, and gives what that read came to; one stopped came to
+    /// nothing, and is made here. The answer is kept, and a failure is not.
+    pub(super) async fn read(
+        &self,
+        range: &Weak<RangeRead>,
+        stopped: impl Fn() -> bool,
+    ) -> RangeEnd {
+        let held = |read: Arc<RangeRead>| (read.turn.clone(), read.failures());
+        let Some((turn, failures)) = range.upgrade().map(held) else {
+            return RangeEnd::Failed;
+        };
+        let _turn = turn.lock().await;
+        match range.upgrade() {
+            None => return RangeEnd::Failed,
+            Some(read) => {
+                if let Some(end) = read.end() {
+                    return end;
+                }
+                if read.failures() != failures {
+                    return RangeEnd::Failed;
+                }
+            }
+        }
+        let end = self.read_now(range, stopped).await;
+        // Of one that nothing holds any more nothing hears.
+        let Some((read, end)) = range.upgrade().zip(end) else {
+            return RangeEnd::Failed;
+        };
+        match &end {
+            RangeEnd::Items(ids) => read.tell(Some(ids.clone())),
+            RangeEnd::Lost => read.tell(None),
+            RangeEnd::Failed => drop(read.failures.fetch_add(1, Ordering::SeqCst)),
+        }
+        end
+    }
+
+    /// `None` when it was stopped, or nothing holds the range any more.
+    async fn read_now(
+        &self,
+        range: &Weak<RangeRead>,
+        stopped: impl Fn() -> bool,
+    ) -> Option<RangeEnd> {
+        let (mut ids, mut totals) = (Vec::new(), Vec::new());
+        loop {
+            if stopped() {
+                return None;
+            }
+            let read = range.upgrade()?;
+            let limit = (read.count - ids.len() as u64).min(RANGE_IDS);
+            if limit == 0 {
+                return Some(if read.stands(&ids, &totals) {
+                    RangeEnd::Items(ids)
+                } else {
+                    RangeEnd::Lost
+                });
+            }
+            let (of, offset) = (read.of.clone(), read.offset + ids.len() as u64);
+            drop(read);
+            match self.ids(of, offset as u32, limit as u32).await {
+                Ok(answer) => {
+                    if answer.ids.len() as u64 != limit {
+                        return Some(RangeEnd::Lost);
+                    }
+                    ids.extend(answer.ids);
+                    totals.push(answer.total);
+                }
+                Err(_) => return Some(RangeEnd::Failed),
+            }
+        }
+    }
+
+    async fn ids(&self, of: AskedOf, offset: u32, limit: u32) -> Result<GridIds, ClientError> {
+        let client = &self.client;
+        let (limit, utc_offset) = (Some(limit), self.utc_offset);
+        let AskedOf {
+            search,
+            sort,
+            until,
+        } = of;
+        if let Some(read) = search {
+            let query = SearchQuery {
+                q: read.q,
+                scope: read.scope,
+                utc_offset,
+                sort,
+                offset,
+                limit,
+                until,
+                only: None,
+            };
+            return client.search_ids(query).await;
+        }
+        if let Place::Collection { id } = self.place {
+            let query = CollectionItemsQuery {
+                offset,
+                limit,
+                sort,
+                until,
+                utc_offset,
+                only: None,
+            };
+            return client.collection_item_ids(CollectionId(id), query).await;
+        }
+        let query = GridQuery {
+            offset,
+            limit,
+            sort,
+            until,
+            only: None,
+        };
+        match self.place {
+            Place::Inbox => client.grid_ids(GridPlace::Inbox, query).await,
+            Place::Trash => client.grid_ids(GridPlace::Trash, query).await,
+            Place::Tag { id } => client.tag_item_ids(TagId(id), query).await,
+            _ => client.grid_ids(GridPlace::All, query).await,
+        }
+    }
+
+    /// Everything the grid held as it was read, less `except`, as a request names it.
+    fn everything(&self, of: &EverythingOf, except: Vec<ItemId>) -> Everything {
+        let utc_offset = self.utc_offset;
+        let within = match (&of.search, self.place) {
+            (Some(read), _) => Within::Search {
+                search: SearchWithin {
+                    q: read.q.clone(),
+                    scope: read.scope,
+                    utc_offset,
+                },
+            },
+            (None, Place::Tag { id }) => Within::Tag { tag: TagId(id) },
+            (None, Place::Collection { id }) => Within::Collection {
+                collection: CollectionId(id),
+                query: of.query.clone(),
+                utc_offset,
+            },
+            (None, place) => Within::Place {
+                place: match place {
+                    Place::Inbox => ApiPlace::Inbox,
+                    Place::Trash => ApiPlace::Trash,
+                    _ => ApiPlace::All,
+                },
+            },
+        };
+        Everything {
+            r#in: within,
+            sort: of.sort.clone(),
+            until: of.until,
+            except,
+        }
+    }
 }
 
 /// What the last call that named an item said of it.
@@ -492,33 +696,117 @@ impl Selection {
     }
 }
 
-/// What a selection named when it was taken. It does not change with the grid.
-#[derive(Debug, uniffi::Object)]
-pub struct Selected {
+/// What a selection names, apart from the grid.
+#[derive(Debug)]
+pub(super) struct Names {
     count: u64,
-    everything: bool,
+    /// The items named one by one, or left out, are more than a request can name.
+    too_many: bool,
+    /// What everything is of; `None` for a selection of items.
+    everything: Option<EverythingOf>,
     named: HashMap<ItemId, Named>,
     /// The ranges that were out, whose items are known once they answer.
     unread: Vec<Arc<RangeRead>>,
 }
 
+impl Names {
+    fn holds(&self, id: ItemId) -> bool {
+        let named = self.named.get(&id).map(|named| (named.seq, named.held));
+        let read = (self.unread.iter())
+            .filter(|range| (range.answer.get()).is_some_and(|known| known.set.contains(&id)))
+            .map(|range| (range.seq, range.names));
+        let last = named.into_iter().chain(read).max_by_key(|(seq, _)| *seq);
+        last.is_some_and(|(_, held)| held) != self.everything.is_some()
+    }
+
+    /// The items named one by one, or left out of everything, by what is known now.
+    fn listed(&self) -> Vec<ItemId> {
+        let named = self.named.iter();
+        let mut last: HashMap<ItemId, (u64, bool)> =
+            (named.map(|(id, named)| (*id, (named.seq, named.held)))).collect();
+        for range in &self.unread {
+            for id in range.answer.get().into_iter().flat_map(|known| &known.set) {
+                let said = last.entry(*id).or_insert((range.seq, range.names));
+                if said.0 < range.seq {
+                    *said = (range.seq, range.names);
+                }
+            }
+        }
+        let held = last.into_iter().filter(|(_, (_, held))| *held);
+        held.map(|(id, _)| id).collect()
+    }
+}
+
+/// What a selection named when it was taken. It does not change with the grid, and is acted
+/// on in the library it was made in, though the grid is gone.
+#[derive(uniffi::Object)]
+pub struct Selected {
+    names: Names,
+    /// The library, and the device it is used as.
+    library: (String, i64),
+    reader: RangeReader,
+    grid: Weak<Inner>,
+}
+
 #[uniffi::export]
 impl Selected {
     pub fn count(&self) -> u64 {
-        self.count
+        self.names.count
     }
 
     /// Whether it names this item, as far as is known: an app dims the tiles on screen.
     pub fn holds(&self, item: String) -> bool {
-        let Ok(id) = item.parse::<ItemId>() else {
-            return false;
-        };
-        let named = self.named.get(&id).map(|named| (named.seq, named.held));
-        let read = (self.unread.iter())
-            .filter(|range| range.answer.get().is_some_and(|ids| ids.contains(&id)))
-            .map(|range| (range.seq, range.names));
-        let last = named.into_iter().chain(read).max_by_key(|(seq, _)| *seq);
-        last.is_some_and(|(_, held)| held) != self.everything
+        item.parse().is_ok_and(|id| self.names.holds(id))
+    }
+}
+
+impl Selected {
+    pub(super) fn new(names: Names, grid: &Arc<Inner>) -> Selected {
+        Selected {
+            names,
+            library: (grid.library.clone(), grid.device),
+            reader: grid.reader(),
+            grid: Arc::downgrade(grid),
+        }
+    }
+
+    pub(crate) fn library(&self) -> ((String, i64), ApiClient) {
+        (self.library.clone(), self.reader.client.clone())
+    }
+
+    /// Whether it is of more IDs than a request can name.
+    pub(crate) fn too_many(&self) -> bool {
+        self.names.too_many
+    }
+
+    /// The selection as a request names it, once every range of it is read. One whose read
+    /// failed, before or while this waits for it, is read once more; if that fails too, the
+    /// grid gives the range up and nothing is named.
+    pub(crate) async fn selection(&self) -> Result<ApiSelection, StateError> {
+        for range in &self.names.unread {
+            let (held, first) = (Arc::downgrade(range), range.failures() == 0);
+            let mut end = self.reader.read(&held, || false).await;
+            if first && matches!(end, RangeEnd::Failed) {
+                end = self.reader.read(&held, || false).await;
+            }
+            let failed = matches!(end, RangeEnd::Failed);
+            if let Some(grid) = self.grid.upgrade() {
+                grid.range_settled(range, if failed { RangeEnd::Lost } else { end });
+            }
+            if failed {
+                return Err(StateError::NoAnswer {
+                    detail: "the items of a range of the selection could not be read".into(),
+                });
+            }
+        }
+        let listed = self.names.listed();
+        if listed.len() > SELECTION_IDS {
+            return Err(StateError::TooMany);
+        }
+        Ok(match &self.names.everything {
+            Some(of) => ApiSelection::All(self.reader.everything(of, listed)),
+            None => ApiSelection::Items(listed),
+        })
     }
 }
 
@@ -587,6 +875,8 @@ impl Data {
             departed,
             positions: span,
             answer: OnceLock::new(),
+            failures: AtomicU64::new(0),
+            turn: Arc::default(),
         };
         Some((read, runs))
     }
@@ -642,19 +932,44 @@ impl Data {
             .collect()
     }
 
-    pub(super) fn selected(&self) -> Option<Arc<Selected>> {
+    /// `None` with nothing selected, and for everything until the grid was read once.
+    pub(super) fn selected(&self) -> Option<Names> {
         let selection = self.selection.as_ref()?;
         let count = selection.count(self.library_total().unwrap_or(0));
-        (count > 0).then(|| {
-            Arc::new(Selected {
-                count,
-                everything: selection.everything,
-                named: selection.named.clone(),
-                unread: (selection.unread.iter())
-                    .map(|range| range.read.clone())
-                    .collect(),
-            })
+        let everything = if selection.everything {
+            Some(self.everything_of.clone()?)
+        } else {
+            None
+        };
+        (count > 0).then(|| Names {
+            count,
+            too_many: selection.tally.count > SELECTION_IDS as u64,
+            everything,
+            named: selection.named.clone(),
+            unread: (selection.unread.iter())
+                .map(|range| range.read.clone())
+                .collect(),
         })
+    }
+
+    /// Notes what "everything" names, once the first read of the items has answered, and in
+    /// a collection the read of its kind and query too. Until then it is what it was.
+    pub(super) fn note_everything(&mut self) {
+        let unread = matches!(self.place(), Place::Collection { .. })
+            && self.reading.is_none()
+            && (self.info != Step::Done || self.state.collection_kind.is_none());
+        if !self.items.learned || unread {
+            return;
+        }
+        let Some(of) = &self.asked_of else {
+            return;
+        };
+        self.everything_of = of.until.map(|until| EverythingOf {
+            search: of.search.clone(),
+            query: self.saved_query.clone(),
+            sort: of.sort.clone(),
+            until,
+        });
     }
 
     /// The items loaded at the positions `span`, in order, without the departed.
@@ -687,10 +1002,17 @@ impl Data {
     /// Takes the end of the read of `range`, whose place the next one takes.
     pub(super) fn range_read(&mut self, range: &Weak<RangeRead>, end: RangeEnd) {
         self.range_out = false;
-        let Some((read, selection)) = range.upgrade().zip(self.selection.as_mut()) else {
+        if let Some(read) = range.upgrade() {
+            self.range_ended(&read, end);
+        }
+    }
+
+    /// Takes how the read of a range ended, whoever made it, if the selection waits for it.
+    pub(super) fn range_ended(&mut self, read: &Arc<RangeRead>, end: RangeEnd) {
+        let Some(selection) = self.selection.as_mut() else {
             return;
         };
-        if selection.answered(&read, end) {
+        if selection.answered(read, end) {
             self.selection_version += 1;
         }
         // Tiles loaded since the call tell what they are.
@@ -736,7 +1058,7 @@ impl Data {
 }
 
 /// The item of a tile, and whether it is sensitive.
-fn item_of(tile: &Tile) -> Option<(ItemId, bool)> {
+pub(super) fn item_of(tile: &Tile) -> Option<(ItemId, bool)> {
     match tile {
         Tile::Item { item } => Some((item.id.parse().ok()?, item.sensitive)),
         _ => None,

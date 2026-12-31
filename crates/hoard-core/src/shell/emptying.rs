@@ -8,7 +8,7 @@ use hoard_api::JobHappened;
 use super::TrashEmptying;
 
 /// The kind of the job that empties the Trash.
-pub(super) const PURGE: &str = "purge";
+pub(crate) const PURGE: &str = "purge";
 
 /// Running, with nothing known of how far it is.
 const BEGUN: TrashEmptying = TrashEmptying::Running {

@@ -12,8 +12,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use hoard_api::{
-    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, Field, GridIds, GridQuery,
-    ItemId, Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
+    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, Field, GridQuery, ItemId,
+    JobHappened, Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
 };
 use tokio::sync::{Notify, watch};
 
@@ -24,8 +24,8 @@ use crate::listener::{ListenerError, Listeners};
 use crate::query::{QueryState, TextUnits};
 use crate::route::Passed;
 use crate::runtime::{Core, Task};
-use crate::shell::{Place, ShellCollectionKind};
-use crate::states::{self, StateError};
+use crate::shell::{PURGE, Place, ShellCollectionKind};
+use crate::states::{self, SelectionChanged, StateError};
 use crate::viewer::ItemViewer;
 
 mod data;
@@ -43,7 +43,7 @@ pub use records::{
 };
 use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
 pub use selection::Selected;
-use selection::{AskedOf, RANGE_IDS, RangeEnd, RangeRead};
+use selection::{AskedOf, RangeEnd, RangeRead, RangeReader};
 
 /// Told the state when it is first watched and after each change. Called on a core
 /// thread, one call at a time, never with a lock of the view-model held. A state may be
@@ -131,6 +131,7 @@ impl Inner {
     fn mutate<R>(self: &Arc<Self>, change: impl FnOnce(&mut Data) -> R) -> R {
         let (result, search) = {
             let mut data = self.data.lock().expect("grid lock");
+            data.sees_sensitive = self.sees_sensitive();
             let before = data.state.clone();
             let result = change(&mut data);
             let search = data.read_again();
@@ -291,6 +292,11 @@ impl Inner {
     fn follows(&self, library: &(String, i64)) -> bool {
         !self.stopped.load(Ordering::SeqCst)
             && (library.0.as_str(), library.1) == (self.library.as_str(), self.device)
+    }
+
+    /// Whether the library shows this device sensitive items, as far as is known.
+    fn sees_sensitive(&self) -> bool {
+        (self.shared).sees_sensitive(&self.library, self.device)
     }
 
     fn place(&self) -> Place {
@@ -493,92 +499,28 @@ impl Inner {
         }
     }
 
-    /// Reads the items of a range of the selection, for as long as something waits for it.
-    async fn run_range(self: Arc<Self>, range: Weak<RangeRead>) {
-        let (mut ids, mut totals) = (Vec::new(), Vec::new());
-        let end = loop {
-            if self.stopped.load(Ordering::SeqCst) {
-                return;
-            }
-            // Ended meanwhile: whatever is said of it, nothing hears it.
-            let Some(read) = range.upgrade() else {
-                break RangeEnd::Failed;
-            };
-            let limit = (read.count - ids.len() as u64).min(RANGE_IDS);
-            if limit == 0 {
-                break if read.stands(&ids, &totals) {
-                    RangeEnd::Items(ids)
-                } else {
-                    RangeEnd::Lost
-                };
-            }
-            let (of, offset) = (read.of.clone(), read.offset + ids.len() as u64);
-            drop(read);
-            match self.read_ids(of, offset as u32, limit as u32).await {
-                Ok(answer) => {
-                    if answer.ids.len() as u64 != limit {
-                        break RangeEnd::Lost;
-                    }
-                    ids.extend(answer.ids);
-                    totals.push(answer.total);
-                }
-                Err(_) => break RangeEnd::Failed,
-            }
-        };
-        if let Some(read) = range.upgrade() {
-            match &end {
-                RangeEnd::Items(ids) => read.tell(ids),
-                RangeEnd::Lost => read.tell(&[]),
-                RangeEnd::Failed => {}
-            }
+    /// What reads the items of a range, in this grid's place.
+    fn reader(&self) -> RangeReader {
+        RangeReader {
+            client: self.client.clone(),
+            place: self.place(),
+            utc_offset: self.utc_offset.clamp(-1080, 1080),
         }
-        self.mutate(|data| data.range_read(&range, end));
     }
 
-    async fn read_ids(&self, of: AskedOf, offset: u32, limit: u32) -> Result<GridIds, ClientError> {
-        let client = &self.client;
-        let (limit, utc_offset) = (Some(limit), self.utc_offset.clamp(-1080, 1080));
-        let AskedOf {
-            search,
-            sort,
-            until,
-        } = of;
-        if let Some(read) = search {
-            let query = SearchQuery {
-                q: read.q,
-                scope: read.scope,
-                utc_offset,
-                sort,
-                offset,
-                limit,
-                until,
-                only: None,
-            };
-            return client.search_ids(query).await;
+    /// Reads the items of a range of the selection, for as long as something waits for it.
+    async fn run_range(self: Arc<Self>, range: Weak<RangeRead>) {
+        let stopped = || self.stopped.load(Ordering::SeqCst);
+        let end = self.reader().read(&range, stopped).await;
+        if !stopped() {
+            self.mutate(|data| data.range_read(&range, end));
         }
-        if let Place::Collection { id } = self.place() {
-            let query = CollectionItemsQuery {
-                offset,
-                limit,
-                sort,
-                until,
-                utc_offset,
-                only: None,
-            };
-            return client.collection_item_ids(CollectionId(id), query).await;
-        }
-        let query = GridQuery {
-            offset,
-            limit,
-            sort,
-            until,
-            only: None,
-        };
-        match self.place() {
-            Place::Inbox => client.grid_ids(GridPlace::Inbox, query).await,
-            Place::Trash => client.grid_ids(GridPlace::Trash, query).await,
-            Place::Tag { id } => client.tag_item_ids(TagId(id), query).await,
-            _ => client.grid_ids(GridPlace::All, query).await,
+    }
+
+    /// A command over what was selected has read a range itself, or given it up.
+    fn range_settled(self: &Arc<Self>, read: &Arc<RangeRead>, end: RangeEnd) {
+        if !self.stopped.load(Ordering::SeqCst) {
+            self.mutate(|data| data.range_ended(read, end));
         }
     }
 
@@ -768,7 +710,19 @@ impl states::Observer for Inner {
     fn taken(self: Arc<Self>, library: &(String, i64), item: ItemId, change: states::Change) {
         if self.follows(library) {
             let mut data = self.data.lock().expect("grid lock");
+            data.sees_sensitive = self.sees_sensitive();
             data.command_taken(item, change);
+        }
+    }
+
+    fn selection_answered(
+        self: Arc<Self>,
+        library: &(String, i64),
+        change: states::Change,
+        result: &Result<SelectionChanged, StateError>,
+    ) {
+        if self.follows(library) {
+            self.mutate(|data| data.selection_answered(change, result));
         }
     }
 
@@ -864,6 +818,7 @@ impl Data {
                 if let Some(kind) = info.kind {
                     self.learn_collection(kind, info.saved_query);
                 }
+                self.note_everything();
                 None
             }
             Err(error) => {
@@ -1058,6 +1013,7 @@ impl Data {
                     sort: (answer.orders.as_ref()).map(|(sort, _)| sort.clone()),
                     until: answer.until,
                 });
+                self.note_everything();
             }
             changed |= self.drop_stale(kind);
         } else if expected != Some(answer.total) {
@@ -1146,6 +1102,15 @@ async fn follow_events(
             }
             Update::Event(ServerEvent::MeChanged { device }) => {
                 inner.notice_changed(Notice::Me, device)
+            }
+            Update::Event(ServerEvent::Job { kind, happened, .. })
+                if kind == PURGE
+                    && matches!(
+                        happened,
+                        JobHappened::Succeeded | JobHappened::Failed { .. }
+                    ) =>
+            {
+                inner.mutate(Data::purge_ended)
             }
             Update::Connection(Connection::Connected) => inner.mutate(Data::connected),
             Update::Event(ServerEvent::Reset) => inner.mutate(|data| {
@@ -1385,7 +1350,8 @@ impl GridModel {
 
     /// The selection as it stands, to act on. `None` with nothing selected.
     pub fn selected(&self) -> Option<Arc<Selected>> {
-        self.inner.data.lock().expect("grid lock").selected()
+        let names = self.inner.data.lock().expect("grid lock").selected()?;
+        Some(Arc::new(Selected::new(names, &self.inner)))
     }
 
     /// Adds the search set to the library's recent searches, if its text is good and

@@ -26,6 +26,11 @@ pub struct ShellState {
     pub role: Option<LibraryRole>,
     /// All false until the user is read.
     pub abilities: Abilities,
+    /// The user may see sensitive items, on the devices they turn them on for; false until
+    /// the user is read.
+    pub sensitive_granted: bool,
+    /// This device's switch for them is on; false until the user is read.
+    pub shows_sensitive: bool,
     /// The Inbox's item count; `None` until read.
     pub inbox_count: Option<u64>,
     /// The top-level collections in their manual order; `None` until read.
@@ -54,6 +59,8 @@ impl ShellState {
             server_version: None,
             role: None,
             abilities: Abilities::none(),
+            sensitive_granted: false,
+            shows_sensitive: false,
             inbox_count: None,
             collections: None,
             connection,

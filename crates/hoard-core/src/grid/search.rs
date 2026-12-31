@@ -241,6 +241,7 @@ impl Data {
         }
         if self.reading.take().is_some() {
             self.begin_generation_keeping_place(false);
+            self.everything_of = None;
             self.children = List::default();
             self.items = List::default();
             self.answered = false;

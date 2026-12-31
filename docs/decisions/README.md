@@ -231,3 +231,17 @@ What this makes easy, what it makes hard, what must be watched.
 | [0187](0187-the-server-alone-judges-a-names-length.md) | The server alone judges the length of a tag's or a collection's name | Accepted |
 | [0188](0188-a-saved-query-is-rewritten-when-a-name-in-it-changes.md) | A saved query is rewritten when a name in it changes | Accepted |
 | [0189](0189-a-date-is-within-the-years-1-to-9999.md) | A date is within the years 1 to 9999 | Accepted |
+| [0190](0190-a-slideshow-plays-on-a-page-of-its-own.md) | A slideshow plays on a page of its own, at once and fullscreen | Accepted |
+| [0191](0191-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md) | F5 plays a slideshow, and Reload keeps Ctrl+R | Accepted |
+| [0192](0192-a-slideshow-plays-every-page-of-an-item.md) | A slideshow plays every page of an item | Accepted |
+| [0193](0193-a-slideshows-transitions-are-none-crossfade-and-slide.md) | A slideshow's transitions are none, crossfade and slide | Accepted |
+| [0194](0194-the-soundtrack-ducks-under-an-items-own-sound.md) | The soundtrack ducks under an item's own sound | Accepted |
+| [0195](0195-a-smart-collection-can-be-a-soundtrack.md) | A smart collection can be a soundtrack | Accepted |
+| [0196](0196-a-saved-slideshow-is-the-librarys.md) | A saved slideshow is the library's | Accepted |
+| [0197](0197-a-saved-slideshows-source-is-a-reference.md) | A saved slideshow's source is a reference | Accepted |
+| [0198](0198-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md) | A saved slideshow has a page, and a double-click plays it | Accepted |
+| [0199](0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md) | A change while a saved slideshow plays is that playing's alone | Accepted |
+| [0200](0200-a-layout-is-views-split-in-two-with-overlays.md) | A layout is views split in two, with overlays | Accepted |
+| [0201](0201-every-view-of-a-layout-may-be-heard.md) | Every view of a layout may be heard | Accepted |
+| [0202](0202-a-layout-is-changed-while-it-plays.md) | A layout is changed while it plays | Accepted |
+| [0203](0203-an-overlays-opacity-is-its-own.md) | An overlay's opacity is its own | Accepted |

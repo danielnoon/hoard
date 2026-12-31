@@ -17,6 +17,8 @@ A pivot (owner, 2026-12-29): a slideshow is a thing of its own.
 - A collection remembers nothing of a slideshow. What an unsaved slideshow starts with is the design of playing's to say.
 - M3 designs all of it. Slideshows of one view, the soundtrack and saving are built first; layouts of several views and overlays are built after them, and may move to a later milestone.
 
+An overlay's opacity is its own since [0203](0203-an-overlays-opacity-is-its-own.md), which changes the half above.
+
 Whether a saved slideshow is the library's or each person's own, and how free a layout is, are left to the design slices, asked of the owner there.
 
 ## Consequences

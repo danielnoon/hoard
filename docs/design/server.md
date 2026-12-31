@@ -1503,6 +1503,10 @@ answers no list of sorts. A thumbnail's address is made of the item's ID and `fi
 - **IDs alone.** `only=ids` answers a range's IDs alone
   ([The IDs of a range](#many-items-at-once)). The OpenAPI document shows both answers
   of each grid and search, as `hoard_api::GridAnswer`.
+- **A slideshow asks nothing new** (`design-gnome-slideshow-playing`, 2026-12-29,
+  [core.md](core.md#a-slideshow)): it reads ranges of a place, a search or a
+  collection as a grid does, in the grid's sort or in `random:<seed>`, and every
+  item it plays one at a time, as a viewer reads the item it shows. Its soundtrack is a collection's range in its default order, regular or smart.
 - **The places.** All holds every item not in the Trash, the Inbox's included; the Inbox
   every untrashed item in it; the Trash every trashed item; a tag's place
   (`items::grid::Place::Tag`, [Tags](#tags)) every untrashed item carrying that tag itself; a collection's place
@@ -2707,6 +2711,109 @@ Its `move` takes two more members, for a selection moved by hand:
 - Renaming one collection, and stepping one among its siblings, are `PATCH
   /api/collections/{id}` as built.
 
+### Slideshows
+
+Designed by `design-gnome-saved-slideshows` on 2026-12-29 for
+[a saved slideshow](data-model.md#slideshows), and **not built**: no operation here
+exists yet. The slice that builds it writes the exact schemas into this section.
+Playing one asks nothing more: its source is read as a grid or a search is
+([Grids](#grids)).
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/slideshows` | `view` | Every slideshow, as `Slideshow`s, in order of name (`hoard_sort_key`, ties by ID). The list is whole: a library holds at most `hoard_api::SLIDESHOWS` (500) |
+| `POST /api/slideshows` | `manage_slideshows` | 201 with the `Slideshow` made from `name`, `views` and `layout`, and `playing` and `soundtrack` where given (their defaults otherwise) |
+| `GET /api/slideshows/{id}` | `view` | The `Slideshow` |
+| `PATCH /api/slideshows/{id}` | `manage_slideshows` | Changes `name`, `views` with `layout`, any member of `playing`, and `soundtrack` (an ID, or null for none), all or none; the `Slideshow` |
+| `DELETE /api/slideshows/{id}` | `manage_slideshows` | 204; the slideshow alone is deleted |
+
+**A `Slideshow`** is its `id` (an integer, never given again), `name`, `views`,
+`layout`, `playing` and `soundtrack`. It has one view until
+[layouts](data-model.md#slideshows) are built, and one to
+`hoard_api::SLIDESHOW_VIEWS` (8) after:
+
+| Member | Is |
+|---|---|
+| `views` | The views, tiles and overlays, overlays lying in this order. Each is the members of the next table |
+| `layout` | A tree: `{"view": id}`, or `{"split": "row" or "column", "ratio": 0.1 to 0.9, "first": …, "second": …}`. Its leaves are the views with no `over`, each once. For one view, `{"view": id}` |
+| `playing` | `repeat` (true); `transition`, `none`, `crossfade` or `slide` (`crossfade`) |
+| `soundtrack` | Null, or a collection's `id` with, in an answer, its `name` |
+
+**A view** is:
+
+| Member | Is |
+|---|---|
+| `id` | An integer of the client's choosing, unique in the slideshow |
+| `source` | `{"place": "all"}` or `"inbox"`; `{"tag": id}`; `{"collection": id}`; `{"search": {"q": …, "scope": …}}`, the scope as [Search](#search) takes it but `trash`; or null when the tag or the collection it named is deleted. A search whose scope was deleted keeps its `q`, with `scope` null |
+| `source_name` | In an answer only: a tag's or a collection's name and its `path` from the top level, a collection's `kind`; for a search with a tag's or a collection's scope, that scope's name. Null with a null source |
+| `source_gone` | In an answer only: null, or what was deleted: `"tag"`, `"collection"`, or `"scope"` for a search's scope. A view with one plays nothing |
+| `source_broken` | In an answer only: true when the source is a search, or a smart collection, whose query has mistakes now |
+| `order` | `"source"`, `"shuffled"`, or a sort as `hoard_api::Sort` writes it, which may not be `random`, `collection` or `trashed` |
+| `interval` | Seconds, 1 to 600 (default 5) |
+| `item_sound` | Default true |
+| `longest` | Seconds: 0 for no limit, 30, 60 or 300 (default 0) |
+| `fit` | `"fit"` (default) or `"fill"` |
+| `over`, `opacity` | An overlay's alone, and then both: `over` a tile's `id` or `"all"`; `opacity` 10 to 90 |
+
+- **Names.** Unique among slideshows as `names::fold` compares them, trimmed, not
+  empty, at most 128 characters, no control characters; `/` is allowed, since no
+  query names a slideshow. A name another slideshow has is `name_taken`.
+- **What is checked when it is given.** A tag or a collection that is not there, as
+  a source, a scope or a soundtrack, is `not_found`. The
+  Trash as a place or a scope, a sort refused as a smart collection's is, a value of
+  `playing` out of its range, and a body that does not parse are `invalid_request`.
+  A search's query is checked as a smart collection's is: `invalid_query` with its
+  mistakes, and over 4096 bytes `invalid_request`. A soundtrack that is no
+  collection is `invalid_request`. `POST` in a library that holds
+  `hoard_api::SLIDESHOWS` is `too_many_slideshows` (409), a new code.
+- **The tables** are `slideshows` (the name and its folded key, unique; the layout's
+  tree as text; `repeat` and `transition`; the soundtrack's collection; who saved
+  and last changed it and when) and `slideshow_views`, a row for each view, deleted
+  with its slideshow: its `id` and place in the order, the source as
+  a kind, which stays when what it named goes, with a tag's ID, a collection's ID, a place, and a query with its scope,
+  the order, the interval, the item sound, the longest, the fit, and an overlay's
+  `over` and opacity. A tag's and a collection's ID are foreign keys
+  that go null when their row is deleted (`ON DELETE SET NULL`), the source's, a
+  search's scope's and the soundtrack's alike; a source whose key went null answers
+  `source: null` and its kind as `source_gone`. A collection is deleted with its subtree row by row
+  ([Collections](#collections)), so every slideshow naming one of them loses it.
+- **A stored query and a stored sort follow what they name**, by the code and the
+  rules that keep a smart collection's ([Collections](#collections),
+  `search::names`): a rename, a move and a changed key rewrite the text in the same
+  write; what was deleted stays, a mistake.
+- **A merged tag is followed.** `POST /api/tags/merge` gives each slideshow that
+  names a merged tag, as its source or as a search's scope, the tag merged into, in
+  the merge's write (owner, 2026-12-29).
+- **A deleted field.** A slideshow sorted by a custom field that is deleted gets
+  `order: "source"` in that write, for each view so sorted.
+- **`order: "source"`** is read by the client as the source's default: it asks the
+  source's range with no `sort`.
+- **The notice.** `slideshows_changed`, with `device`, when a slideshow is saved,
+  changed, renamed or deleted, and when a write elsewhere changed one
+  (a tag or a collection it names deleted or merged, a query or a sort rewritten,
+  a field it is sorted by deleted). A rename or a move of what it names sends the
+  tag's or the collection's own notice alone: `source_name` is read again at those. It goes to
+  every stream. A client reads the list again.
+- **The capability** `manage_slideshows` is in the bundles of editors and admins
+  ([auth.md](auth.md#users-and-roles)) and in `GET /api/me`'s capabilities.
+- **Saving a selection** is three requests of the client's: `POST /api/collections`,
+  the filing of [Arranging, and filing many](#arranging-and-filing-many), then
+  `POST /api/slideshows`. They are not one write: a failure after the first leaves
+  the collection. The client checks the name and the count against its list before
+  the first.
+- **`views` and `layout` are given whole**, and together: `POST` needs both, and
+  `PATCH` takes both or neither. A tree that does not hold every tile once, a leaf
+  or an `over` naming no view of the body, two views with one `id`, `over` without
+  `opacity` or the reverse, an opacity or a ratio out of range, no tile, and more
+  views than the limit are `invalid_request`. Each view's source is checked,
+  followed, rewritten and lost as this section says of a source. **A view whose
+  `id` and `source` are as stored is not checked again**, so a slideshow with a view
+  that is gone or broken can still be changed; a new view needs a source that is
+  there. Until layouts are built a body with more than one view is
+  `invalid_request`.
+- **Export and import** do not carry slideshows until `export` is given them (issue
+  #427).
+
 ### Search
 
 Built by `search-execution`. `GET /api/search` (`view`) runs a query
@@ -3054,6 +3161,7 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
   | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, a deleted tag leaving its items); a client reads again what it shows of tags |
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
+  | `slideshows_changed` (designed, not built: [Slideshows](#slideshows)) | `device`: a saved slideshow was saved, changed, renamed or deleted, or lost or had rewritten what it names |
   | `fields_changed` | `device`: field definitions changed (defined, renamed, given another key, type or choices, or deleted with every item's value) |
   | `me_changed` | `device`: the receiving user's own account changed: their role, name or sensitive access, or one of their devices' `shows_sensitive`; the client reads `GET /api/me` again |
   | `sharing_changed` | `device`: the network listener was opened or closed (`PUT /api/sharing`); a client showing it reads `GET /api/sharing` again. It goes to every stream, since it says only that the switch changed (owner's choice, 2026-12-15, with `core-streams`) |

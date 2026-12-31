@@ -92,6 +92,13 @@ in its own session; how many run at once is the owner's call.
 | `server-edits` | `edit-geometry`, `edit-picture`, `unedit-picture` | `server-versions` |
 | `core-edits` | `vm-edit` | `server-edits`, `core-files` |
 | `gnome-edits` | `gnome-editor-frame`, `gnome-editor-tools`, `gnome-editor-save` | `core-edits`, `gnome-files` |
+| `core-slideshows` | `vm-slideshow`, `vm-soundtrack` | `design-gnome-slideshows`, `core-pages`, `core-selection` |
+| `gnome-slideshows` | `gnome-slideshow-page`, `gnome-slideshow-start`, `gnome-slideshow-options`, `gnome-soundtrack` | `core-slideshows`, `gnome-pages`, `gnome-collections` |
+| `server-slideshows` | `save-slideshows`, `slideshow-sources` | `design-gnome-slideshows`, `server-tags`, `server-collections` |
+| `core-saved-slideshows` | `vm-saved-slideshows`, `vm-save-slideshow` | `server-slideshows`, `core-slideshows`, `core-collections`, `core-tags` |
+| `gnome-saved-slideshows` | `gnome-slideshows-list`, `gnome-saved-slideshow-page`, `gnome-save-slideshow` | `core-saved-slideshows`, `gnome-slideshows` |
+| `core-slideshow-layouts` | `slideshow-views`, `vm-slideshow-views`, `vm-layout-edit` | `core-saved-slideshows` |
+| `gnome-slideshow-layouts` | `gnome-layout-playing`, `gnome-layout-edit`, `gnome-layout-saved` | `core-slideshow-layouts`, `gnome-saved-slideshows` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -143,7 +150,7 @@ Approving it cuts the slices that build it.
   page's versions and their switcher, and a version added to an item that is ready. Split
   from `design-gnome-pages` on 2026-12-28.
 - [x] `design-gnome-image-edits` (after `design-gnome-files`): rotate and crop.
-- [ ] `design-gnome-slideshow-playing` (after `design-gnome-image-edits`): playing a place,
+- [x] `design-gnome-slideshow-playing` (after `design-gnome-image-edits`): playing a place,
   a search or a selection at once, unsaved: where it is started, whether it is a mode of
   the viewer or a page of its own, its controls and keys, its settings (interval, order,
   transition, whether an item's sound plays), how videos, sounds, animations and items
@@ -151,12 +158,12 @@ Approving it cuts the slices that build it.
   ([decision 0186](decisions/0186-a-slideshow-is-a-thing-of-its-own.md)); the owner
   asked for Play Slideshow in the content header, in the action bar while selecting and
   in the viewer, and for the soundtrack in M3 (2026-12-29).
-- [ ] `design-gnome-saved-slideshows` (after `design-gnome-slideshow-playing`): saving a
+- [x] `design-gnome-saved-slideshows` (after `design-gnome-slideshow-playing`): saving a
   slideshow on purpose, the flat list of slideshows in the sidebar, what a saved one
   holds, changing, renaming and deleting it, whether it is the library's or each
   person's own and who may do what, and what it asks of the server and the core.
-- [ ] `design-gnome-slideshow-layouts` (after `design-gnome-saved-slideshows`): a layout of
-  several views: tiled views and overlay layers at half opacity, freely combined in one
+- [x] `design-gnome-slideshow-layouts` (after `design-gnome-saved-slideshows`): a layout of
+  several views: tiled views and overlay layers, freely combined in one
   slideshow, each view with a source of its own; how a layout is made and changed, how
   free it is, and what plays sound. Built after slideshows of one view, and may move to
   a later milestone.
@@ -481,6 +488,119 @@ Built from `design-gnome-image-edits`
 - [ ] `gnome-editor-save` (medium; after `gnome-editor-tools`): Save, "Saving the
   edit…" in the viewer, the toast and Undo, the question on leaving, the refusals,
   the narrow window and Keyboard Shortcuts.
+
+Built from `design-gnome-slideshow-playing`
+([interaction.md](design/interaction.md#a-slideshow),
+[gnome-screens.md](design/gnome-screens.md#a-slideshow)), approved on
+2026-12-29. An unsaved slideshow of one view; the library is asked nothing new:
+
+- [ ] `vm-slideshow` (large; after `vm-pages` and `vm-selection`):
+  [core.md](design/core.md#a-slideshow)'s `SlideshowModel` made from a grid, a
+  selection, a collection and a viewer: reading its own ranges and each item, the
+  first pass on its grid's snapshot, the order a selection keeps, shuffling, passes and Repeat, what is
+  passed over, the timing rule, the settings changed in mid-show, `shown`; `hoard-dev
+  slides`. Large for the sequence's state under steps, failures and a new pass.
+- [ ] `vm-soundtrack` (medium; after `vm-slideshow`): the soundtrack kept for each
+  library, regular or smart, its tracks one at a time and round again, a collection
+  that is gone or without sounds, and the collections' tree with smart ones in it; `hoard-dev soundtrack`.
+- [ ] `gnome-slideshow-page` (large; after `vm-slideshow` and `gnome-paged-viewer`):
+  the slideshow's page with its header, the stack of two slides and its three
+  transitions, each kind of slide timed, the wait, fullscreen entered and put back,
+  the screen kept awake, and Escape. Started by F5 from a grid alone, with the
+  defaults; F5 is taken from Reload here, which keeps Ctrl+R. Large because it first finds whether a `GtkStack` turns smoothly between
+  a picture and a playing video and whether a video can be held ready unseen
+  ([gnome-screens.md](design/gnome-screens.md#not-confirmed)), and comes back to the
+  owner where it cannot.
+- [ ] `gnome-slideshow-start` (medium; after `gnome-slideshow-page`,
+  `gnome-selection-actions` and `gnome-collections-page`): Play Slideshow in the
+  content header, View Options, the action bar, the viewer's item menu and a
+  collection's menu; F5 in the viewer and while selecting; where the grid and the
+  viewer are on leaving; the states.
+- [ ] `gnome-slideshow-options` (medium; after `gnome-slideshow-start`): the control
+  bar with its volume and the line of a video's progress, the hiding, Slideshow
+  Options and the settings kept, the pointer and the keys, the narrow window and
+  Keyboard Shortcuts.
+- [ ] `gnome-soundtrack` (large; after `gnome-slideshow-options`, `vm-soundtrack` and
+  `gnome-filing`): the Soundtrack row and its chooser with smart collections in it,
+  the second player, its fades
+  and the ducking under a slide's own sound. Large for two players' lifetimes and
+  the level's timing.
+
+Built from `design-gnome-saved-slideshows`
+([data-model.md](design/data-model.md#slideshows),
+[interaction.md](design/interaction.md#a-saved-slideshow),
+[gnome-screens.md](design/gnome-screens.md#saved-slideshows)), approved on
+2026-12-29. A saved slideshow of one view:
+
+- [ ] `save-slideshows` (medium): [server.md](design/server.md#slideshows)'s table
+  and its five operations, the capability `manage_slideshows` in the bundles and in
+  `GET /api/me`, the names' rules, the checks and refusals with `too_many_slideshows`,
+  and the notice `slideshows_changed`; the core's calls and `hoard-dev`'s
+  commands for them. A slideshow is `views` and `layout` from the start, with one
+  view allowed.
+- [ ] `slideshow-sources` (large; after `save-slideshows`, `merge-tags` and
+  `arrange-collections`): what a slideshow names
+  followed through the library: `source_name` and `source_broken`, a deleted tag or
+  collection leaving no source (`source_gone`) and no soundtrack, a merged tag
+  followed, a deleted field's sort put back to the source's order, a stored query and sort rewritten
+  with a smart collection's by `search::names`, and the notice when any of it changes
+  a slideshow. Large for the rewriting shared with collections inside one write.
+- [ ] `vm-saved-slideshows` (medium; after `slideshow-sources`, `vm-soundtrack` and
+  `vm-tag-lists`):
+  [core.md](design/core.md#saved-slideshows)'s list in the shell, the ability,
+  `Place::Slideshow`, `SavedSlideshowModel` with its grid of what it plays and its
+  changes shown at once and put back, renaming and deleting, and
+  `slideshow_of_saved` with settings, a soundtrack and a transition that are that
+  show's alone, and `set_source`.
+- [ ] `vm-save-slideshow` (medium; after `vm-saved-slideshows` and `vm-filing`):
+  `saveable` and `save` for each kind of show, and a selection saved
+  through a collection it makes, with the failure that leaves the collection.
+- [ ] `gnome-slideshows-list` (medium; after `vm-saved-slideshows` and
+  `gnome-soundtrack`): the sidebar's Slideshows section, a row's menu, Rename… and
+  Delete… and what follows a deletion; playing a saved slideshow by the double-click,
+  F5 and the menu, with its title, Slideshow Options starting from the saved values
+  and keeping nothing, its transition and soundtrack, and Nothing to Play for one
+  with no source. A click shows the slideshow's page with its header and Play alone,
+  which the next slice fills.
+- [ ] `gnome-saved-slideshow-page` (medium; after `gnome-slideshows-list` and
+  `gnome-tag-manager`): a slideshow's page with its header, Plays and its strip,
+  Playing and its changes, the chooser of what it plays, read only for someone who
+  may not manage slideshows, its states, the narrow window, and the place kept for the next launch and in Back.
+- [ ] `gnome-save-slideshow` (medium; after `gnome-saved-slideshow-page` and
+  `vm-save-slideshow`): Save Slideshow… in Slideshow Options and its dialog, a
+  selection's collection, the refusals and the toast.
+
+Built from `design-gnome-slideshow-layouts`
+([interaction.md](design/interaction.md#a-layout),
+[gnome-screens.md](design/gnome-screens.md#layouts)), approved on 2026-12-29.
+Layouts of several views,
+after everything above, and free to move to a later milestone
+([decision 0186](decisions/0186-a-slideshow-is-a-thing-of-its-own.md)):
+
+- [ ] `slideshow-views` (medium; after `slideshow-sources`):
+  [server.md](design/server.md#slideshows)'s `views` and `layout` taken and
+  answered for more than one view, their checks, and each view's source followed
+  as one source is; the core's calls.
+- [ ] `vm-slideshow-views` (large; after `vm-save-slideshow` and `slideshow-views`):
+  [core.md](design/core.md#a-layout)'s show of several views, each a sequence of its
+  own, the commands that act on all, the end, saving and playing a saved layout.
+  Large for several sequences' state under one show.
+- [ ] `vm-layout-edit` (medium; after `vm-slideshow-views`):
+  the mode's commands, Cancel's copy, `finish_layout` writing a saved slideshow.
+- [ ] `gnome-layout-playing` (large; after `vm-slideshow-views` and
+  `gnome-saved-slideshow-page`): the widget that lays views out, overlays at their
+  opacity, Fit and Fill, a player for each view and the mixing, the page's header,
+  controls and states for several views. Large because it first finds what
+  [is not confirmed](design/gnome-screens.md#not-confirmed) of several players and
+  of opacity over video, and comes back to the owner where it cannot.
+- [ ] `gnome-layout-edit` (large; after `gnome-layout-playing` and
+  `vm-layout-edit`): Edit Layout with its header, frames, picking, dividers,
+  toolbar, a view's options with the chooser, Done, Cancel and its question, the
+  keys and the narrow window. Large for the pointer's and the focus's rules over
+  live views.
+- [ ] `gnome-layout-saved` (medium; after `gnome-layout-edit` and
+  `gnome-save-slideshow`): a saved slideshow's page with Views and the picture of
+  the layout, Edit Layout… from the page, and Save Slideshow… for several views.
 
 What needs no such design:
 

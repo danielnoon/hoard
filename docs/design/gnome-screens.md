@@ -51,7 +51,8 @@ One `AdwApplicationWindow` holding an `AdwToastOverlay`, and in it an
 `AdwNavigationView` with two pages: the **library** and the **viewer**. The viewer is
 pushed over the library, so it covers the sidebar as well as the grid, and popping it
 returns to the library as it was. M3 adds a third, [an item's pages](#an-items-pages),
-pushed over the viewer (designed, not built). Pictures: [library](mockups/gnome/library.png),
+pushed over the viewer, and a fourth, [a slideshow](#the-slideshows-page), pushed over
+the library or the viewer (designed, not built). Pictures: [library](mockups/gnome/library.png),
 [narrow](mockups/gnome/narrow.png), [wide](mockups/gnome/wide.png).
 
 The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each an
@@ -117,6 +118,8 @@ An `AdwSidebar` ([library](mockups/gnome/library.png)).
   From M3 the heading leads to [the Collections page](#the-collections-page), and a
   collection's row has [a menu](#a-collections-menu) and takes
   [what is dragged onto it](#dragging), as the Trash's row does.
+- **Third section, "Slideshows"** (M3; designed, not built): the saved slideshows by
+  name, while there are any ([The sidebar's Slideshows](#the-sidebars-slideshows)).
 - Choosing the place a search is in goes to that place's top level as a visit, leaving
   the search in Back (owner, 2026-12-11).
 - The sidebar scrolls as a whole when the collections outgrow it. A name too long for
@@ -149,6 +152,7 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Upload progress, only under 700 sp and while files are added | `GtkMenuButton` holding a ring the app draws (`progress_widgets.rs`) | "Adding Files" |
 | Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp, and in M2 in the Trash at any width, an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
+| Play Slideshow, at 500 sp and wider, where there are items to play (M3, [Starting one](#starting-one)) | `GtkButton` | `media-playback-start-symbolic`, "Play Slideshow (F5)" |
 | Select Items, at 500 sp and wider, for someone who may act on a selection; not in the top level of Tags (M3, [Selecting](#selecting)) | `GtkButton` | `selection-mode-symbolic`, "Select Items" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
 | Window controls | The header bar's own | |
@@ -338,12 +342,13 @@ count is at the row's start ([The Trash](#its-grid)).
 | Up to the parent place (none at a top-level collection, All, the Inbox or Tags; from M3 a top-level collection goes up to [the Collections page](#the-collections-page)) | Alt+Up |
 | Back, forward | Alt+Left, Alt+Right |
 | Search here; search everywhere | Ctrl+F, or typing; Shift+Ctrl+F |
-| Reload | F5 or Ctrl+R |
+| Reload | F5 or Ctrl+R; from M3 Ctrl+R alone, when F5 plays a slideshow ([Starting one](#starting-one)) |
 | Larger, smaller tiles | Ctrl+Plus, Ctrl+Minus |
 | Add files; add with options; a new collection | Ctrl+O; Shift+Ctrl+O; Shift+Ctrl+N |
 | Paste files or a picture | Ctrl+V |
 | Move the focused tile along a collection's order; rename or delete the focused collection (M3, [Collections](#collections)) | Ctrl+Shift with Left, Right, Home or End; F2; Delete |
 | Rename or delete the focused tag, for someone who may manage tags (M3, [Tags](#tags)); in the tag manager, a new tag and a search of tags | F2; Delete; Ctrl+N; Ctrl+F |
+| Play, rename or delete the focused slideshow in the sidebar, the last two for someone who may manage slideshows; on a slideshow's page, play and rename it (M3, [Saved slideshows](#saved-slideshows)) | F5; F2; Delete; F5; F2 |
 
 - Focus is a ring around the tile ([tile-menu](mockups/gnome/tile-menu.png) (1)), shown
   when the keyboard is used. Tab moves between the sidebar, the header and the grid,
@@ -502,6 +507,8 @@ A `GtkPopover` from the header's button
   ([path-and-order](mockups/gnome/path-and-order.png) (2, 3)).
 - At the top level of Tags, which has no items to order, and before a grid has its
   order, the popover shows Tile Size alone (owner, 2026-12-11).
+- **Play Slideshow**, under 500 sp, where the header has no room for its button: a
+  button across the top of the popover (M3, [Starting one](#starting-one)).
 - **Tile Size** (3): four linked toggle buttons (`AdwToggleGroup`), each holding
   `view-grid-symbolic` drawn at a growing size (10, 14, 18 and 22 px), with the
   tooltips "Small", "Medium", "Large", "Extra Large".
@@ -1072,7 +1079,8 @@ named by its language as GStreamer reports it, or "Track 2" when it has none.
   tracks and a subtitle track switched, and Repeat on and off.
 - **Item menu** (4): Copy (Ctrl+C), Open in Another App…, Open Original in Another App…
   for an item that has an original, Fullscreen (F11), which reads
-  Leave Fullscreen while fullscreen. Copy and the two Open entries are the
+  Leave Fullscreen while fullscreen. M3 puts Play Slideshow (F5) above Fullscreen
+  ([Starting one](#starting-one)). Copy and the two Open entries are the
   [tile's](#the-tiles-menu). For someone who may triage a last section follows
   ([item-actions](mockups/gnome/item-actions.png) (7)): Mark as Triaged (Ctrl+M) while
   the item is in the Inbox, and Move to Trash (Delete); for an item in the Trash it
@@ -2112,7 +2120,7 @@ followed is now at the same position, otherwise at the next one (`shown::gone_ne
 none follows when that position is past the end, and Back to the Grid shows then.
 
 While the viewer is open the library's actions are off (Alt+Up, Alt+Right, Ctrl+F,
-Shift+Ctrl+F, F5 and Ctrl+R, F9, Shift+Ctrl+N, the view options and the tile size), so
+Shift+Ctrl+F, F5 and Ctrl+R (from M3 Ctrl+R alone: F5 [plays a slideshow](#starting-one)), F9, Shift+Ctrl+N, the view options and the tile size), so
 that the grid
 under it never changes place, size, order or search; Alt+Left goes back to the grid;
 F10, Ctrl+?, Ctrl+comma, Ctrl+W, Ctrl+Q, Ctrl+O and Shift+Ctrl+O keep working; Ctrl+Plus,
@@ -2168,8 +2176,8 @@ tells the grid shown and the viewer open when it begins, is done or fails.
   run of the grid it is opened from, and what was done to its items.
 - **A dimmed tile** is the class `hoard-tile-leaving` (opacity 0.5), set each time a
   recycled tile is filled. An answered item stays on record until no tile shows it, so a
-  tile does not flash back before the grid's reload; only the person's own reload (F5,
-  Ctrl+R, Try Again, the pill) forgets the answered ones sooner.
+  tile does not flash back before the grid's reload; only the person's own reload (F5
+  until M3, Ctrl+R, Try Again, the pill) forgets the answered ones sooner.
 - **One toast.** Restore of an item also takes down the "moved to Trash" toast of that
   item, whose Undo has nothing left to do.
 - **The header's buttons** for an item's state, the check mark and the bin, or in the
@@ -2378,14 +2386,15 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
   folder tile holds for it while items are selected.
 - **It ends** with Escape, with Cancel in the header, when an action of the action
   bar or of a selected tile's menu is taken (an
-  [edit in the details](#the-details-of-a-selection) does not end it), with a
+  [edit in the details](#the-details-of-a-selection) does not end it, nor does
+  [playing the selection](#starting-one)), with a
   new search (the mode offers no way to start one), and with leaving the place: a
   sidebar row, the path bar, Alt+Up, Back and Forward all work, and take the selection
   with them without asking. An action that asks first ends it when the question is
   answered with the action; Cancel there leaves the mode and the selection as they
   were. It ends too when the person's role stops allowing every action of a
   selection (`me_changed`), as everything a role cannot do goes at once.
-- **It lasts** through a reload (F5, Ctrl+R, the New Items pill, the grid's own after a
+- **It lasts** through a reload (Ctrl+R, the New Items pill, the grid's own after a
   change), a new tile size (Ctrl+Plus and Ctrl+Minus) and a resized window.
 - The selection is one grid's. Coming back to a place through Back shows it with
   nothing selected.
@@ -2515,7 +2524,9 @@ nothing is selected.
   other buttons it is available with nothing selected.
 - Add to Collection… and, in a regular collection, Remove From Collection are at the
   bar's start ([Filing items without a drag](#filing-items-without-a-drag)).
-- The bar is where the later design puts its action: playing. It is not drawn here.
+- **Play**, at the bar's end before Details, plays the selection as a slideshow
+  ([Starting one](#starting-one); [slideshow-start](mockups/gnome/slideshow-start.png)
+  (2)). It is not in the Trash's bar, and the selection stays when it is taken.
 - The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it,
   and a toast shows above it.
 
@@ -3150,6 +3161,819 @@ selection, and a drag in hand is given up when the order changes under it. When 
 item itself is gone, or in the Trash, the page says so as the viewer does
 ([States](#states-1)) and Back returns to the viewer, which says the same.
 
+## A slideshow
+
+Pictures: [slideshow-start](mockups/gnome/slideshow-start.png),
+[slideshow-playing](mockups/gnome/slideshow-playing.png),
+[slideshow-options](mockups/gnome/slideshow-options.png),
+[slideshow-states](mockups/gnome/slideshow-states.png),
+[slideshow-narrow](mockups/gnome/slideshow-narrow.png). Designed by
+`design-gnome-slideshow-playing` on 2026-12-29 and not built
+([interaction.md](interaction.md#a-slideshow), decisions
+[0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md) to
+[0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)). This is
+an unsaved slideshow of one view. [Saved slideshows](#saved-slideshows) and
+[layouts](#layouts) of several views follow.
+
+### Starting one
+
+Play Slideshow is in four places
+([slideshow-start](mockups/gnome/slideshow-start.png)), for anyone who may view; the
+action bar's is there for whoever [has the mode](#selecting), which a viewer does
+not. In each it plays at once, with nothing asked.
+
+| Where | What it is | Plays |
+|---|---|---|
+| The content header (1), at 500 sp and wider, before Select Items | `GtkButton`, `media-playback-start-symbolic`, tooltip "Play Slideshow (F5)" | The place or the search shown, from its first item |
+| View Options, under 500 sp (5) | A button across the top of the popover, with the icon and the label "Play Slideshow" | The same |
+| The action bar while selecting (2) | `GtkButton` at the bar's end, before Details, `media-playback-start-symbolic`, with the label "Play" at 700 sp and wider, tooltip "Play Slideshow (F5)" | The selection, in the order the grid had its items |
+| The viewer's item menu (3) | "Play Slideshow" (F5), in the section that holds Fullscreen, above it | The grid the viewer steps through, beginning at the item and the page shown |
+| A collection's menu (4), on a sidebar row, a folder tile and the path bar | "Play Slideshow", after Open | That collection's own items, in the order kept for it |
+
+- **F5** does what the button of the page in front does: in a grid it plays the place
+  or the search shown; while items are being selected, the selection; in the viewer,
+  from the item shown. Reload is Ctrl+R alone
+  ([decision 0191](../decisions/0191-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)).
+  F5 does nothing in [the editor](#editing-a-picture), in
+  [the grid of an item's pages](#an-items-pages), in the tag manager and on the
+  Collections page, while a dialog is open, and on the slideshow's own page.
+- **Where there is none:** the Trash, its search and its viewer; the top level of
+  Tags and the Collections page, which hold no items; and the viewer of an item
+  opened by itself (Show on an upload).
+- **Unavailable** while there is nothing to play: the header's button while the grid
+  has no items or has not yet its count, and the action bar's with nothing selected,
+  as its other buttons are. A collection's menu always offers it, since a row does
+  not know what the collection's grid holds; an empty one says so on
+  [the page](#states-of-a-slideshow).
+- **A selection of any size plays**, one too large to act on included
+  (`SelectionSize::TooMany`): nothing of it is sent to the library.
+- **A selection stays.** Play in the action bar does not end selecting, unlike the
+  bar's other actions: leaving the show returns to the grid with the mode and the
+  selection as they were. While a range is still being read
+  ([The header while selecting](#the-header-while-selecting)) the show waits for it
+  under its spinner.
+- **The path bar's last part** has its menu for everyone now, since anyone may
+  play: for someone who may neither arrange nor make collections it holds Play
+  Slideshow alone. While selecting it is still the plain label.
+- The tile's menu has no Play Slideshow: a tile's item is played by opening it and
+  pressing F5.
+- **From the viewer** the show takes over: the viewer's player stops and its
+  animation rests, as when its item is left, and the item plays from its start when
+  the viewer shows again. What was typed in the details and not saved is treated as
+  [stepping to another item](#an-edit-that-is-not-saved) treats it. On a state page
+  (an item gone, in the Trash or not loaded) Play Slideshow still plays, from the
+  item's place, and the show passes that item over.
+
+### The slideshow's page
+
+A fourth kind of page in the window's `AdwNavigationView`, an `AdwNavigationPage`
+with the tag `slideshow`, pushed over the library or over the viewer, whichever
+started it, and popped to leave ([slideshow-playing](mockups/gnome/slideshow-playing.png)).
+Its tree:
+
+- an `AdwToolbarView` whose content runs under its header bar
+  (`extend-content-to-top-edge`), as the viewer's does;
+- its top bar, [the header](#the-slideshows-header);
+- its content, a `GtkOverlay`: a `GtkStack` of two slides beneath, and over it the
+  [control bar](#the-slideshows-controls), the spinner and the state pages.
+
+It has no details pane, no side buttons, no zoom box, no page count, no version
+control and no item menu.
+
+- **It is always dark**, by the viewer's own colours and classes
+  ([The viewer](#the-viewer)): the page carries `hoard-viewer` as well.
+- **It starts fullscreen** ([decision
+  0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md)): pushing the
+  page makes the window fullscreen, and leaving the page puts the window back as it
+  was, fullscreen if it was. F11 and the bar's button leave fullscreen and the show
+  plays on in the window; that choice lasts until the page is left and is not
+  remembered.
+- **A slide** is a `GtkPicture` fitted whole into the page, never enlarged past its
+  own size and never cropped, on black. A video's is its player's paintable. A sound
+  shows the viewer's page for a sound: its cover or the tinted square, with its
+  title under it.
+- **An animation** plays as in the viewer ([gnome.md](gnome.md#images)), which
+  repeats it for as long as it shows. Its slide is over at the first return to its
+  first frame after the interval has passed. It is made ready at its first frame and
+  begins when its transition ends; through the transition that takes it away it
+  rests on the frame it had.
+- **The stack** holds the slide shown and the slide that follows, and turns from one
+  to the other by its own transition (`GtkStackTransitionType`):
+
+  | Transition | Is | Lasts |
+  |---|---|---|
+  | None | `none` | |
+  | Crossfade | `crossfade` | 600 ms |
+  | Slide | `slide-left` going on and `slide-right` going back | 400 ms |
+
+  With the desktop's animations turned off (`gtk-enable-animations`) every transition
+  is None, whatever the setting, as GTK itself does.
+- **The slide that follows** is made ready while the one shown counts: a picture is
+  fetched and decoded into the hidden child; a video is opened and held at its first
+  frame, and plays when the transition begins. A video that leaves keeps its last
+  frame through the transition. A slide's time is counted from the end of the
+  transition that brought it, or from when its file shows if that is later.
+- **A wait** of more than a second for a slide that is not ready shows the
+  `AdwSpinner` over the slide before it, as the viewer waits.
+- **The screen stays awake** while the show plays: the application inhibits idling
+  (`GtkApplication::inhibit` with `IDLE`) from the first slide, and lets go while the
+  show is paused, on a state page, and when the page is left.
+- **The library's actions are off** while the page is open, as under the viewer:
+  Alt+Up, Alt+Right, Ctrl+F, Shift+Ctrl+F, Ctrl+R, Shift+Ctrl+N, Ctrl+O, Ctrl+V, the
+  view options and the tile size, so that the grid under the show never changes.
+- **A dialog over the page** (Preferences on Ctrl+comma, Keyboard Shortcuts on
+  Ctrl+?, the soundtrack's chooser) pauses the show, the soundtrack with it, and it
+  goes on when the dialog closes, if it was playing.
+- **The window hidden or closed** ends the show: the page is popped and both players
+  stop, as [playback stops](#background-and-quitting).
+
+### The slideshow's header
+
+An `AdwHeaderBar` over the top of the slide, with the viewer's gradient
+([slideshow-playing](mockups/gnome/slideshow-playing.png) (1, 2)):
+
+| Part | Widget | Icon, tooltip, copy |
+|---|---|---|
+| Back | A button of the page's own | `go-previous-symbolic`, "Back" |
+| Title | `AdwWindowTitle` | What is played: the place's name ("All", "Inbox", a tag's or a collection's name); "Search" for a search; "Selection" for a selection. Under it the item's place in the show, "12 of 1204", digits ungrouped; nothing while the source is read |
+| Window controls | The header bar's own; hidden in fullscreen | |
+
+### The slideshow's controls
+
+An `osd` bar at the bottom, centred, as wide as its buttons
+([slideshow-playing](mockups/gnome/slideshow-playing.png) (3 to 8)):
+
+| Part | Widget | Icon, tooltip |
+|---|---|---|
+| Previous | Button | `media-skip-backward-symbolic`, "Previous Slide" |
+| Play or pause | Button | `media-playback-start-symbolic` "Play", `media-playback-pause-symbolic` "Pause" |
+| Next | Button | `media-skip-forward-symbolic`, "Next Slide" |
+| Volume | The viewer's: a `GtkMenuButton` with the mute toggle and the scale | As in the viewer; "Volume" |
+| Slideshow Options | `GtkMenuButton` with [a popover](#slideshow-options) | `emblem-system-symbolic`, "Slideshow Options" |
+| Fullscreen | Button | `view-fullscreen-symbolic` "Fullscreen", `view-restore-symbolic` "Leave Fullscreen" |
+
+- Next is unavailable on the source's last slide in a show that does not repeat.
+  Previous is unavailable on the source's first slide, until the show has gone round
+  once: after that it goes from the first slide to the last of the pass before. A
+  show started from the viewer in the middle of its grid steps back to the items
+  before the one it began at, and its count says where in the grid it is.
+- **Hiding.** The header, the bar and the pointer fade after three seconds without
+  the pointer moving, by the viewer's rule and timer, over every kind of slide, a
+  sound included. They stay while the show is paused, while the pointer is over one
+  of them, while a popover is open and while keyboard focus is on one of them. A
+  key that acts on the show does not bring them back; pointer movement and Tab do.
+- **The volume** is one, for the slide's sound and the soundtrack together. It
+  starts as the viewer's volume of this session and changes it.
+- While a video or a sound plays, a thin line along the bar's lower edge fills with
+  how much of it has played (7). It takes no pointer and seeks nothing.
+
+### Slideshow Options
+
+A `GtkPopover` from the bar's button, opening upwards, 340 sp wide: one boxed list of
+rows ([slideshow-options](mockups/gnome/slideshow-options.png) (1 to 8)). Every
+change applies at once and is kept ([gnome.md](gnome.md#settings)); the show plays
+on behind it.
+
+| Row | Widget | Values, and the default in a new install |
+|---|---|---|
+| Seconds per Slide (1) | `AdwSpinRow` | 1 to 600 in steps of 1; 5 |
+| Shuffle (2) | `AdwSwitchRow` | Off |
+| Repeat (3) | `AdwSwitchRow` | On |
+| Transition (4) | `AdwComboRow` | "None", "Crossfade", "Slide"; Crossfade |
+| Play Item Sound (5) | `AdwSwitchRow`, subtitle "The sound of videos and sounds" | On |
+| Longest Video or Sound (6) | `AdwComboRow` | "No Limit", "30 Seconds", "1 Minute", "5 Minutes"; No Limit |
+| Soundtrack (7) | `AdwActionRow` with the collection's name, or "None", as its subtitle and `go-next-symbolic` at its end; it opens [the chooser](#the-soundtracks-chooser) | None |
+
+- A new interval counts from the slide shown, from when it was shown: a shorter one
+  that has already passed moves on at once.
+- Shuffle turned on or off keeps the slide shown, and what follows is as
+  [the shared rules](interaction.md#a-slideshow) say. Transition changes the next
+  turn. Play Item Sound off silences a video that is playing and moves on from a
+  sound; on, it is heard from where it is.
+- The popover scrolls when the window is too low for it.
+- It ends with "Edit Layout…" ([Edit Layout](#edit-layout)), and for someone who
+  may manage slideshows "Save Slideshow…" beneath it
+  ([Saving a show](#saving-a-show)).
+- When [a saved slideshow](#a-slideshows-page) plays, the rows start from its values,
+  its transition and its soundtrack among them, and what is changed lasts for that
+  playing alone and is not kept. A saved soundtrack that holds no sounds plays none,
+  with the toast, and the slideshow is not altered.
+
+### The soundtrack's chooser
+
+The Soundtrack row closes the popover and opens [the chooser](#the-chooser) of
+collections over the page ([slideshow-options](mockups/gnome/slideshow-options.png)
+(9 to 12)). The show pauses while it is open and goes on when it closes, if it was
+playing.
+
+- Its title is "Soundtrack", its suggested button "Choose", and its first row, before
+  the tree, is "No Soundtrack" (10), picked when there is none. The collection in use
+  is picked and shown when it opens (12). There is no New Collection… here.
+- **Smart collections are listed too**, unlike in the chooser's other uses, each
+  where it is in the tree with `folder-loupe-symbolic` (11)
+  ([decision 0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)): a
+  saved search for sounds is a soundtrack that keeps itself. It plays in its saved
+  sort, and a regular one in its own order, whatever order its grid was last given.
+- Every collection is listed, whatever it holds: the app does not know
+  which hold sounds. Choosing one that holds none plays no soundtrack, and a toast
+  on the page says "“Hands” has no sounds to play" for five seconds; the row then
+  reads "None", nothing is kept, and the chooser next opens on No Soundtrack.
+- Choosing starts the soundtrack from its first sound when the show goes on.
+  Choosing the one in use changes nothing, and No Soundtrack fades it out.
+- **The soundtrack** plays through a second player with no picture
+  ([gnome.md](gnome.md#video-and-audio)). It fades in over a second when the show
+  starts and out over half a second when the page is left; under a slide's own
+  sound it goes to a fifth of the volume over half a second and comes back up the
+  same way ([decision
+  0194](../decisions/0194-the-soundtrack-ducks-under-an-items-own-sound.md)).
+  Whether a video has sound is what its player reports: one without plays over the
+  soundtrack at its full volume.
+- The soundtrack is the library's as this person sees it: a sensitive sound plays
+  only for someone who is shown sensitive items here.
+
+### Pointer and keys in a slideshow
+
+| Do this | With |
+|---|---|
+| Pause or resume | Space; a click on the slide; the bar's button |
+| The next slide, the one before | Right, Left; Page Down, Page Up; the bar's buttons |
+| The first slide of the source | Home |
+| Fullscreen, or leave it | F11; F; a double-click on the slide; the bar's button |
+| Louder, quieter; mute | Up, Down, a tenth each; M |
+| Leave the show | Escape; Alt+Left; the header's Back; the mouse's back button; the navigation view's back swipe |
+
+- **Escape**, in order: closes an open popover; otherwise leaves the show. It does
+  not stop at leaving fullscreen: the page leaves and the window is put back as it
+  was.
+- When the page opens, keyboard focus is on the slide, so every key works at once.
+  Tab reaches the header and the bar. While the options or the volume are open the
+  keys are theirs, but Escape and F11.
+- A click pauses on the press, and the second press of a double-click resumes, so a
+  double-click leaves the show playing as it was, as on a video in the viewer.
+- The scroll wheel does nothing over the slide.
+- Delete, Ctrl+M, Ctrl+C, F9, Ctrl+G, Ctrl+E and the viewer's other keys do nothing
+  here: a show changes nothing and shows no details. Ctrl+Z still presses a toast's
+  Undo.
+
+### Leaving a slideshow
+
+The page is popped and the window's fullscreen put back as it was.
+
+- **Started from a grid**, played in the grid's order and not yet gone round: the
+  grid is scrolled to the item last shown and the focus is on its tile, as after the
+  viewer. Shuffled, after a repeat, or played from a collection's menu or a
+  selection: the grid is as it was.
+- **Started from the viewer**, played in the grid's order and not yet gone round:
+  the viewer is at the item last shown (`GridModel::open` at its position), at its
+  first page. Otherwise: the item it showed.
+- **Repeat off**, after the last slide's time: the same as leaving by hand.
+- Nothing is asked, and nothing offers to save the show here
+  (`design-gnome-saved-slideshows`).
+
+### States of a slideshow
+
+([slideshow-states](mockups/gnome/slideshow-states.png)) Each is on the page in the
+slide's place, an `AdwStatusPage` but for the first, with the header shown and the
+bar hidden. The soundtrack is paused under each.
+
+| State | Shows | Offers |
+|---|---|---|
+| The source is being read, for more than a second | An `AdwSpinner` alone (1) | Back |
+| Nothing to play (2) | `image-x-generic-symbolic`, "Nothing to Play", body "“Hands” holds no items" for a collection that is empty, "There is nothing here to play" otherwise: an empty source, or one gone through with every slide passed over (sounds alone with Play Item Sound off, say) | Back |
+| The source cannot be read, or three slides in a row could not be shown (3) | `dialog-warning-symbolic`, "Slideshow Paused", body the reason ([Reasons in words](#reasons-in-words)); for slides, "Some items could not be shown" | "Try Again", which reads the source again and goes on from the item it was at |
+| The right to view is gone | The page is popped with everything else the role took | |
+| A saved slideshow whose source is gone or whose search has mistakes, played from its sidebar menu or by a double-click | "Nothing to Play", with the line [its page](#states-of-a-slideshows-page) gives | Back |
+
+- One slide that cannot be shown is passed over without a word.
+- No sound device, or a soundtrack's sound that will not play: the show plays on
+  without that sound, and nothing is said.
+
+### A slideshow in a narrow window
+
+([slideshow-narrow](mockups/gnome/slideshow-narrow.png)) The page is the same at
+every width: the bar's six buttons fit 360 sp (1), and so does the options' popover
+(2), which scrolls where the window is too low for it. The chooser is a sheet from
+the bottom, as it is everywhere in a narrow window. Under 500 sp Play Slideshow is
+in View Options (3) ([Starting one](#starting-one)), and under 700 sp the action
+bar's Play is its icon alone.
+
+### In Keyboard Shortcuts
+
+The Library and Viewer sections gain "Play Slideshow" (F5), and Library's "Reload"
+is Ctrl+R alone. For someone who may manage slideshows, Library gains "Rename the
+Focused Slideshow" (F2) and "Delete the Focused Slideshow" (Delete) beside the
+collections' own. A section Slideshow lists "Pause or Resume" (Space), "Next Slide"
+(Right), "Previous Slide" (Left), "First Slide" (Home), "Fullscreen" (F11), "Volume Up"
+(Up), "Volume Down" (Down), "Mute" (M) and "Stop" (Escape).
+
+### Starting copy of a slideshow
+
+"Play Slideshow", "Play Slideshow (F5)", "Play", "Pause", "Previous Slide", "Next
+Slide", "Volume", "Mute", "Slideshow Options", "Fullscreen", "Leave Fullscreen",
+"Back", "Search", "Selection", "Seconds per Slide", "Shuffle", "Repeat",
+"Transition", "None", "Crossfade", "Slide", "Play Item Sound", "The sound of videos
+and sounds", "Longest Video or Sound", "No Limit", "30 Seconds", "1 Minute",
+"5 Minutes", "Soundtrack", "No Soundtrack", "Choose", "“Hands” has no sounds to
+play", "Nothing to Play", "“Hands” holds no items", "There is nothing here to play",
+"Some items could not be shown",
+"Slideshow Paused", "Try Again", "Pause or Resume", "First Slide", "Volume Up", "Volume Down", "Stop".
+
+### Saved slideshows
+
+Pictures: [slideshows-sidebar](mockups/gnome/slideshows-sidebar.png),
+[slideshows-save](mockups/gnome/slideshows-save.png),
+[slideshows-one](mockups/gnome/slideshows-one.png),
+[slideshows-source](mockups/gnome/slideshows-source.png),
+[slideshows-states](mockups/gnome/slideshows-states.png),
+[slideshows-narrow](mockups/gnome/slideshows-narrow.png). Designed by
+`design-gnome-saved-slideshows` on 2026-12-29 and not built
+([interaction.md](interaction.md#a-saved-slideshow),
+[data-model.md](data-model.md#slideshows), decisions
+[0196](../decisions/0196-a-saved-slideshow-is-the-librarys.md) to
+[0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+"Someone who may manage slideshows" has the capability `manage_slideshows`
+([auth.md](auth.md#users-and-roles)); what such a person alone is offered is absent
+for everyone else.
+
+#### The sidebar's Slideshows
+
+A third section of the sidebar, "Slideshows", after Collections
+([slideshows-sidebar](mockups/gnome/slideshows-sidebar.png) (1)).
+
+- It holds a row for each saved slideshow, in order of name as names sort
+  everywhere, with `slideshow-symbolic`. The section and its heading are absent while
+  the library has no slideshow: there is nothing to add here, since a slideshow is
+  saved from a show that plays. The heading has no button.
+- **A click, or Enter on the focused row,** shows [the slideshow's page](#a-slideshows-page)
+  as a visit, and the row is selected while that page is shown.
+- **A double-click plays it at once**
+  ([decision 0198](../decisions/0198-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)),
+  as its page's Play does; one with nothing to play shows
+  [Nothing to Play](#states-of-a-slideshow). The first click has already shown the page, so leaving the
+  show returns there. **F5** with the focus on a row plays that row's slideshow.
+- **A row's menu** (2), on a right-click, a long press, Shift+F10 or the Menu key:
+
+  | Item | For | Does |
+  |---|---|---|
+  | Play Slideshow | Anyone | Plays it, without showing its page |
+  | Rename… (F2) | Someone who may manage slideshows | [Its dialog](#renaming-and-deleting-a-slideshow) |
+  | Delete… (Delete) | The same, in a section of its own | [Its question](#renaming-and-deleting-a-slideshow) |
+
+  F2 and Delete act on the focused row.
+- Nothing is dropped on a row, and a row is not dragged: the order is the names'.
+- A name too long for its row is cut with an ellipsis and shown whole in a tooltip,
+  as a collection's is. The section scrolls with the sidebar.
+- When another device deletes the slideshow whose page is shown, All is chosen, as
+  for a collection.
+
+#### Saving a show
+
+([slideshows-save](mockups/gnome/slideshows-save.png)) For someone who may manage
+slideshows, [Slideshow Options](#slideshow-options) ends with a button across the
+popover's foot, "Save Slideshow…" (1). It closes the popover and opens a dialog over
+the page; the show pauses while the dialog is open, as under any dialog.
+
+**The dialog** (2) is an `AdwDialog`, 400 sp wide, with the heading "Save Slideshow":
+
+| Part | Is |
+|---|---|
+| Name | An `AdwEntryRow`, "Name", where the focus starts, its text selected. It starts as the name of what plays: the place's, the tag's or the collection's; the query for a search; "Selection" for a selection |
+| What is saved (3) | A line under it, dimmed: "Plays “Reference”, shuffled", "Plays the search “kind:video rating:>=4” in All, by Date Taken", "Plays the Inbox". The order is named only when it is not the source's own |
+| Buttons | "Cancel" (Escape) and the suggested "Save" (Enter), unavailable while the name is empty or only spaces |
+
+- **A selection** (4): the line reads "The 12 selected items will be put in a new
+  collection, “Selection”, which the slideshow plays", the collection's name
+  following the entry. Saving makes the collection at the top level, files the items
+  into it in the selection's order and saves the slideshow. For someone who may not
+  make a collection or file into one, Save Slideshow… is unavailable while a
+  selection plays, with the tooltip "Saving a selection makes a collection, which you
+  can't do in this library"; and while more are selected than can be filed at once
+  ([Filing items without a drag](#filing-items-without-a-drag)), with "Too many
+  items are selected to put in a collection". The name is checked against the
+  slideshows there are before the collection is made. A collection made by a save
+  that then failed keeps its name when the slideshow is saved under another.
+- **A name a slideshow already has** is refused (5): a line in the error colour
+  under the entry says "There is already a slideshow called “Evening wall”", the
+  entry takes the `error` style until it is edited, and the dialog stays. Nothing
+  here replaces a slideshow (owner, 2026-12-29). When a saved slideshow plays, Save
+  Slideshow… saves another one: the saved one is changed on
+  [its page](#a-slideshows-page), and its views in [Edit Layout](#edit-layout).
+- **Save** puts an `AdwSpinner` in the button until the library has answered. Then
+  the dialog closes, the show goes on, its header's title is the slideshow's name,
+  and a toast on the page says "Slideshow saved" for five seconds.
+- **Any other refusal** shows there too and the dialog stays: the reason for a name
+  that is not valid; "There is already a collection called “Selection”" when a
+  selection's collection cannot be made, which another name mends; "This library
+  holds as many slideshows as it can"; "Couldn't save the slideshow. The library
+  didn't answer", which can be tried again. When the collection was made and filing
+  or saving then failed, the line says "The collection “Selection” was made, but
+  the slideshow couldn't be saved", and Save tried again uses that collection.
+- **The order saved** is Shuffled when Shuffle is on; the grid's sort when the grid
+  was not in its place's own order when the show began; and otherwise the source's
+  own ([interaction.md](interaction.md#a-saved-slideshow)).
+- There is no Save Slideshow… anywhere but here: not in a grid, a menu or the
+  sidebar ([decision
+  0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md): saving is a
+  deliberate step).
+
+#### A slideshow's page
+
+([slideshows-one](mockups/gnome/slideshows-one.png)) A place of the library's page,
+the core's `Place::Slideshow`: it has its row in the sidebar, its turn in Back and
+Forward, and is where the app reopens when it was left there.
+
+**The content header** holds, in place of a grid's:
+
+| Part | Widget | Icon, tooltip, copy |
+|---|---|---|
+| Sidebar button, only under 700 sp | As everywhere | |
+| Title | `AdwWindowTitle` | The slideshow's name |
+| Play (1) | `GtkButton`, suggested, with `media-playback-start-symbolic` and the label "Play"; under 500 sp the icon alone | "Play Slideshow (F5)" |
+| Slideshow menu (2) | `GtkMenuButton`, for someone who may manage slideshows | `view-more-symbolic`, "Slideshow Menu": Rename… (F2), and in a section of its own Delete… |
+| Window controls | The header bar's own | |
+
+There is no Add button, search entry, Select Items or View Options. Files are still
+added by Ctrl+O, a drop and a paste, and go where they go from All. Typing and
+Ctrl+F and Shift+Ctrl+F do nothing here, as in the tag manager. F2 renames the
+slideshow, for someone who may manage slideshows.
+
+**The body** is an `AdwPreferencesPage` in the content, its groups clamped to 560 sp:
+
+- **Plays** (3): one row for the source, with its icon (`view-grid-symbolic` for
+  All, `inbox-symbolic`, `tag-symbolic`, `collection-symbolic`,
+  `folder-loupe-symbolic`, `system-search-symbolic` for a search), its name (a
+  search's query), and under it what it is and how many items it has now: "Collection
+  · 1204 items", "Tag · 86 items", "Search in All · 312 items", "Inbox · 12 items".
+  Under the row, in the same card, a strip of the first seven items' thumbnails in
+  the order it will play, a shuffled one's in its source's own (4), or as many as
+  there are. The row and the strip go to
+  the source's own place, as a visit; a search's goes to that search.
+  For someone who may manage slideshows the row ends with a flat button, "Change…"
+  (7), which opens [the chooser of what it plays](#choosing-what-a-slideshow-plays).
+- **Playing** (5): the rows of [Slideshow Options](#slideshow-options) with the
+  same widgets and values, but that Order takes Shuffle's place:
+
+  | Row | Widget | Values |
+  |---|---|---|
+  | Order | `AdwComboRow` | "As in Its Source", "Shuffled", "Sorted" |
+  | Sort By, only while Order is Sorted (6) | `AdwComboRow` | The fields a grid of the source can be sorted by, as [View Options](#view-options) lists them, without Random and Collection Order |
+  | Direction, only while Order is Sorted | `AdwComboRow` | The two directions, worded for the field as View Options words them |
+  | Seconds per Slide, Repeat, Transition, Play Item Sound, Longest Video or Sound, Soundtrack | As in Slideshow Options | |
+
+  Choosing Sorted starts on Date Added, newest first.
+- **Each change saves itself**, for someone who may manage slideshows: the row shows
+  the new value at once, and when the library refuses or does not answer it goes
+  back and a toast says "Couldn't change the slideshow" with the reason, for five
+  seconds. For anyone else the rows show their values and cannot be changed, and
+  Soundtrack opens nothing.
+- **Play** (F5 with the focus anywhere on the page) plays it: [a show](#the-slideshows-page)
+  like any other, begun with this order and these settings, its header's title the
+  slideshow's name. It is unavailable while the slideshow has no source, while its
+  source has no items, and until the page has loaded.
+- **Slideshow Options in that show** start from the saved values, with Shuffle on
+  when the order is Shuffled. What is changed there lasts for that playing: it does
+  not alter the slideshow and is not kept as this computer's last settings either
+  ([decision
+  0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+  Leaving the show returns to this page, unchanged.
+- The page follows the slideshow as the library holds it: a change from another
+  device shows in place, and the count and the strip are read again when the source's
+  grid may have changed and the page is shown.
+
+#### Choosing what a slideshow plays
+
+([slideshows-source](mockups/gnome/slideshows-source.png)) "Change…" on the Plays
+row opens an `AdwDialog`, 420 sp wide and 560 sp high at most, an
+`AdwNavigationView` of two pages
+([decision 0197](../decisions/0197-a-saved-slideshows-source-is-a-reference.md)).
+
+**Its first page** (1) has the header "Cancel" (Escape), the title "Plays" and a
+suggested "Change", and one boxed list of five rows, each with a radio button at
+its start; the row of the present source is picked when it opens:
+
+| Row | Is |
+|---|---|
+| All | The whole library |
+| Inbox | |
+| Tag (2) | Its second line is the tag picked, with its path, or "None chosen". Picking the row, and pressing it again, pushes the page that picks one |
+| Collection | The same, for a collection |
+| Search (3) | While picked, an `AdwEntryRow` "Search" follows it in the list, with the query, checked as it is typed and completed as [the search entry](#search) completes one. Under the list, dimmed: "Searches in All", or "Searches in “Reference”" when the slideshow's search has that scope, which is kept |
+
+- **The page that picks a tag** (4) has a back button, the title "Tag", a
+  `GtkSearchEntry` ("Search tags") where the focus starts, and the tree of tags as
+  [the Tags page](#tags) lists it, narrowed flat by typing as the collections'
+  chooser is. A click, or Enter, on a tag picks it and goes back.
+- **The page that picks a collection** is [the chooser](#the-chooser)'s list in the
+  same place, titled "Collection", with smart collections in it as for a soundtrack
+  and no New Collection….
+- **Change** is unavailable until what is picked differs from the present source
+  and is whole: a tag or a collection chosen, a query that is not empty and has no
+  mistakes. A query's first mistake shows under the entry as it does under the
+  search entry. It puts an `AdwSpinner` in the button until the library has
+  answered, then the dialog closes and the page shows the new source, its count and
+  its strip. A refusal shows in a line at the foot of the page and the dialog stays:
+  "The tag was deleted", "The collection was deleted", "Couldn't change the
+  slideshow. The library didn't answer".
+- **The order is kept.**
+- A search with another scope than All is made by saving a show of that search; here
+  a new search is in All.
+- In a narrow window the dialog is a sheet from the bottom.
+
+#### Renaming and deleting a slideshow
+
+- **Rename…** (F2) opens the dialog of [New Collection](#making-a-collection) with
+  the heading "Rename Slideshow", the name in the entry and selected, and a
+  suggested "Rename", unavailable while the name is empty, only spaces or unchanged.
+  A refusal shows under the field and the dialog stays: "There is already a slideshow
+  called “Holiday 2026”". Nothing follows but the name changing wherever it shows,
+  and the row taking its new place in the list.
+- **Delete…** asks first ([slideshows-states](mockups/gnome/slideshows-states.png)
+  (4)): an `AdwAlertDialog`, heading "Delete “Evening wall”?", body "Only the
+  slideshow is deleted. What it plays stays in the library. This can't be undone.",
+  with "Cancel", the default and Escape's, and "Delete" in the `destructive` style,
+  its keys guarded as [Delete Permanently](#delete-permanently)'s are. No toast
+  follows. When its page was shown, the app shows All, as a visit. Its page left in
+  Back or Forward shows "This Slideshow No Longer Exists" when it is gone back to,
+  as a collection's does.
+- A failure of either says so in a toast for five seconds, with the reason:
+  "Couldn't rename the slideshow", "Couldn't delete the slideshow".
+
+#### States of a slideshow's page
+
+([slideshows-states](mockups/gnome/slideshows-states.png))
+
+| State | Shows |
+|---|---|
+| Loading, for more than a second | An `AdwSpinner` in the body's place |
+| It cannot be read | An `AdwStatusPage`, `dialog-warning-symbolic`, "Couldn't Load the Slideshow", the reason, and "Try Again" |
+| It was deleted, and is gone back to | An `AdwStatusPage`, `slideshow-symbolic`, "This Slideshow No Longer Exists"; the header has no Play and no menu |
+| Its source is gone (1) | The source's row holds `dialog-warning-symbolic` and "Nothing to play", with "The collection it played was deleted" or "The tag it played was deleted" under it, and no strip. Play is unavailable. The other rows work, and Change… gives it a source again. A search whose scope was deleted keeps its query in the row, with "The place it searched in was deleted" |
+| Its search has mistakes now (2) | The row holds the query, with "This search no longer works" under it, and no strip; the row still goes to the search, which says what is wrong. Play is unavailable. A smart collection whose query has mistakes shows its name with "This collection's search no longer works", and its row goes to the collection |
+| Its source has no items (3) | The row as always, "Collection · No items", and in the strip's place the dimmed line "Nothing to play yet". Play is unavailable |
+| The count is not yet known | The row's second line ends "· …" |
+
+#### Saved slideshows in a narrow window
+
+([slideshows-narrow](mockups/gnome/slideshows-narrow.png)) The sidebar slides over
+the page as over a grid, and choosing a slideshow puts it away. The page's groups
+take the window's width with 12 sp at each side (1); the strip shows as many
+thumbnails as fit at 64 sp each. Under 500 sp Play is its icon. The Save dialog (2)
+and the chooser of what it plays are sheets from the bottom.
+
+#### Starting copy of saved slideshows
+
+"Slideshows", "Play Slideshow", "Rename…", "Delete…", "Save Slideshow…", "Save
+Slideshow", "Name", "Selection", "Plays “Reference”", "Plays “Reference”, shuffled",
+"Plays the search “kind:video” in All, by Date Taken", "Plays the Inbox", "The 12
+selected items will be put in a new collection, “Selection”, which the slideshow
+plays", "Saving a selection makes a collection, which you can't do in this library",
+"There is already a slideshow called “Evening wall”", "Save", "Cancel", "Slideshow saved", "There is already a collection called
+“Selection”", "This library holds as many slideshows as it can", "Couldn't save the
+slideshow. The library didn't answer", "The collection “Selection” was made, but the
+slideshow couldn't be saved", "Play", "Slideshow Menu", "Plays", "Collection · 1204
+items", "Tag · 86 items", "Search in All · 312 items", "Inbox · 12 items", "All ·
+5210 items", "Playing", "Order", "As in Its Source", "Shuffled", "Sorted", "Sort
+By", "Direction", "Change…", "Plays", "Change", "All", "Inbox", "Tag", "Collection",
+"Search", "None chosen", "Searches in All", "Searches in “Reference”", "Search
+tags", "The tag was deleted", "The collection was deleted", "Couldn't change the
+slideshow. The library didn't answer", "Couldn't change the slideshow", "Rename Slideshow", "Rename",
+"Delete “Evening wall”?", "Only the slideshow is deleted. What it plays stays in the
+library. This can't be undone.", "Delete", "Couldn't rename the slideshow",
+"Couldn't delete the slideshow", "Couldn't Load the Slideshow", "Try Again",
+"Nothing to play", "The collection it played was deleted", "The tag it played was
+deleted", "This search no longer works", "This collection's search no longer works", "The
+place it searched in was deleted", "This Slideshow No Longer Exists", "Too many
+items are selected to put in a collection", "Collection · No items", "Nothing to play
+yet".
+
+### Layouts
+
+Pictures: [slideshow-layout-playing](mockups/gnome/slideshow-layout-playing.png),
+[slideshow-layout-edit](mockups/gnome/slideshow-layout-edit.png),
+[slideshow-layout-saved](mockups/gnome/slideshow-layout-saved.png),
+[slideshow-layout-states](mockups/gnome/slideshow-layout-states.png),
+[slideshow-layout-narrow](mockups/gnome/slideshow-layout-narrow.png). Designed by
+`design-gnome-slideshow-layouts` on 2026-12-29 and not built; built after
+slideshows of one view ([interaction.md](interaction.md#a-layout),
+[data-model.md](data-model.md#slideshows), decisions
+[0200](../decisions/0200-a-layout-is-views-split-in-two-with-overlays.md) to
+[0203](../decisions/0203-an-overlays-opacity-is-its-own.md)). How it is drawn is in
+[gnome.md](gnome.md#in-a-layout).
+
+#### A layout that plays
+
+([slideshow-layout-playing](mockups/gnome/slideshow-layout-playing.png))
+[The slideshow's page](#the-slideshows-page) with more than one view differs from
+one view's in this:
+
+- **The tiles** (1) fill the page, each in its share of it, with a line of 2 sp of
+  the page's black between them. Each is a stack of two slides of its own and turns
+  by the slideshow's transition when its own time comes.
+- **An overlay** (2) is drawn over its view, or over the whole page, at its opacity,
+  above the tiles and beneath the header and the controls. Overlays over the same
+  thing lie in the order they were added. An overlay takes no click.
+- **A picture fills its view** as the view says: Fit shows it whole, with the page's
+  black beside it; Fill covers the view and crops what does not fit, evenly from
+  both sides. A video does the same. A sound shows its artwork or its glyph, sized
+  to the view.
+- **The header** (3) has the saved slideshow's name as its title, or "3 Views" for
+  an unsaved one of three, and no line of counting.
+- **The control bar** (4) is the same, without the line of a video's progress.
+  Previous, Pause and Next, and their keys, act on every view at once: each view
+  steps in its own order. Home takes every view to its first slide.
+- **Sound.** Every view whose Play Item Sound is on is heard, mixed, at the bar's
+  one volume ([decision
+  0201](../decisions/0201-every-view-of-a-layout-may-be-heard.md)). The soundtrack is
+  at a fifth while any of them is heard.
+- **A click** anywhere pauses or resumes the show, as with one view; nothing picks a
+  view outside [Edit Layout](#edit-layout).
+- **[Slideshow Options](#slideshow-options)** holds what is the slideshow's: Repeat,
+  Transition and Soundtrack. The rows that are a view's (Seconds per Slide, Shuffle,
+  Play Item Sound, Longest Video or Sound) are shown while the show has one view and
+  are in [a view's options](#a-views-options) when it has more.
+- **Leaving** returns to where the show was started, as it was then: a show of
+  several views does not move the grid or the viewer.
+- With Repeat off a view that has played its last slide stays on it, and the show
+  ends when every view has.
+
+#### Edit Layout
+
+([slideshow-layout-edit](mockups/gnome/slideshow-layout-edit.png)) A mode of the
+slideshow's page ([decision
+0202](../decisions/0202-a-layout-is-changed-while-it-plays.md)). It is entered by
+"Edit Layout…", a button at the foot of Slideshow Options above Save Slideshow…,
+there for everyone and for every show, and by "Edit Layout…" on
+[a saved slideshow's page](#a-saved-slideshows-page-with-a-layout), which plays the
+slideshow and enters the mode at once. The views go on playing in it, and a show
+that was paused stays paused.
+
+| Part | Is |
+|---|---|
+| The header (1) | Shown for as long as the mode lasts, above the views, which take the room beneath it: "Cancel" (Escape), the title "Edit Layout", and a suggested "Done" |
+| A view's frame (2) | Every view has a line of 1 sp around it and a label at its top start corner: its number and its source's name ("2 · Wallpapers"; a search's query; "12 selected items"; for an overlay "4 · Overlay · textures"). Labels that would share a corner stack downward, the lowest view's first. The picked view's line is 3 sp in the accent colour. One view is always picked: the first when the mode is entered |
+| A divider (3) | Between the two halves of a split, a handle 8 sp wide with a grip, in place of the 2 sp line; the pointer over it is the resizing one |
+| The toolbar (4) | In the control bar's place and in its style, never hidden: Split Side by Side, Split Top and Bottom, Add Overlay, View Options, Remove View, and at its end, dimmed, "4 of 8 views" (8) |
+
+- **Picking.** A click on a view picks it. Where overlays lie over the place
+  clicked, the topmost is picked, and a click on the picked view picks the one
+  beneath it, round to the top again. Tab and Shift+Tab pick the next and the
+  previous view by number, then the dividers. An overlay that is picked has a dashed
+  line in the accent colour (7). A double-click is two clicks. F6 moves the focus
+  between the views, the toolbar and the header.
+- **Split Side by Side** and **Split Top and Bottom** (`view-dual-symbolic` and a
+  glyph of two rows, "Split Side by Side", "Split Top and Bottom") halve the picked
+  tile. The new view is the second half, at the end or beneath, a copy of the picked
+  one in source and options, playing from its source's start, and it becomes the
+  picked view. Both are unavailable for an overlay, when the slideshow has eight
+  views (tooltip "A slideshow holds at most eight views"), and when a half would be
+  under 160 sp wide or high ("This view is too small to split"). The first half is
+  at the start, or on top.
+- **Dragging a divider** moves the line between its two halves, each kept to a tenth
+  of the two at least and to 160 sp. A divider takes the focus by Tab after the
+  views; Left and Right, or Up and Down, move it by a fiftieth.
+- **Add Overlay** (`list-add-symbolic`, "Add Overlay", Shift+Ctrl+L) is unavailable
+  at eight views, with the same tooltip. It is a menu (5): "Over This
+  View", unavailable while an overlay is picked, and "Over Everything". The overlay
+  is a copy of the picked view at 50 percent, becomes the picked view, and its
+  options open at once, since what an overlay is for is another source.
+- **View Options** (the glyph Slideshow Options has, "View Options", Enter) opens
+  [the picked view's options](#a-views-options).
+- **Remove View** (`user-trash-symbolic`, "Remove View", Delete) removes the picked
+  view at once. A tile's room goes to the other half of its split, and the overlays
+  over that tile go with it. The view picked next is the one that took the room, or
+  for an overlay what it lay over. It is unavailable for the only tile.
+- **Numbers** are the tiles' in reading order, then the overlays' in the order they
+  were added, and are counted again after each change. Overlays are not reordered
+  and a tile is not moved to another place (issue #428).
+- **The show's controls** are away in the mode, the pointer is always shown, and
+  Space still pauses and resumes, and the volume's keys and F11 work as in the
+  show. Left, Right and Home do nothing outside a focused divider. The show does not
+  end while the mode is open, and a show with nothing to play shows each view's room
+  here, not the page's Nothing to Play.
+- **Done** leaves the mode with the layout as it is.
+  - A saved slideshow, for someone who may manage slideshows: the layout and every
+    view's source and options, as they stand in the show, are written to the
+    slideshow, over whatever it held. With nothing changed nothing is written and no
+    toast follows. Done holds an
+    `AdwSpinner` until the library has answered, and a toast on the page says "Layout
+    saved" for five seconds. A failure leaves the mode open with a toast, "Couldn't
+    save the layout" and the reason.
+  - Any other show, and a saved one for someone who may not manage slideshows: the
+    layout lasts for this playing. Save Slideshow… keeps it.
+- **Cancel** (Escape) puts the layout, the sources and the options back as they were
+  when the mode was entered; views that were not changed go on from where they are,
+  and one put back starts from its source's start.
+  When anything was changed it asks first: an `AdwAlertDialog`, "Discard Layout
+  Changes?", with "Keep Editing", the default and Escape's, and "Discard" in the
+  `destructive` style.
+- Leaving the page from the mode (Alt+Left, closing the window) is Cancel, and asks
+  the same.
+- What Slideshow Options changed outside the mode is not written by Done: it is that
+  playing's alone ([decision
+  0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+
+#### A view's options
+
+A `GtkPopover` over the toolbar's View Options button, 360 sp wide (6), with one
+boxed list:
+
+| Row | Widget | Values |
+|---|---|---|
+| Plays | A row that opens [the chooser of what it plays](#choosing-what-a-slideshow-plays), its second line the source: "Collection · Wallpapers" | The chooser's suggested button reads "Choose", and choosing starts the view from the new source's start |
+| Order | `AdwComboRow` | "As in Its Source", "Shuffled", "Sorted", with Sort By and Direction while Sorted, as on [a slideshow's page](#a-slideshows-page). A view of the selection has "As Selected" and "Shuffled" alone |
+| Seconds per Slide | `AdwSpinRow` | 1 to 600 |
+| Scale, while the show has more than one view | `AdwComboRow` | "Fit", which shows the whole picture as large as the view allows, and "Fill". A show of one view is as [the slideshow's page](#the-slideshows-page) says, and a view that becomes the only one is Fit |
+| Play Item Sound | `AdwSwitchRow` | |
+| Longest Video or Sound | `AdwComboRow` | As in Slideshow Options |
+| Opacity, an overlay's only | `AdwActionRow` with a `GtkScale` | 10 to 90 percent in steps of 5, its value beside it ("50%") ([decision 0203](../decisions/0203-an-overlays-opacity-is-its-own.md)) |
+
+- Each change shows in the view at once. The popover closes on a click outside it
+  and on Escape, which then does not cancel the mode.
+- In a show of a selection the source of a view starts as "12 selected items", and
+  the chooser opens with no row picked; once another source is chosen for a view
+  the selection cannot be chosen for it again.
+- An overlay over a tile that is then split stays over the first half.
+- A refusal of the chooser's (a tag or a collection deleted meanwhile, a query with
+  mistakes) shows in the chooser, as on a slideshow's page. Nothing is asked of the
+  library by any other row until Done.
+
+#### A saved slideshow's page with a layout
+
+([slideshow-layout-saved](mockups/gnome/slideshow-layout-saved.png))
+[A slideshow's page](#a-slideshows-page) for a slideshow of more than one view:
+
+- The first group is **Views** (1) in place of Plays. Its card starts with a picture
+  of the layout (2), as wide as the card and 9 sixteenths as high: each tile a
+  rounded rectangle with its number, each overlay a dashed one over what it covers.
+  Then a row for each view: its number, its source's icon and name, and beneath
+  them what it is and how it plays: "Collection · 1204 items · 8 seconds", with "·
+  Fill" for a view that fills, "· Shuffled" or "· By Date Taken" for an order that is
+  not its source's, and for an overlay "Overlay at 50% ·" first. A row goes to its
+  source's place. A view with no source reads "Nothing to play" with the reason, as
+  [the page's states](#states-of-a-slideshows-page) word it.
+- **"Edit Layout…"** (3) is a button in the group's heading, for someone who may
+  manage slideshows, on this page and on the page of a slideshow of one view (beside
+  "Plays"), available also when Play is not: it is how a slideshow whose views have
+  nothing to play is mended. It plays the slideshow and enters [Edit Layout](#edit-layout); Done and
+  Cancel there stay in the show, and leaving the show returns here.
+- **Playing** (4) holds Repeat, Transition and Soundtrack alone. A view's source and
+  options are changed in Edit Layout; this page has no Change… for them.
+- Play is unavailable only when no view has anything to play.
+- **Save Slideshow…** for a show of several views says "Plays 3 views" in its line,
+  and its name starts empty. Once saved, the show is still the show it was: Done in
+  Edit Layout afterwards is for that playing, and the saved slideshow is changed by
+  playing it.
+  Views that play the selection are saved through one new collection, and the line
+  says so as for one view.
+
+#### States of a layout
+
+([slideshow-layout-states](mockups/gnome/slideshow-layout-states.png))
+
+| State | Shows |
+|---|---|
+| A view's source is being read, for more than a second | An `AdwSpinner` in that view's room |
+| A view has nothing to play: its source is gone, empty or all passed over (1) | In its room, dimmed, `image-x-generic-symbolic` at 32 sp and "Nothing to play" beneath it; in Edit Layout too, where its options give it a source. The other views play |
+| Three slides in a row could not be shown in one view | As the next row |
+| A view's source cannot be read (2) | In its room, `dialog-warning-symbolic` and "Couldn't load". It is read again when the library answers again, and when the show is paused and resumed |
+| Every view has nothing to play | The page's own [Nothing to Play](#states-of-a-slideshow) |
+| No view can be read | The page's own Slideshow Paused, with Try Again for all |
+| Cancel after a change (3) | "Discard Layout Changes?" |
+| Done could not save | The toast, and the mode stays |
+| The slideshow was deleted elsewhere while its layout is edited | Done says "Couldn't save the layout. The slideshow was deleted"; Save Slideshow… keeps the layout as a new one |
+
+A view too small for its words (under 120 sp either way) shows its glyph alone.
+
+#### A layout in a narrow window
+
+([slideshow-layout-narrow](mockups/gnome/slideshow-layout-narrow.png)) A layout is
+shares of the page, so it keeps its shape in any window (1). Under 500 sp the
+toolbar drops its count, and a view's options are a sheet from the bottom (2).
+Splitting stays unavailable where a half would be under 160 sp, so a narrow window
+splits less; a layout made in a wider one plays as it is.
+
+#### Keys of a layout
+
+In Keyboard Shortcuts the section Slideshow gains "Edit Layout" (Ctrl+L), which
+enters the mode from a show, also from its Nothing to Play. "Add Overlay" is
+Shift+Ctrl+L. In the mode: Tab and Shift+Tab (the next and the
+previous view), Enter (View Options), Delete (Remove View), Ctrl+D (Split Side by
+Side), Shift+Ctrl+D (Split Top and Bottom), Ctrl+Return (Done), Escape (Cancel).
+
+#### Starting copy of layouts
+
+"Edit Layout…", "Edit Layout", "Cancel", "Done", "3 Views", "2 · Wallpapers", "4 ·
+Overlay · textures", "Split Side by Side", "Split Top and Bottom", "Add Overlay",
+"Over This View", "Over Everything", "View Options", "Remove View", "4 of 8 views",
+"A slideshow holds at most eight views", "This view is too small to split", "As
+Selected", "Plays", "Choose", "Collection ·
+Wallpapers", "12 selected items", "Order", "Seconds per Slide", "Scale", "Fit",
+"Fill", "Play Item Sound", "Longest Video or Sound", "Opacity", "50%", "Layout
+saved", "Couldn't save the layout", "Couldn't save the layout. The slideshow was
+deleted", "Discard Layout Changes?", "Keep Editing", "Discard", "Views",
+"Collection · 1204 items · 8 seconds", "Overlay at 50% · Tag · 86 items · 12 seconds
+· Fill", "Plays 3 views", "Nothing to play", "Couldn't load".
+
 ## The Trash
 
 Pictures: [trash](mockups/gnome/trash.png),
@@ -3625,7 +4449,8 @@ absent for a role that may not do it.
 
 A smart collection is renamed, moved, reordered and deleted as a regular one is. It
 holds no collection and takes no item: nothing is dropped on it or filed into it, and
-it is not in the chooser. Making one and changing its search are
+it is not in the chooser, but where the chooser picks
+[a soundtrack](#the-soundtracks-chooser). Making one and changing its search are
 `design-gnome-search-building`'s.
 
 ### The Collections page
@@ -3668,6 +4493,7 @@ path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
 | Item | Where | Does |
 |---|---|---|
 | Open | A folder tile | The same as a click |
+| Play Slideshow | All three, for anyone | Plays the collection's own items ([Starting one](#starting-one)) |
 | Rename… (F2) | All three | [Its dialog](#rename-move-to-and-delete) |
 | Edit Search… | All three, on a smart collection | [Changes its saved search](#changing-a-saved-search) |
 | Move To… | All three | [The chooser](#the-chooser) |
@@ -3685,11 +4511,11 @@ path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
 - **The path bar's last part**, when the place shown is a collection
   ([decision 0140](../decisions/0140-the-collection-shown-has-its-menu-on-the-path-bar.md)):
   a flat `GtkMenuButton` with the collection's name and `pan-down-symbolic`, tooltip
-  "Collection Menu", whose menu has Rename…, Move To…, New Collection Inside… and
-  Delete…, and for a smart collection Edit Search… in New Collection Inside…'s place. A right-click on any other part that is a collection opens the same menu
-  for that one. For someone who may neither arrange nor make collections the last part
-  is the plain label it was, and so it is for everyone while selecting: the mode's
-  actions are the selection's.
+  "Collection Menu", whose menu has Play Slideshow, Rename…, Move To…, New Collection
+  Inside… and Delete…, and for a smart collection Edit Search… in New Collection Inside…'s place. A right-click on any other part that is a collection opens the same menu
+  for that one. For someone who may neither arrange nor make collections the menu
+  holds Play Slideshow alone. While selecting the last part is the plain label it
+  was, for everyone: the mode's actions are the selection's.
 - **The keys** act on the focused folder tile or the focused sidebar row. F2 and
   Delete on an item's tile are not these: Delete there moves the item to the Trash.
 
@@ -3734,7 +4560,10 @@ path bar ([collections-dialogs](mockups/gnome/collections-dialogs.png) (3)).
 
 ### The chooser
 
-([collections-chooser](mockups/gnome/collections-chooser.png)) One dialog picks the
+([collections-chooser](mockups/gnome/collections-chooser.png)) One dialog picks a
+collection. A third use, choosing [a slideshow's soundtrack](#the-soundtracks-chooser),
+is described there, with what it changes: smart collections in the list, a first row
+"No Soundtrack", and no New Collection…. Its first two uses pick the
 collection that something goes into
 ([decision 0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)):
 Add to Collection… for items (1 to 5), and Move To… for collections (6, 7). An
@@ -4135,7 +4964,7 @@ several are tidied at once.
 - **When tags change**, from this window or another device, the lists the page shows
   are read again in place: open rows stay open, and a selected tag that is still there
   stays selected. The counts are as of that read; tagging items does not read them
-  again, and F5 or Ctrl+R does.
+  again, and Ctrl+R does (F5 too until M3).
 - The keys of a grid that have nothing to act on here do nothing: Shift+Ctrl+F, and
   the view options'. Ctrl+O, Shift+Ctrl+O, Shift+Ctrl+N and Ctrl+V do what they do at
   the top level of Tags.
@@ -4555,7 +5384,7 @@ one page, without search.
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
   "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
   selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own. `AdwShortcutLabel` would
+  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own, and so does [a slideshow](#in-keyboard-shortcuts). `AdwShortcutLabel` would
   draw Page Up and Page Down as `Page_Up` and `Page_Down`, in whatever spelling they are
   given (seen 2026-12-15, libadwaita 1.10), and an item with no accelerator shows "No
   Shortcut". So a row's subtitle says those two keys (owner, 2026-12-29): "Previous item" is
@@ -4602,7 +5431,8 @@ and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-i
 `non-starred`, for M3's selection `selection-mode`, `edit-select-all` and
 `view-conceal`, for M3's pages `list-drag-handle`, for M3's editor
 `object-rotate-left`, `object-rotate-right`, `object-flip-horizontal` and
-`object-flip-vertical`, and for M3's collections `list-remove`; each with `-symbolic`. M3's
+`object-flip-vertical`, for M3's collections `list-remove`, and for M3's slideshow `media-skip-backward` and
+`media-skip-forward`; each with `-symbolic`. M3's
 collections also use `folder-new-symbolic` and `pan-down-symbolic`, which are
 expected of the theme and [not confirmed](#not-confirmed). From libadwaita's own icons:
 `adw-external-link-symbolic`.
@@ -4612,7 +5442,9 @@ has none: `tag-symbolic`, `inbox-symbolic`, `upload-symbolic`, `image-symbolic`,
 `collection-symbolic` (a regular collection: the kit's `folder`, renamed so that the
 theme's does not win), `folder-loupe-symbolic` (a smart one), and `pages-symbolic`, the
 glyph on a tile's badge for an item of several pages (the kit's
-`view-paged`), and `versions-symbolic`, the glyph of the version control (the kit's
+`view-paged`), `view-dual-symbolic` and a glyph of two rows for the two splits of
+[Edit Layout](#edit-layout), `slideshow-symbolic`, a saved slideshow's row (which glyph of the kit
+is [not confirmed](#not-confirmed)), and `versions-symbolic`, the glyph of the version control (the kit's
 `copy`, two sheets one behind the other; `design-gnome-files`). They are in the app's GResource ([gnome.md](gnome.md#resources)).
 
 The app draws the progress ring of the narrow header's upload button itself.
@@ -4639,6 +5471,31 @@ code and without blame. They are written to the pattern of these:
 
 What is built as this file says and nobody has yet seen with the real widget, on a
 desktop.
+
+- Of [layouts](#layouts), designed and not built, nothing has been seen: whether
+  eight `GstPlay` players with `gtk4paintablesink` play at once without stutter on
+  the owner's computer, and what to do when they do not; whether a widget's
+  `opacity` over a playing video's paintable costs a copy of each frame; whether
+  `GtkPicture`'s `content-fit` of cover crops a video's paintable as it does a
+  picture; which glyph of the Icon Development Kit is two rows for Split Top and
+  Bottom; and whether a popover over an on-screen-display toolbar opens upward
+  with room at 600 sp of height.
+- Of [saved slideshows](#saved-slideshows), designed and not built: which glyph of
+  the Icon Development Kit is `slideshow-symbolic`; whether a section of `AdwSidebar`
+  can come and go with its first and last row; whether a double-click on a sidebar
+  row can be told from the click that chooses it (`AdwSidebar` reports an activation,
+  and the row's own gesture is the app's to add); and an `AdwPreferencesPage` as a
+  place's content beside the grids.
+- Of [a slideshow](#a-slideshow), designed and not built, nothing has been seen:
+  whether an animation's return to its first frame can be told from glycin's frames;
+  whether a `GtkStack` crossfades and slides between a picture and a video's
+  paintable smoothly at the size of a 3440 px monitor; whether a video can be held
+  at its first frame in a child that is not shown, when a player starts only while
+  its window is visible; two GstPlay players sounding at once, and a volume that
+  moves in steps fine enough to hear as a fade; whether inhibiting idling from a
+  Flatpak keeps the screen awake; and whether fullscreen can be entered as a page is
+  pushed without a frame of the page in the window. The slice that builds each says
+  what it found.
 
 - Folders through the sandbox: whether a folder that was dropped or pasted, or chosen
   in the chooser, can be read through to its files from inside the Flatpak. Files and

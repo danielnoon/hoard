@@ -710,6 +710,130 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
   <li>The line above the results replaces the Trash's own row: how many results are in the Trash, and the order, most recently trashed first to begin with. Neither Empty Trash nor Save as Collection… is offered.</li>
   <li>The results are the Trash's tiles: they open in its viewer, and selecting them offers Restore and, for an admin, Delete Permanently….</li></ol>
 </section>
+<section><h3>GNOME: Starting a slideshow<small>gnome/slideshow-start.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-start.png" alt="GNOME: Starting a slideshow" loading="lazy"></div>
+<ol><li>Play Slideshow in the content header, before Select Items, at 500 px and wider (F5). It plays the place or the search shown from its first item, at once and fullscreen.</li>
+  <li>Play in the action bar while items are being selected: the selection, in the grid's order. Its label shows at 700 px and wider. The selection is still there when the show is left.</li>
+  <li>Play Slideshow (F5) in the viewer's item menu, above Fullscreen: the grid the viewer steps through, beginning at the item and the page shown.</li>
+  <li>Play Slideshow in a collection's menu, on its sidebar row, its folder tile and the path bar: that collection's own items, without going to it.</li>
+  <li>Under 500 px the header has no room for the button, and Play Slideshow is across the top of View Options.</li></ol>
+</section>
+<section><h3>GNOME: A slideshow playing<small>gnome/slideshow-playing.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-playing.png" alt="GNOME: A slideshow playing" loading="lazy"></div>
+<ol><li>Back leaves the show, as Escape does, and puts the window back as it was. In fullscreen the header has no window controls.</li>
+  <li>What is played, and the item's place in the show. Pages are not counted: every page of an item of several pages is a slide under the same number.</li>
+  <li>Previous Slide (Left).</li>
+  <li>Pause, or Play (Space, or a click on the slide). Pausing stops the count, a video and the soundtrack.</li>
+  <li>Next Slide (Right).</li>
+  <li>Volume, one for a slide's own sound and the soundtrack (Up, Down, M to mute).</li>
+  <li>While a video or a sound plays, a thin line fills with how much has played. Nothing is sought here: the viewer is for that. A video's own sound ducks the soundtrack.</li>
+  <li>Slideshow Options, then Fullscreen (F11). The header, the bar and the pointer fade after three seconds without the pointer moving, and stay while the show is paused.</li></ol>
+</section>
+<section><h3>GNOME: Slideshow Options and the soundtrack<small>gnome/slideshow-options.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-options.png" alt="GNOME: Slideshow Options and the soundtrack" loading="lazy"></div>
+<ol><li>Seconds per Slide, 1 to 600: how long a still slide shows. Every change in this popover applies at once and is remembered for the next show.</li>
+  <li>Shuffle: a new random order each time through. An item's pages stay together.</li>
+  <li>Repeat, on at first: the show starts again after its last slide. Off, it ends there and returns to where it was started.</li>
+  <li>Transition: None, Crossfade or Slide.</li>
+  <li>Play Item Sound: whether a video's and a sound's own sound is heard. Off, videos are silent and sounds are passed over.</li>
+  <li>Longest Video or Sound: No Limit, 30 Seconds, 1 Minute or 5 Minutes, after which the show moves on.</li>
+  <li>Soundtrack: the collection whose sounds play behind the show, or None. It opens the chooser.</li>
+  <li>The bar's Slideshow Options button. The show plays on behind the popover, and the controls stay while it is open.</li>
+  <li>The chooser of collections, titled Soundtrack. The show pauses while it is open.</li>
+  <li>No Soundtrack, the first row.</li>
+  <li>Smart collections are listed here too: a saved search for sounds is a soundtrack that keeps itself, played in its saved sort.</li>
+  <li>The collection in use is picked when the chooser opens. Its sounds play in its own order, round again, and duck under a slide's own sound.</li></ol>
+</section>
+<section><h3>GNOME: States of a slideshow<small>gnome/slideshow-states.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-states.png" alt="GNOME: States of a slideshow" loading="lazy"></div>
+<ol><li>A spinner alone, when reading the source takes more than a second. The header stays, so Back is there.</li>
+  <li>Nothing to Play: a collection played from its menu that holds no items of its own, or a place emptied since.</li>
+  <li>Slideshow Paused, with the reason: the source could not be read, or three slides in a row could not be shown. Try Again reads it again and goes on from the item it was at. One slide that cannot be shown is passed over without a word.</li></ol>
+</section>
+<section><h3>GNOME: A slideshow in a narrow window<small>gnome/slideshow-narrow.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-narrow.png" alt="GNOME: A slideshow in a narrow window" loading="lazy"></div>
+<ol><li>The page is the same at every width. The bar's six buttons fit the narrowest window.</li>
+  <li>The options' popover fits too, and scrolls where the window is too low for it.</li>
+  <li>Under 500 px Play Slideshow is across the top of View Options.</li></ol>
+</section>
+<section><h3>GNOME: Saved slideshows in the sidebar<small>gnome/slideshows-sidebar.html</small></h3>
+<div class="pic"><img src="gnome/slideshows-sidebar.png" alt="GNOME: Saved slideshows in the sidebar" loading="lazy"></div>
+<ol><li>The sidebar's third section, Slideshows, after Collections: every saved slideshow by name. A click shows the slideshow's page; a double-click, or F5 on the row, plays it at once. The section is absent while the library has none, and its heading has no button.</li>
+  <li>A row's menu: Play Slideshow for anyone; Rename… (F2) and, in a section of its own, Delete… (Delete) for someone who may manage slideshows.</li></ol>
+</section>
+<section><h3>GNOME: Saving a slideshow<small>gnome/slideshows-save.html</small></h3>
+<div class="pic"><img src="gnome/slideshows-save.png" alt="GNOME: Saving a slideshow" loading="lazy"></div>
+<ol><li>Slideshow Options ends with Edit Layout…, and for someone who may manage slideshows Save Slideshow… beneath it, which closes the popover and opens the dialog; the show pauses under it.</li>
+  <li>Save Slideshow: the name, which starts as the name of what plays, with its text selected. Cancel and Save.</li>
+  <li>What is saved, in words: the source, and the order when it is not the source's own.</li>
+  <li>A selection has nothing to refer to, so saving puts its items in a new collection of the same name, which the slideshow plays.</li>
+  <li>A name a slideshow already has is refused, and the dialog stays for another name. Nothing here replaces a slideshow: a saved one is changed on its page.</li></ol>
+</section>
+<section><h3>GNOME: A saved slideshow&#x27;s page<small>gnome/slideshows-one.html</small></h3>
+<div class="pic"><img src="gnome/slideshows-one.png" alt="GNOME: A saved slideshow&#x27;s page" loading="lazy"></div>
+<ol><li>Play (F5) plays it, fullscreen as any show. A double-click on its row in the sidebar does the same without stopping here.</li>
+  <li>The slideshow's menu, for someone who may manage slideshows: Rename… (F2), and Delete… in a section of its own.</li>
+  <li>Plays: the source, what it is and how many items it has now. The row goes to the source's own place.</li>
+  <li>The first seven items in the order it will play.</li>
+  <li>Playing: Order, then the rows of Slideshow Options. Each change saves itself; for someone who may not manage slideshows the rows are read only.</li>
+  <li>Sort By and Direction show only while Order is Sorted.</li>
+  <li>Change… opens the chooser of what it plays, for someone who may manage slideshows.</li></ol>
+</section>
+<section><h3>GNOME: Choosing what a saved slideshow plays<small>gnome/slideshows-source.html</small></h3>
+<div class="pic"><img src="gnome/slideshows-source.png" alt="GNOME: Choosing what a saved slideshow plays" loading="lazy"></div>
+<ol><li>Plays: All, Inbox, a tag, a collection or a search, the present source picked. Change is unavailable until the choice differs and is whole.</li>
+  <li>Picking Tag or Collection pushes a page: the tree of tags with a search entry, or the collections' chooser with smart collections in it. A click picks one and goes back.</li>
+  <li>Search shows an entry for the query, checked and completed as the search entry is. A search made here is in All; one saved with a scope keeps it.</li>
+  <li>The page that picks a tag.</li></ol>
+</section>
+<section><h3>GNOME: States of a saved slideshow<small>gnome/slideshows-states.html</small></h3>
+<div class="pic"><img src="gnome/slideshows-states.png" alt="GNOME: States of a saved slideshow" loading="lazy"></div>
+<ol><li>The tag or the collection it played was deleted: the slideshow stays, with nothing to play, and Play is unavailable. Change… gives it a source again.</li>
+  <li>A search, or a smart collection's query, that no longer works: the row still goes to the search, which says what is wrong. Play is unavailable.</li>
+  <li>A source with no items: Play is unavailable until it has some.</li>
+  <li>Delete… asks, since it cannot be undone. Only the slideshow goes; what it plays stays in the library.</li></ol>
+</section>
+<section><h3>GNOME: Saved slideshows in a narrow window<small>gnome/slideshows-narrow.html</small></h3>
+<div class="pic"><img src="gnome/slideshows-narrow.png" alt="GNOME: Saved slideshows in a narrow window" loading="lazy"></div>
+<ol><li>The page's groups take the window's width, the strip shows as many thumbnails as fit, and Play is its icon. The sidebar slides over the page and is put away when a slideshow is chosen.</li>
+  <li>In a narrow window Save Slideshow is a sheet from the bottom of the show.</li></ol>
+</section>
+<section><h3>GNOME: A slideshow of several views<small>gnome/slideshow-layout-playing.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-layout-playing.png" alt="GNOME: A slideshow of several views" loading="lazy"></div>
+<ol><li>Tiles: each view has its share of the page and plays its own source in its own order and time. This layout is one split side by side, and the second half split top and bottom.</li>
+  <li>An overlay, over the first view here, at its own opacity. It plays a source of its own too.</li>
+  <li>The header: the saved slideshow's name, or “3 Views” for an unsaved one. No counting.</li>
+  <li>The control bar acts on every view at once. Every view with Play Item Sound on is heard, at this one volume.</li></ol>
+</section>
+<section><h3>GNOME: Edit Layout<small>gnome/slideshow-layout-edit.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-layout-edit.png" alt="GNOME: Edit Layout" loading="lazy"></div>
+<ol><li>The mode's header: Cancel puts everything back, Done keeps the layout. For a saved slideshow, and someone who may manage slideshows, Done writes it to the slideshow.</li>
+  <li>Every view has a frame and a label, its number and its source. A click picks a view; the picked one has the accent frame.</li>
+  <li>A divider between the two halves of a split, dragged to share the room.</li>
+  <li>The toolbar acts on the picked view: Split Side by Side, Split Top and Bottom, Add Overlay, View Options, Remove View.</li>
+  <li>Add Overlay: over the picked view, or over everything; Over This View is unavailable while an overlay is picked. The overlay starts as a copy of the picked view at 50 percent.</li>
+  <li>View Options: what this view plays, its order, its seconds per slide, Fit or Fill, its own sound, the longest a video plays.</li>
+  <li>A picked overlay has a dashed frame, and its options end with Opacity, 10 to 90 percent.</li>
+  <li>How many views there are of the eight a slideshow holds.</li></ol>
+</section>
+<section><h3>GNOME: A saved slideshow with a layout<small>gnome/slideshow-layout-saved.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-layout-saved.png" alt="GNOME: A saved slideshow with a layout" loading="lazy"></div>
+<ol><li>Views, in place of Plays: a row for each view with its source and how it plays. A row goes to its source's place.</li>
+  <li>A picture of the layout: the tiles with their numbers, an overlay dashed over what it covers.</li>
+  <li>Edit Layout… plays the slideshow and enters Edit Layout, for someone who may manage slideshows. A view's source and options are changed there.</li>
+  <li>Playing holds what is the slideshow's: Repeat, Transition and Soundtrack.</li></ol>
+</section>
+<section><h3>GNOME: States of a layout<small>gnome/slideshow-layout-states.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-layout-states.png" alt="GNOME: States of a layout" loading="lazy"></div>
+<ol><li>A view whose source is gone, empty or all passed over says so in its own room. The other views play.</li>
+  <li>A view whose source cannot be read. It is read again when the library answers again.</li>
+  <li>Cancel, Escape and leaving the page ask before a changed layout is dropped.</li></ol>
+</section>
+<section><h3>GNOME: A layout in a narrow window<small>gnome/slideshow-layout-narrow.html</small></h3>
+<div class="pic"><img src="gnome/slideshow-layout-narrow.png" alt="GNOME: A layout in a narrow window" loading="lazy"></div>
+<ol><li>A layout is shares of the page, so it plays in any window as it was made.</li>
+  <li>Under 500 sp a view's options are a sheet from the bottom, and the toolbar drops its count.</li></ol>
+</section>
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>
 <div class="pic"><img src="android/pairing.png" alt="Android: pairing with a library" loading="lazy"></div>

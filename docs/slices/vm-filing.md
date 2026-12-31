@@ -14,29 +14,29 @@ into another as one change, and undoes exactly that; the viewer files the item i
 
 Each against a real `hoard-server`, unless it says otherwise.
 
-- [ ] `file_selected` with `Add` puts items picked in an order other than the grid's into the
+- [x] `file_selected` with `Add` puts items picked in an order other than the grid's into the
   collection, at its end, in the order their grid shows them (checked in All by title, in a
   tag, in a smart collection and in a search), passes over one already there, and answers a
   `Filed` whose `count` is what the library changed. The same for "everything".
-- [ ] `Move` adds and takes out in one request; `Remove` takes out. The selection stays as it
+- [x] `Move` adds and takes out in one request; `Remove` takes out. The selection stays as it
   was after `Add`, `Move` and `Remove`, and the grids that show a changed item, or either
   collection, reload in place.
-- [ ] `undo_filing` restores both collections exactly, order and membership: after `Add` an
+- [x] `undo_filing` restores both collections exactly, order and membership: after `Add` an
   item that was there before stays; after `Remove` and `Move` each item is back where it was
   between its neighbours. Of a `Filed` of 0 it answers 0 and sends nothing; of one whose
   `can_undo` is false, `Failed`, and sends nothing (the last on a `Filed` made in a unit test).
-- [ ] `file_item` does each `Filing` to one item. An item the library no longer has answers a
+- [x] `file_item` does each `Filing` to one item. An item the library no longer has answers a
   `Filed` of 0; text that is no ID answers `Gone` with nothing sent.
-- [ ] Errors: a collection that is no more `CollectionGone`, and so the undo of a filing into
+- [x] Errors: a collection that is no more `CollectionGone`, and so the undo of a filing into
   one; a smart collection `Refused`; a viewer's role `NotAllowed`; a `TooMany` selection
   `TooMany` with nothing sent; a smart collection's "everything" whose query is another by now
   `ResultChanged`; no connection `NoAnswer`. Nothing is changed by any of them.
-- [ ] A filing is in order with the library's other commands: with a change over a selection
+- [x] A filing is in order with the library's other commands: with a change over a selection
   held at a gate, a filing and its undo taken after it are sent after it, in that order.
-- [ ] `ItemViewer::file` and `unfile`: `unfile` takes the collection out of `Details` at once
+- [x] `ItemViewer::file` and `unfile`: `unfile` takes the collection out of `Details` at once
   and a refusal puts it back; `file` shows with the read after the answer. Both are sent in
   the order made with the item's other edits, and an edit given before a step is still sent.
-- [ ] `hoard-dev items-file <into> <item>… [--out-of <id>] [--before <item>]` and `hoard-dev
+- [x] `hoard-dev items-file <into> <item>… [--out-of <id>] [--before <item>]` and `hoard-dev
   items-unfile <out-of> <item>…` parse as written (unit tests beside those of
   `items-change`) and print the library's answer.
 
@@ -100,10 +100,19 @@ By the owner on 2026-12-31:
 
 ## State
 
-Built, 2026-12-31: every step of the plan, with `cargo test -p hoard-core`, `cargo test
--p hoard-dev` and `cargo clippy -p hoard-core -p hoard-dev --all-targets` passing here.
-CI has not run on it.
+Approved by the owner, 2026-12-31. Built (c199cd5c, a380f8c6).
+
+- Acceptance checks: every one shown by the orchestrator. `cargo test -p hoard-core --test
+  filing` (6 passed), `--lib shell::` (31), `--test viewer fil` (4), `cargo test -p hoard-dev
+  items_` (3); the output of `items-file`, with `--out-of`, and of `items-unfile` seen
+  against a scratch server.
+- Scope: every changed file is the plan's.
+- Documentation: compared; three passages of core.md corrected.
+- CI on a380f8c6: running. Review: running.
+
+To file as an issue: a selection picked by hand cannot be filed when the grid it names for
+its order has changed (`ResultChanged`) or gone (`CollectionGone`).
 
 ## Next step
 
-The orchestrator checks and reviews, pushes and reads CI's run.
+Sort the review's findings; read CI.

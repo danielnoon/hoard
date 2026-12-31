@@ -1234,8 +1234,9 @@ pub enum FilingError {
   edit already given carried through a step. They are `PATCH
   /api/collections/{id}/items`. A collection taken out of goes from the details at once,
   and one filed into shows with the read, as a tag does. A collection that is no more is
-  `Refused`, and so is filing an item that is no more, which this route refuses. `Details::collections` holds only regular collections, as the library
-  answers them, so no `DetailsCollection` says whether it is smart (issue #241).
+  `Refused`, and so is filing an item that is no more, which this route refuses.
+  `Details::collections` holds only regular collections, as the library answers them, so
+  no `DetailsCollection` says whether it is smart (issue #241).
 
 **An order changed by hand** is the grid's, which knows the neighbours.
 
@@ -1383,9 +1384,9 @@ impl GridModel {
   tags, changes nothing.
 
 **In the developer client:** `hoard-dev items-file <into> <item>…` (with `--out-of` and
-`--before`) and `items-unfile <out-of> <item>…`, beside the collection commands it
-has. Not built: `collections-move`, `collections-delete` and `collection-rename` as
-commands of their own.
+`--before`) and `items-unfile <out-of> <item>…`, beside `collections-move`,
+`collections-delete` and the other collection commands it has. `collection-rename` is
+not built.
 
 **What stays in the app:** the drag, its picture and its targets, and the `Selected`
 or the collection IDs it carries; the half-second a drag rests; where between two
@@ -3771,8 +3772,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     again and reloads the grid if its first read failed.
   - **Editing** (`hoard_core::viewer`). `add_tag(item, TagToAdd)`,
     `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)`,
-    `clear_field(item, key)`, `file(item, collection)` and `unfile(item, collection)` answer `Result<(), EditError>` once the library has
-    answered; their rules are those of [Editing an item](#editing-an-item). The command
+    `clear_field(item, key)`, `file(item, collection)` and `unfile(item, collection)`
+    answer `Result<(), EditError>` once the library has answered; their rules are those of [Editing an item](#editing-an-item). The command
     checks the value at its first poll (`check_tag_name`, `change_for`, the one-change
     body of `PATCH /api/items/{id}/fields`; `add_tag_change` and `remove_tag_change` for
     `PATCH /api/items/{id}/tags`), against the custom fields read, and finds the active

@@ -2,7 +2,8 @@
 
 use hoard_api::{
     CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
-    CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
+    CollectionItemsChange, CollectionItemsChanged, CollectionItemsQuery, CollectionRange,
+    CollectionsDelete, CollectionsMove, CollectionsMoved, CollectionsQuery, CommitRequest,
     Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
     GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
     ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
@@ -64,6 +65,8 @@ pub const OPERATIONS: &[&str] = &[
     "commit_uploads",
     "list_collections",
     "make_collection",
+    "move_collections",
+    "delete_collections",
     "get_collection",
     "change_collection",
     "delete_collection",
@@ -415,6 +418,22 @@ impl ApiClient {
         self.call(Post, "/api/collections", json_body(&new)?).await
     }
 
+    /// `move_collections`: moves several collections in one write, or puts back those of
+    /// an earlier answer with `restore`.
+    pub async fn move_collections(
+        &self,
+        request: CollectionsMove,
+    ) -> Result<CollectionsMoved, ClientError> {
+        self.call(Patch, "/api/collections", json_body(&request)?)
+            .await
+    }
+
+    /// `delete_collections`: deletes several collections with everything beneath them.
+    pub async fn delete_collections(&self, request: CollectionsDelete) -> Result<(), ClientError> {
+        self.call_empty(Post, "/api/collections/delete", json_body(&request)?)
+            .await
+    }
+
     /// `get_collection`
     pub async fn collection(&self, id: CollectionId) -> Result<Collection, ClientError> {
         self.call(Get, &format!("/api/collections/{id}"), None)
@@ -469,13 +488,14 @@ impl ApiClient {
         self.call(Get, &path, None).await
     }
 
-    /// `change_collection_items`
+    /// `change_collection_items`: answers what it did, to be undone by `refile` of
+    /// [`Self::change_items`].
     pub async fn change_collection_items(
         &self,
         id: CollectionId,
         change: CollectionItemsChange,
-    ) -> Result<(), ClientError> {
-        self.call_empty(
+    ) -> Result<CollectionItemsChanged, ClientError> {
+        self.call(
             Patch,
             &format!("/api/collections/{id}/items"),
             json_body(&change)?,

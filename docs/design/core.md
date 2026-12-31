@@ -78,7 +78,7 @@ platform, and leaves rendering and navigation to each toolkit.
   item-delete <id>` calls it. `delete_items` (`POST /api/trash/delete`) takes an
   `ItemsDeletion` and answers the job's ID as `empty_trash` does, and `hoard-dev
   trash-delete BODY` sends it. `change_items` (`PATCH /api/items`) takes a
-  `SelectionChange`, a change of state or an edit, and `hoard-dev items-change BODY` sends
+  `SelectionChange`, a change of state, an edit or a filing, and `hoard-dev items-change BODY` sends
   it; `summarise_items` (`POST /api/items/summary`) takes a `SummaryRequest` and answers a
   `SelectionSummary`, and `hoard-dev items-summary BODY` prints it. The two media operations are not calls: `file_request` and
   `thumbnail_request` (`ThumbnailSize::Small` or `Large`, 256 or 512 pixels) build the
@@ -93,9 +93,10 @@ platform, and leaves rendering and navigation to each toolkit.
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items
   take `utc_offset` too. Those, `grid` and `search` take `sort` as the text
   `hoard_api::Sort` writes, and the developer client's `--sort` reads it with `Sort`'s
-  parse before it is sent. The developer client has a command for each call; a change with many
-  optional parts (`tag-change`, `collection-change`, `collection-items-change`,
-  `items-change`, `items-summary`, `trash-delete`, `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
+  parse before it is sent. `change_collection_items` answers the `CollectionItemsChanged`
+  that `refile` of `change_items` undoes. The developer client has a command for each call; a change with many
+  optional parts (`tag-change`, `collection-change`, `collections-move`,
+  `collection-items-change`, `items-change`, `items-summary`, `trash-delete`, `field-change`, `item-fields`) takes its body as JSON, and any command that fails with
   mistakes prints them. `item-tags` adds tags by ID with `--add <id>` and by name or
   alias with `--add-name <name>` (made when missing), so a tag named `1984` can be
   added; `commit` and `add` split `--tag` and `--tag-name` the same way. An answer
@@ -1285,6 +1286,9 @@ pub enum CollectionError {
 }
 ```
 
+- For `NameTaken` from a move, the library answers the ID of one of the collections in
+  `ApiError.collection`, which `ClientError::Refused` does not carry until
+  `vm-collections` adds it.
 - They are `PATCH /api/collections/{id}` for a rename, `PATCH /api/collections` for a
   move and its undo, and `POST /api/collections/delete`. Each answers once the
   library has; the shell's top-level collections and every grid of collections

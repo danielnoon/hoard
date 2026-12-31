@@ -290,7 +290,7 @@ Built from `design-gnome-tags`
 ([interaction.md](design/interaction.md#tags),
 [gnome-screens.md](design/gnome-screens.md#tags)):
 
-- [ ] `manage-tags` (medium; after `change-items`): `GET /api/tags?text=`, `PATCH
+- [x] `manage-tags` (medium; after `change-items`): `GET /api/tags?text=`, `PATCH
   /api/tags` with its `restore`, `POST /api/tags/delete`, what a `Tag` now answers
   (`own_item_count`, `in_use`, `child_count`) and `taken_by` in `name_taken`
   ([server.md](design/server.md#managing-tags)); the text range measured over 10,000

@@ -1188,7 +1188,7 @@ pub enum FilingError {
     NoLibrary, NoAnswer, NotAllowed,
     /// A collection named is no more.
     CollectionGone,
-    /// The item is gone, for one item's filing.
+    /// Text that is no item's ID, for one item's filing.
     Gone,
     TooMany, ResultChanged,
     /// Not where an order can be changed, or the library refused it.
@@ -1197,11 +1197,12 @@ pub enum FilingError {
 }
 ```
 
-- `file_selected` is `PATCH /api/items` with `file` or `unfile`; `file_item` is
-  `PATCH /api/collections/{id}/items`, and for a `Move` `PATCH /api/items` with
-  `file`, `out_of` and the one item, so that a move is one change whatever it holds
+- `file_selected` is `PATCH /api/items` with `file` or `unfile`, and `file_item` the
+  same of the one item, so that a move is one change whatever it holds
   ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md));
-  `undo_filing` is `refile` with what was answered.
+  `undo_filing` is `refile` with what was answered. The library passes over an item that
+  is no more, so filing one answers a `Filed` of 0, as for an item already there (owner,
+  2026-12-31).
 - **The order items are filed in** is the library's to find: `file` is sent with
   `order`, the grid the `Selected` was made in, so a selection stays a set of IDs
   (rule 1 of [a selection](#a-selection)) and still lands in the order its grid
@@ -1211,10 +1212,13 @@ pub enum FilingError {
 - **`Filing::Add` does not end the selection** and takes nothing out of it, as an
   edit does not. `Remove` and `Move` are the app's to end the mode for. The grids
   reload in place at the answer.
-- **The viewer** files the item it shows: `ItemViewer::file(collection: i64)` and
-  `unfile(collection: i64)`, by the rules of [an edit](#editing-an-item): sent in the
-  order made, the item read again after each, an edit already given carried through
-  a step. `Details::collections` holds only regular collections, as the library
+- **The viewer** files the item it shows: `ItemViewer::file(item: String, collection: i64)`
+  and `unfile(item: String, collection: i64)`, by the rules of
+  [an edit](#editing-an-item): sent in the order made, the item read again after each, an
+  edit already given carried through a step. They are `PATCH
+  /api/collections/{id}/items`. A collection taken out of goes from the details at once,
+  and one filed into shows with the read, as a tag does. A collection that is no more is
+  `Refused`. `Details::collections` holds only regular collections, as the library
   answers them, so no `DetailsCollection` says whether it is smart (issue #241).
 
 **An order changed by hand** is the grid's, which knows the neighbours.
@@ -1245,7 +1249,9 @@ impl GridModel {
 ```
 
 - **Shown at once.** The loaded tiles take their new places at the call; the grid
-  reloads in place at the answer, and at a refusal, which puts them back.
+  reloads in place at the answer, and at a refusal, which puts them back. With no answer
+  the tiles go back to where they were and the grid says `may_have_changed`, since the
+  library may have made the move and a reload would fail as well (owner, 2026-12-31).
 - A step is the library's to place, since the selected items need not be loaded or
   side by side: `move` with `keep` and `to`. `Earlier` gathers them before the item
   that precedes the first of them, `Later` after the item that follows the last of

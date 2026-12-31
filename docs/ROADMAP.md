@@ -74,7 +74,7 @@ in its own session; how many run at once is the owner's call.
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
 | `server-collections` | `file-items`, `arrange-collections` | `design-gnome-organising`, `server-selection` |
-| `core-collections` | `vm-filing`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
+| `core-collections` | `vm-filing`, `vm-item-order`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
 | `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
 | `server-tags` | `manage-tags`, `merge-tags` | `design-gnome-organising`, `server-selection` |
 | `core-tags` | `vm-tag-lists`, `vm-tag-commands` | `server-tags`, `core-selection` |
@@ -254,12 +254,14 @@ Built from `design-gnome-collections`
 - [x] `arrange-collections` (medium; after `file-items`): `PATCH /api/collections`
   with its `restore`, `POST /api/collections/delete`, and a collection's
   `collection_count`.
-- [ ] `vm-filing` (large; after `file-items` and `vm-selection-edits`): filing a
-  selection and one item with its undo, the viewer's `file` and `unfile`, and an
-  order changed by hand in a grid, shown at once
+- [ ] `vm-filing` (medium; after `file-items` and `vm-selection-edits`): filing a
+  selection and one item with its undo, and the viewer's `file` and `unfile`
   ([core.md](design/core.md#collections)); their commands in the developer client.
-  Large for tiles that move before the library answers and go back when it refuses.
-- [ ] `vm-collections` (medium; after `arrange-collections`): a collection's commands
+- [ ] `vm-item-order` (large; after `vm-filing`): the order of a regular collection's
+  items changed by hand in its grid (`place_items`, `step_items`), shown at once, with
+  a drop's undo ([core.md](design/core.md#collections)). Large for tiles that move
+  before the library answers and go back when it refuses.
+- [ ] `vm-collections` (medium; after `arrange-collections` and `vm-item-order`): a collection's commands
   (`collection`, `rename_collection`, `move_collections` with its undo,
   `delete_collections`) and the children's order changed by hand; their commands in
   the developer client.
@@ -276,7 +278,7 @@ Built from `design-gnome-collections`
   `gnome-selection-details`): Add to Collection… and Remove From Collection in the
   action bar and the tile's menu, the Collections section of the details' editing
   form, and their toasts with Undo.
-- [ ] `gnome-collections-drag` (large; after `gnome-filing`): dragging items, every
+- [ ] `gnome-collections-drag` (large; after `gnome-filing` and `vm-item-order`): dragging items, every
   target of theirs, resting to open, the Trash's row, files from outside
   onto a collection, and reordering by drop and by key. Large because it first
   confirms the drag source beside the rubber band, the drop between tiles and the

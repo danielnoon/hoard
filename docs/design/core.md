@@ -119,7 +119,8 @@ platform, and leaves rendering and navigation to each toolkit.
   ([decision 0066](../decisions/0066-gnome-details-are-edited-in-m2.md)). Changing an
   item's state (the Inbox, the Trash) is built (`vm-item-states`, `vm-viewer-run`): [An
   item's state](#an-items-state)
-  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). [Selection](#a-selection) and [a slideshow](#a-slideshow)'s sequence and timing, designed and not built,
+  ([decision 0081](../decisions/0081-gnome-acts-on-the-inbox-and-the-trash-in-m2.md)). [A selection](#a-selection)'s set of items is built (`vm-selection`);
+  its commands and edits, and [a slideshow](#a-slideshow)'s sequence and timing, designed and not built,
   are added in M3. Each comes after its design slice
   ([decision 0016](../decisions/0016-app-design-before-app-code.md)).
 - The tus client the upload queue drives (`hoard_core::uploads`): bounded chunks,
@@ -678,8 +679,12 @@ Designed for every app by `design-gnome-selection` on 2026-12-28
 [0108](../decisions/0108-a-selection-is-made-of-items.md),
 [0109](../decisions/0109-the-cores-grid-holds-the-selection.md) and
 [0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)),
-and **not built**: the signatures below are the design, and the slices that build them
-may change their spelling, not what they hold. GNOME is the first user
+and built in part. The selection itself is built (`vm-selection`,
+`hoard_core::grid::selection`): all of it up to "The commands" is as the code has it, but
+the second try of a range whose read failed. The commands and the edits are **not
+built**: their signatures are the design, and the slices that build them
+may change their spelling, not what they hold; of what they say of the grids, a notice of
+many and the `sensitive` of a tile and a viewer's item are built. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#selecting)). What it asks of the library is in
 [server.md](server.md#many-items-at-once).
 
@@ -704,7 +709,7 @@ pub struct SelectionState {
     /// The items of a range made over tiles that are not loaded are still being read.
     pub reading: bool,
     /// A range could not be read as the person made it, and was given up (rule 3).
-    /// True until the selection next changes.
+    /// True until the next call that changes the selection.
     pub range_lost: bool,
     /// What acting on a selection of this size takes.
     pub size: SelectionSize,
@@ -776,8 +781,10 @@ impl Selected {
 1. **As items.** Either a set of item IDs, or "everything" with a set of IDs taken
    out. Positions are how an app says what a person pointed at; nothing is kept as a
    position but a range whose items are not yet known (rule 3). With each ID the core
-   also keeps the position its tile had when it was picked, which says only in
-   what order [a slideshow](#a-slideshow) plays them.
+   also keeps the position its tile had when it was picked, which says in what order
+   [a slideshow](#a-slideshow) plays them, and until a range over tiles that are not
+   loaded has answered, which of them `count` is not to count twice, or not at all. The
+   last call that names an item decides, whatever the order in which ranges answer.
 2. **A loaded tile gives its ID at once.** `select` and `toggle` over loaded tiles
    change the set in the call, and the state tells the listeners.
 3. **A range over tiles that are not loaded is read.** The core asks the library for
@@ -785,7 +792,9 @@ impl Selected {
    with the snapshot of the grid as it stood at the call, less the departed before
    them as any range is. Until they answer, the range is held as asked: `selected_in`
    gives its positions as selected, `count` counts them, and `reading` is true. The
-   reads are carried through a reload and a new order, which they were asked before.
+   reads are carried through a reload and a new order, which they were asked before. A
+   grid reads one range at a time, and none that nothing waits for any more: its
+   selection has ended, and no `Selected` was taken of it.
    - **Its ends prove it.** Both ends of a range are tiles a person pointed at, so
      they are loaded and the core holds their IDs. The IDs read must begin with the
      one and end with the other. When they do not, the result moved between the call
@@ -804,7 +813,8 @@ impl Selected {
      item yet, and tiles that are not loaded are passed over.
    - **After a new order** the positions of a range still being read are other items':
      `selected_in` gives them no more, and `count` goes on counting them.
-   - **A read that fails** is tried again once, when the selection is acted on, at
+   - **A read that fails** leaves the range held as asked, with `reading` false. It is
+     tried again once (not built), when the selection is acted on, at
      the same positions and under the same proof. When it fails again the range is
      given up in the same way and the command answers `NoAnswer`.
    - **A tile taken out of a range still being read** is remembered by its ID, which
@@ -814,7 +824,10 @@ impl Selected {
    item's position but the loaded tiles taken out. It reads nothing and waits for
    nothing, so a platform's list can ask it for every range it draws. It asks again when
    `version` or `tiles_version` has risen: a tile that loads may be of a selected item.
-5. **`count`** is the set's size and the positions still being read; or the grid's
+   `version` rises when a range becomes its items or is given up, too, and goes on from
+   one selection of the grid to the next. A departed tile is never given.
+5. **`count`** is the set's size and the positions still being read, less the items
+   picked at the positions of a range that takes them out; or the grid's
    item count, the departed not counted, less the IDs taken out. An item that left the result since it was
    picked, by another device's doing, is still counted: the library passes it over
    and the answer gives the number changed.
@@ -823,7 +836,9 @@ impl Selected {
    `SomeOrUnknown` otherwise. A tile read again brings its item's value up to date.
 7. **It lasts** through a reload, whoever asked for it, a new order, and a viewer
    opened and closed over the grid. It ends with `end_selecting`, with a new search
-   text or scope, with the end of a search, and when the model is dropped.
+   text or scope, with the end of a search, and when the model is dropped. One begun while
+   a new search's first read is out is of the items still shown, and ends when the
+   results take their place.
 8. **Its size** is `TooMany` for a set of more IDs than a request can name
    (`hoard_api::SELECTION_IDS`), the positions still being read counted; `BeyondUndo`
    for "everything" in a grid of more items than that; `Fits` otherwise. "Everything"
@@ -832,7 +847,9 @@ impl Selected {
 9. **What this device takes out of the result leaves the selection.** When a command
    of this device on one item is answered well and takes an item out of the grid (as
    [An item's state](#an-items-state) says an item leaves), that item's ID leaves the
-   set, and the set of those taken out of "everything".
+   set, and the set of those taken out of "everything", loaded or not. A range read that
+   answers later does not bring it back. The count of "everything" follows the grid's, and
+   so the reload the command brings.
 10. **Everything means the grid as it was last read.** `selected()` of "everything"
     takes the grid's place or search, its sort and its present snapshot, and for a
     smart collection the query the grid was read by, so what the last reload brought
@@ -2975,7 +2992,10 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `search` (its `answer` and `results_shown`, the tiles being a search's results:
   from the first answer installed for a search until it ends; false while a search's
   text has never been good, when the tiles are still the place's; GNOME waits for
-  `results_shown` before showing a search's grid, 2026-12-11). `GridStatus` is `Loading`,
+  `results_shown` before showing a search's grid, 2026-12-11), `selection`
+  ([A selection](#a-selection)) and `unseen` (in the Trash, for someone who may empty it:
+  it holds items hidden from them, as the last answer of its items said; false elsewhere).
+  `GridStatus` is `Loading`,
   `Ready`, `Empty { kind }` (`Library` for All, `Place` for any other) or `Failed {
   reason, can_retry }`; the reason is `NoAnswer`, `Gone` (404), `NotAllowed` (403),
   `DeviceRevoked` (401), `SavedQueryWrong` (`invalid_query` from a smart collection),
@@ -3088,7 +3108,7 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     `Waiting`, `Child { child }` (`id`, `name`, `kind`: regular, smart, tag or `Other`,
     `item_count`) or `Item { item }`
     (`id`, `kind`, `title` or else the file name, `duration_ms`, `page_count`, `has_original`,
-    `thumbnail`
+    `sensitive`, `thumbnail`
     as the `HttpRequest`s of the 256 and 512 pixel thumbnails that `thumbnail_request`
     builds, which the app's image loader sends, and `sort_value`), fewer than `count` past
     the end, and all `Waiting` while the counts are not known. `tiles_version` rises
@@ -3189,7 +3209,7 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   page's version with `original: true`, the
   [original](data-model.md#items-and-their-files) kept beside its conversion, for Open
   Original in Another App; `None` when the page has none, from a grid's tile and until
-  read; and with `in_inbox` and `trashed`, each `None` until read and then what the
+  read; and with `in_inbox`, `trashed` and `sensitive`, each `None` until read and then what the
   library holds. For one item it is `None` until read. `type_name` is from a table of the media
   types the probe knows, the convertible formats' included (PNG, JPEG, JPEG XL, HEIC,
   HEIF, TIFF, ICO, Matroska, ...), else the file name's extension: named for the
@@ -3202,7 +3222,7 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   `Loading`, `Ready`, `Failed { reason, can_retry }` (the grid's `GridFailure`),
   `Gone` (a 404) or `Trashed` (the item in the Trash where the grid is not the Trash, a
   viewer of one item included: `item` keeps its id, kind, title and thumbnail, with
-  `in_inbox` and `trashed` as read, and has no file, attachments or original, and
+  `in_inbox`, `trashed` and `sensitive` as read, and has no file, attachments or original, and
   `details` are `None`). `details`
   are `Details { title, description, tags, collections, fields, files }` read with the
   item: tags and collections with their id, name and path (`PathStep`s), the collections
@@ -3263,7 +3283,7 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     stepped over are not read. A read counts from when it is wanted: the answer to one
     begun before an edit's answer is dropped while the read after it still waits.
   - **What may have changed.** The viewer holds its own `Subscription` to the library's
-    shared stream. An `items_changed` naming the current item, `reset`, and a
+    shared stream. An `items_changed` naming the current item or of many, `reset`, and a
     `tags_changed`, `collections_changed`, `fields_changed` or `me_changed` read it again
     and replace its file and details in place; a failure of that read leaves what is
     shown, and the read stays owed: it is made again at the stream's next event or change

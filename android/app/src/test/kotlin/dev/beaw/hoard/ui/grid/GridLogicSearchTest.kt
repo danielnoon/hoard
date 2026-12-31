@@ -119,6 +119,7 @@ class GridLogicSearchTest {
         place, name, emptyList(), null, 0uL, 0uL, status, null, null, emptyList(),
         false, false, false, false, 0uL, true, scoped,
         SearchView("x", everywhere || !scoped, QueryCheck(QueryState.GOOD, emptyList()), SearchAnswer.RESULTS, true),
+        null, false,
     )
 
     private fun unanswered(status: GridStatus, answer: SearchAnswer) = searched(Place.Inbox, null, true, false, status).let {

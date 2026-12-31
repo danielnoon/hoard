@@ -137,6 +137,7 @@ class SearchLogicTest {
         place, name, emptyList(), null, 0uL, 3uL, status, null, null, emptyList(),
         false, false, false, refreshing, 0uL, true, scoped,
         if (searching) SearchView("x", everywhere, check, answer, answer == SearchAnswer.RESULTS) else null,
+        null, false,
     )
 
     private val ready = GridStatus.Ready

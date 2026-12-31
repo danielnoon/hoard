@@ -122,10 +122,10 @@ and notices of many.
 
 ## State
 
-Approved by the owner, 2026-12-30. Steps 1 to 7 are built in the core, with the pure rules
-and the random sequences tested (`grid/selection/tests.rs`).
+Approved by the owner, 2026-12-30. Every step is built: the core with the pure rules
+and the random sequences tested (`grid/selection/tests.rs`) and against a server
+(`tests/selection.rs`), the apps' literals, the documents.
 
 ## Next step
 
-Step 8 (the apps' literals), then the tests against a server (`tests/selection.rs`), then
-the documents.
+The tests of both apps run locally once, then the report.

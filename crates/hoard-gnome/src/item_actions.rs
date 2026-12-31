@@ -381,6 +381,7 @@ mod tests {
             original,
             in_inbox: None,
             trashed: None,
+            sensitive: None,
         }
     }
 

@@ -37,7 +37,7 @@ fn joined(mut runs: Runs) -> Runs {
     joined
 }
 
-fn without(runs: &Runs, taken: &Runs) -> Runs {
+fn without(runs: &[Range<u64>], taken: &[Range<u64>]) -> Runs {
     let mut left = Runs::new();
     for run in runs {
         let mut from = run.start;
@@ -55,12 +55,12 @@ fn without(runs: &Runs, taken: &Runs) -> Runs {
     left
 }
 
-fn contains(runs: &Runs, at: u64) -> bool {
+fn contains(runs: &[Range<u64>], at: u64) -> bool {
     let next = runs.partition_point(|run| run.end <= at);
     runs.get(next).is_some_and(|run| run.start <= at)
 }
 
-fn length(runs: &Runs) -> u64 {
+fn length(runs: &[Range<u64>]) -> u64 {
     runs.iter().map(|run| run.end - run.start).sum()
 }
 
@@ -222,13 +222,13 @@ impl Selection {
 
     /// Takes positions of the present order from the ranges that covered them: for good, or
     /// for as long as the range `by` stands.
-    fn cover(&mut self, runs: &Runs, by: Option<u64>) {
+    fn cover(&mut self, runs: &[Range<u64>], by: Option<u64>) {
         for range in &mut self.unread {
             if range.read.order != self.order || runs.is_empty() {
                 continue;
             }
             match by {
-                Some(by) => range.covered.push((by, runs.clone())),
+                Some(by) => range.covered.push((by, runs.to_vec())),
                 None => range.asked = without(&range.asked, runs),
             }
             range.follow();
@@ -306,7 +306,8 @@ impl Selection {
         let was = (self.named.insert(id, named)).is_some_and(|named| named.held);
         let covered = at.is_some_and(|at| self.covering(at).is_some());
         if let Some(at) = at {
-            self.cover(&vec![at..at + 1], None);
+            let tile = at..at + 1;
+            self.cover(&[tile], None);
         }
         self.recount();
         was || covered || (self.everything && at.is_some())
@@ -510,7 +511,7 @@ impl Data {
             .collect();
         let known = departed.iter().chain(picked.iter().map(|tile| &tile.at));
         let known = joined(known.map(|at| *at..at + 1).collect());
-        let runs = without(&vec![span.clone()], &known);
+        let runs = without(std::slice::from_ref(&span), &known);
         if runs.is_empty() {
             return None;
         }
@@ -573,7 +574,7 @@ impl Data {
         }
         let mut selected = joined(named);
         if selection.everything {
-            selected = without(&vec![window.clone()], &selected);
+            selected = without(std::slice::from_ref(&window), &selected);
         }
         let departed = self.departed.range(window).map(|(at, _)| *at..at + 1);
         (without(&selected, &joined(departed.collect())).iter())

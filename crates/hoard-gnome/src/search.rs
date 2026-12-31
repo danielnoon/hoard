@@ -386,6 +386,8 @@ mod tests {
                 answer: SearchAnswer::Results,
                 results_shown: true,
             }),
+            selection: None,
+            unseen: false,
         }
     }
 

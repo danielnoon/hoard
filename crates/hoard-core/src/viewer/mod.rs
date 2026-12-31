@@ -34,15 +34,15 @@ mod tests;
 
 use edit::{Change, Effect};
 pub use edit::{
-    EditError, SelectionEdit, ValueProblem, add_tag_change, change_for, check_tag_name, field_kind, link_of,
-    remove_tag_change,
+    EditError, SelectionEdit, ValueProblem, add_tag_change, change_for, check_tag_name, field_kind,
+    link_of, remove_tag_change,
 };
+pub(crate) use records::settable_fields;
 pub use records::{
     Details, DetailsCollection, DetailsField, DetailsFiles, DetailsOriginal, DetailsTag,
     DetailsValue, FieldKind, ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerOriginal,
     ViewerState, ViewerStatus, details_fields,
 };
-pub(crate) use records::settable_fields;
 
 /// Told the state when it is first watched and after each change. Called on a core
 /// thread, one call at a time, never with a lock of the view-model held. A state may be
@@ -624,11 +624,7 @@ impl states::Observer for Inner {
         }
     }
 
-    fn selection_edited(
-        self: Arc<Self>,
-        library: &(String, i64),
-        done: Option<&SelectionChanged>,
-    ) {
+    fn selection_edited(self: Arc<Self>, library: &(String, i64), done: Option<&SelectionChanged>) {
         if *library == self.key {
             self.selection_changed(done);
         }

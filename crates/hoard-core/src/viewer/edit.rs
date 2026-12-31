@@ -267,12 +267,21 @@ pub fn remove_tag_change(tag: i64) -> ItemTagsChange {
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum SelectionEdit {
     /// Gives the items a tag there is, or one by a name, which is made when there is none.
-    AddTag { tag: TagToAdd },
-    RemoveTag { tag: i64 },
+    AddTag {
+        tag: TagToAdd,
+    },
+    RemoveTag {
+        tag: i64,
+    },
     /// Sets a field by its key: a built-in one a person sets (`rating`, `artist`, `album`,
     /// `source`, `date`) or a custom field.
-    SetField { key: String, value: DetailsValue },
-    ClearField { key: String },
+    SetField {
+        key: String,
+        value: DetailsValue,
+    },
+    ClearField {
+        key: String,
+    },
 }
 
 impl SelectionEdit {

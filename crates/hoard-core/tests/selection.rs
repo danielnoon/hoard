@@ -6,14 +6,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionId, CollectionItemsChange, DeviceChange, Everything, FieldValue, InviteRequest,
-    ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, NewCollection, NewTag, Role,
-    Selection, SelectionChange, SmartQuery, TagId, UserChange, Within,
+    CollectionId, CollectionItemsChange, DeviceChange, Everything, FieldChange, FieldEdit, FieldId,
+    FieldType, FieldValue, InviteRequest, ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange,
+    NewCollection, NewField, NewTag, Role, Selection, SelectionChange, SmartQuery, TagChange,
+    TagChoice, TagId, UserChange, Within,
 };
 use hoard_core::api::{ApiClient, GridPlace};
 use hoard_core::grid::{
-    GridModel, GridOrder, GridSearch, GridState, GridStatus, Run, Selected, SelectedSensitive,
-    SelectionSize, SelectionState, Tile,
+    GridListener, GridModel, GridOrder, GridSearch, GridState, GridStatus, Held, Run, Selected,
+    SelectedSensitive, SelectionSize, SelectionState, SelectionSummary, SelectionSummaryState,
+    Tile,
 };
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient, HANG};
@@ -22,10 +24,13 @@ use hoard_core::listener::ListenerError;
 use hoard_core::query::TextUnits;
 use hoard_core::secrets::MemorySecretStore;
 use hoard_core::shell::{
-    Place, ShellConnection, ShellListener, ShellModel, ShellState, StateChange, StateError,
+    Edited, Place, ShellConnection, ShellListener, ShellModel, ShellState, StateChange, StateError,
     TrashEmptying,
 };
-use hoard_core::viewer::ViewerStatus;
+use hoard_core::upload_queue::TagToAdd;
+use hoard_core::viewer::{
+    DetailsValue, EditError, FieldKind, SelectionEdit, ValueProblem, ViewerStatus,
+};
 
 mod support;
 use support::scratch::Scratch;
@@ -1330,5 +1335,758 @@ async fn the_trash_is_read_again_at_the_end_of_a_purge_that_no_notice_told_of() 
     drop(viewer);
     until("the grid is read from its start", || reads() > before).await;
     until("nothing is hidden", || !trash.state().unseen).await;
+    harness.stop().await;
+}
+
+/// The path of the summary of a selection.
+const SUMMARY: &str = "/api/items/summary";
+
+/// What [`marked`] gives the items of [`places`].
+struct Marks {
+    places: Places,
+    ink: TagId,
+    mood: FieldId,
+}
+
+fn text(value: &str) -> FieldValue {
+    FieldValue::Text(value.into())
+}
+
+async fn set(owner: &ApiClient, items: &[u64], key: &str, value: Option<FieldValue>) {
+    let change = SelectionChange {
+        of: Some(Selection::Items(items.iter().copied().map(id).collect())),
+        field: Some(FieldEdit {
+            key: key.into(),
+            value,
+        }),
+        ..Default::default()
+    };
+    owner.change_items(change).await.unwrap();
+}
+
+async fn give(owner: &ApiClient, items: &[u64], tag: TagId) {
+    let change = SelectionChange {
+        of: Some(Selection::Items(items.iter().copied().map(id).collect())),
+        add_tag: Some(TagChoice::Id(tag)),
+        ..Default::default()
+    };
+    owner.change_items(change).await.unwrap();
+}
+
+/// Files the items of [`filled`] as [`places`] does. Every one of them, and the one more,
+/// has the tag `ink`, under `art`, the rating 4, the source and the mood `calm`; the first
+/// two alone have an artist, and none an album.
+async fn marked(harness: &Harness, count: u64) -> Marks {
+    let owner = harness.owner();
+    let places = places(harness, count).await;
+    let tag = async |name: &str, parent| {
+        let new = NewTag {
+            name: name.into(),
+            parent,
+        };
+        owner.make_tag(new).await.unwrap().id
+    };
+    let art = tag("art", None).await;
+    let ink = tag("ink", Some(art)).await;
+    let mood = NewField {
+        key: "mood".into(),
+        name: "Mood".into(),
+        r#type: FieldType::Choice,
+        choices: vec!["calm".into(), "wild".into()],
+    };
+    let mood = owner.define_field(mood).await.unwrap().id;
+    let all: Vec<u64> = (1..=count + 1).collect();
+    give(&owner, &all, ink).await;
+    set(&owner, &all, "rating", Some(FieldValue::Integer(4))).await;
+    set(&owner, &all, "source", Some(text("example.org/a"))).await;
+    set(&owner, &all, "mood", Some(text("calm"))).await;
+    set(&owner, &[1, 2], "artist", Some(text("Ann"))).await;
+    Marks { places, ink, mood }
+}
+
+/// The grid of `place`, or of the search for the items' title in it.
+async fn grid_of(desktop: &Desktop, place: Place, search: bool) -> Arc<GridModel> {
+    let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    if search {
+        let search = GridSearch {
+            text: "title:red".into(),
+            everywhere: true,
+        };
+        grid.set_search(Some(search)).unwrap();
+        until("the search is shown", || {
+            let state = grid.state();
+            state.search.is_some_and(|search| search.results_shown)
+        })
+        .await;
+    }
+    let folders = grid.state().children_count.unwrap_or(0);
+    shown(&grid, folders).await;
+    grid
+}
+
+/// The kinds of grid a selection is made in; true for a search.
+fn kinds(places: &Places) -> [(Place, bool); 5] {
+    [
+        (Place::All, false),
+        (Place::Tag { id: places.tag.0 }, false),
+        (
+            Place::Collection {
+                id: places.collection.0,
+            },
+            false,
+        ),
+        (Place::Collection { id: places.smart.0 }, false),
+        (Place::All, true),
+    ]
+}
+
+/// The position of the item `n`, which is loaded.
+fn at(grid: &GridModel, n: u64) -> u64 {
+    let wanted = id(n).to_string();
+    let state = grid.state();
+    let tiles = grid.tiles(0, state.children_count.unwrap() + state.item_count.unwrap());
+    let is = |tile: &Tile| matches!(tile, Tile::Item { item } if item.id == wanted);
+    tiles.iter().position(is).expect("it is loaded") as u64
+}
+
+/// Selects the items `items`, or with `everything` all but them.
+fn pick(grid: &GridModel, items: &[u64], everything: bool) {
+    grid.end_selecting();
+    if everything {
+        grid.select_all();
+    }
+    for n in items {
+        let at = at(grid, *n);
+        grid.select(at, at, !everything);
+    }
+}
+
+fn summary_state(grid: &GridModel) -> SelectionSummaryState {
+    selection(grid).summary
+}
+
+/// Waits until the summary is `Ready` and `ok`.
+async fn summary(
+    grid: &GridModel,
+    what: &str,
+    ok: impl Fn(&SelectionSummary) -> bool,
+) -> SelectionSummary {
+    let ready = || match summary_state(grid) {
+        SelectionSummaryState::Ready { summary } if ok(&summary) => Some(summary),
+        _ => None,
+    };
+    until(what, || ready().is_some()).await;
+    ready().expect("it stays so")
+}
+
+fn tags(summary: &SelectionSummary) -> Vec<&str> {
+    summary.tags.iter().map(|tag| &*tag.name).collect()
+}
+
+fn held(summary: &SelectionSummary, key: &str) -> Held {
+    let mut fields = summary.fields.iter();
+    let field = fields.find(|field| field.key == key).expect(key);
+    field.held.clone()
+}
+
+fn same_text(value: &str) -> Held {
+    Held::Same {
+        value: DetailsValue::Text {
+            value: value.into(),
+        },
+    }
+}
+
+/// Watches a grid, and keeps each summary its states gave.
+#[derive(Default)]
+struct Summaries(Mutex<Vec<SelectionSummaryState>>);
+
+impl GridListener for Summaries {
+    fn on_change(&self, state: GridState) -> Result<(), ListenerError> {
+        let summary = state.selection.map(|selection| selection.summary);
+        self.0.lock().unwrap().extend(summary);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_summary_says_what_the_selected_have_in_common_in_every_kind_of_grid() {
+    const COUNT: u64 = 8;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let marks = marked(&harness, COUNT).await;
+    let desktop = desktop(&harness).await;
+    for (place, search) in kinds(&marks.places) {
+        let grid = grid_of(&desktop, place, search).await;
+        let items = grid.state().item_count.unwrap();
+        for everything in [false, true] {
+            let what = format!("{place:?}, {search}, {everything}");
+            // The two with an artist, or everything but one of them.
+            pick(&grid, if everything { &[1] } else { &[1, 2] }, everything);
+            assert_eq!(summary_state(&grid), SelectionSummaryState::None, "{what}");
+            grid.summarise_selection(true);
+            assert_ne!(summary_state(&grid), SelectionSummaryState::None);
+            let summary = summary(&grid, &what, |_| true).await;
+            let count = if everything { items - 1 } else { 2 };
+            assert_eq!(summary.count, count, "{what}");
+            // The one that is only in the others has no `sketch`.
+            let filed = !everything || items == COUNT;
+            let carried: &[&str] = if filed { &["ink", "sketch"] } else { &["ink"] };
+            assert_eq!(tags(&summary), carried, "{what}");
+            let path: Vec<&str> = (summary.tags[0].path.iter())
+                .map(|step| &*step.name)
+                .collect();
+            assert_eq!(path, ["art"]);
+            let artist = match everything {
+                true => Held::Mixed,
+                false => same_text("Ann"),
+            };
+            let rating = DetailsValue::Rating { value: 4 };
+            let calm = DetailsValue::Choice {
+                name: "calm".into(),
+            };
+            let rows = [
+                ("rating", FieldKind::Rating, Held::Same { value: rating }),
+                ("artist", FieldKind::Text, artist),
+                ("album", FieldKind::Text, Held::None),
+                ("source", FieldKind::Text, same_text("example.org/a")),
+                ("date", FieldKind::Date, Held::None),
+                ("mood", FieldKind::Choice, Held::Same { value: calm }),
+            ];
+            let answered = summary.fields.iter();
+            let answered: Vec<_> = answered
+                .map(|field| (&*field.key, field.kind, field.held.clone()))
+                .collect();
+            assert_eq!(answered, rows, "{what}");
+            let (source, mood) = (&summary.fields[3], &summary.fields[5]);
+            assert_eq!(source.link.as_deref(), Some("https://example.org/a"));
+            assert_eq!(mood.name.as_deref(), Some("Mood"));
+            assert_eq!(mood.choices, ["calm", "wild"]);
+            grid.summarise_selection(false);
+            assert_eq!(summary_state(&grid), SelectionSummaryState::None);
+        }
+        grid.summarise_selection(true);
+        grid.end_selecting();
+        grid.select_all();
+        assert_eq!(summary_state(&grid), SelectionSummaryState::None);
+    }
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_summary_is_read_again_at_every_change_and_stays_shown_meanwhile() {
+    const COUNT: u64 = 8;
+    let mut harness = filled(Harness::start().await, COUNT).await;
+    let marks = marked(&harness, COUNT).await;
+    let desktop = desktop(&harness).await;
+    let link = InviteRequest {
+        name: "Ada".into(),
+        role: Role::Admin,
+    };
+    let link = harness.owner().invite(link).await.unwrap().link;
+    let dir = Scratch::new();
+    let phone = core_in(&dir, &harness, None).await;
+    phone.pair(link, "Phone".into()).await.unwrap();
+    let other = phone.active_client().unwrap();
+    let shell = desktop.core.shell();
+    let grid = grid_of(&desktop, Place::All, false).await;
+    until("the stream is open", || {
+        desktop.open.load(Ordering::SeqCst) > 0
+    })
+    .await;
+    pick(&grid, &[1, 2], false);
+    grid.summarise_selection(true);
+    summary(&grid, "the first", |_| true).await;
+
+    grid.toggle(at(&grid, 3));
+    assert_eq!(summary_state(&grid), SelectionSummaryState::Reading);
+    let three = summary(&grid, "of the three", |summary| summary.count == 3).await;
+    assert_eq!(held(&three, "artist"), Held::Mixed);
+
+    let seen = Arc::new(Summaries::default());
+    let watch = grid.watch(seen.clone());
+    // This device's edit over a selection.
+    let edit = SelectionEdit::SetField {
+        key: "artist".into(),
+        value: DetailsValue::Text { value: "Bo".into() },
+    };
+    let of = grid.selected().unwrap();
+    assert_eq!(shell.edit_selected(of, edit).await.unwrap().count(), 3);
+    summary(&grid, "the edit", |now| {
+        held(now, "artist") == same_text("Bo")
+    })
+    .await;
+    // Another device's change of an item.
+    let album = ItemFieldsChange {
+        set: vec![ItemFieldSet {
+            key: "album".into(),
+            value: text("Tides"),
+        }],
+        clear: Vec::new(),
+    };
+    other.change_item_fields(id(2), album).await.unwrap();
+    summary(&grid, "another's change", |now| {
+        held(now, "album") == Held::Mixed
+    })
+    .await;
+    // A change of the tags.
+    let renamed = TagChange {
+        name: Some("pen".into()),
+        ..Default::default()
+    };
+    other.change_tag(marks.ink, renamed).await.unwrap();
+    summary(&grid, "the tag", |now| tags(now) == ["pen", "sketch"]).await;
+    // Of the fields.
+    let renamed = FieldChange {
+        name: Some("Humour".into()),
+        ..Default::default()
+    };
+    other.change_field(marks.mood, renamed).await.unwrap();
+    summary(&grid, "the field", |now| {
+        now.fields[5].name.as_deref() == Some("Humour")
+    })
+    .await;
+    // And what no notice tells of, at the reset that follows.
+    harness.pause().await;
+    harness.resume().await;
+    (harness.state.database)
+        .write(|tx| tx.execute("UPDATE items SET rating = 5", []))
+        .await
+        .expect("the ratings are set");
+    let five = Held::Same {
+        value: DetailsValue::Rating { value: 5 },
+    };
+    summary(&grid, "the reset", |now| held(now, "rating") == five).await;
+    grid.unwatch(watch);
+    let seen = seen.0.lock().unwrap();
+    let ready = |seen: &SelectionSummaryState| matches!(seen, SelectionSummaryState::Ready { .. });
+    assert!(seen.iter().all(ready), "{seen:?}");
+    drop(seen);
+    harness.stop().await;
+}
+
+/// How many summaries were asked for.
+fn summaries_sent(desktop: &Desktop) -> usize {
+    let urls = desktop.urls.lock().unwrap();
+    urls.iter()
+        .filter(|url| **url == format!("POST {SUMMARY}"))
+        .count()
+}
+
+#[tokio::test]
+async fn an_answer_from_before_an_edits_is_never_shown() {
+    let harness = filled(Harness::local_only(0).await, 8).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    // No notice comes.
+    let _opens = desktop.gate.hold_opens();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    let seen = Arc::new(Summaries::default());
+    grid.watch(seen.clone());
+    let reads = desktop.gate.hold(HttpMethod::Post, SUMMARY, At::Answer);
+    grid.select(0, 1, true);
+    grid.summarise_selection(true);
+    // The library has answered with no tag, and the grid has not heard.
+    reads.reached(1).await;
+    let edit = SelectionEdit::AddTag {
+        tag: TagToAdd::New { name: "ink".into() },
+    };
+    let done = shell.edit_selected(grid.selected().unwrap(), edit).await;
+    assert_eq!(done.unwrap().tag().unwrap().name, "ink");
+    assert_eq!(summaries_sent(&desktop), 1, "one at a time");
+    reads.release();
+    reads.reached(2).await;
+    assert_eq!(summary_state(&grid), SelectionSummaryState::Reading);
+    reads.open();
+    summary(&grid, "after the edit", |now| tags(now) == ["ink"]).await;
+    let seen = seen.0.lock().unwrap();
+    let bare = |seen: &SelectionSummaryState| matches!(seen, SelectionSummaryState::Ready { summary } if summary.tags.is_empty());
+    assert!(!seen.iter().any(bare), "{seen:?}");
+    drop(seen);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_summary_that_cannot_be_read_is_failed_until_it_is_tried_again() {
+    let harness = filled(Harness::local_only(0).await, 600).await;
+    let desktop = desktop(&harness).await;
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    let failed = SelectionSummaryState::Failed { can_retry: true };
+    let fails = |path: &str| *desktop.fail_once.lock().unwrap() = Some(path.into());
+    let is_failed = async || until("it failed", || summary_state(&grid) == failed).await;
+
+    grid.select(0, 4, true);
+    for path in ["/api/fields", SUMMARY] {
+        fails(path);
+        grid.summarise_selection(true);
+        is_failed().await;
+        grid.retry_summary();
+        assert_eq!(summary_state(&grid), SelectionSummaryState::Reading);
+        summary(&grid, path, |now| now.count == 5).await;
+        grid.summarise_selection(false);
+    }
+
+    grid.summarise_selection(true);
+    fails(ALL);
+    grid.select(300, 349, true);
+    is_failed().await;
+    // A range that fails again is still held as asked.
+    fails(ALL);
+    grid.retry_summary();
+    is_failed().await;
+    let state = selection(&grid);
+    assert_eq!((state.count, state.range_lost), (55, false));
+    grid.retry_summary();
+    summary(&grid, "with the range", |now| now.count == 55).await;
+    harness.stop().await;
+}
+
+/// What an edit may change of an item.
+#[derive(Debug, Clone, PartialEq)]
+struct Marked {
+    tags: BTreeSet<TagId>,
+    rating: Option<u8>,
+    mood: Option<FieldValue>,
+}
+
+/// Every item's, of the `count` there are, by its number.
+async fn all_marked(owner: &ApiClient, count: u64) -> BTreeMap<u64, Marked> {
+    let mut all = BTreeMap::new();
+    for n in 1..=count {
+        let item = owner.item(id(n)).await.unwrap();
+        let mut fields = item.fields.into_iter();
+        let marked = Marked {
+            tags: item.tags.iter().map(|tag| tag.id).collect(),
+            rating: item.rating,
+            mood: fields
+                .find(|field| field.key == "mood")
+                .map(|field| field.value),
+        };
+        all.insert(n, marked);
+    }
+    all
+}
+
+#[tokio::test]
+async fn each_edit_is_of_the_selection_alone_in_every_kind_of_grid_and_undone_exactly() {
+    const COUNT: u64 = 8;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let marks = marked(&harness, COUNT).await;
+    let owner = harness.owner();
+    // One that some have, and values that differ.
+    let some = NewTag {
+        name: "some".into(),
+        parent: None,
+    };
+    let some = owner.make_tag(some).await.unwrap().id;
+    give(&owner, &[2, 5], some).await;
+    set(&owner, &[3], "rating", Some(FieldValue::Integer(2))).await;
+    set(&owner, &[4], "rating", None).await;
+    set(&owner, &[3], "mood", Some(text("wild"))).await;
+    set(&owner, &[4], "mood", None).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let calm = DetailsValue::Choice {
+        name: "Calm".into(),
+    };
+    let key = |key: &str| key.to_owned();
+    let edits = [
+        SelectionEdit::AddTag {
+            tag: TagToAdd::Existing { id: some.0 },
+        },
+        SelectionEdit::AddTag {
+            tag: TagToAdd::New { name: "new".into() },
+        },
+        SelectionEdit::RemoveTag { tag: marks.ink.0 },
+        SelectionEdit::SetField {
+            key: key("rating"),
+            value: DetailsValue::Rating { value: 4 },
+        },
+        SelectionEdit::ClearField { key: key("Rating") },
+        SelectionEdit::SetField {
+            key: key("mood"),
+            value: calm,
+        },
+        SelectionEdit::ClearField { key: key("mood") },
+    ];
+    for (place, search) in kinds(&marks.places) {
+        let grid = grid_of(&desktop, place, search).await;
+        let members = grid.state().item_count.unwrap();
+        for everything in [false, true] {
+            for edit in &edits {
+                let what = format!("{edit:?} in {place:?}, {search}, {everything}");
+                let picked: &[u64] = if everything { &[1] } else { &[2, 3, 4] };
+                pick(&grid, picked, everything);
+                let chosen = |n: &u64| *n <= members && picked.contains(n) != everything;
+                let before = all_marked(&owner, COUNT + 1).await;
+                let state = selection(&grid);
+                let of = grid.selected().unwrap();
+                let done = shell.edit_selected(of, edit.clone()).await.expect(&what);
+                let tag = done.tag();
+                let mut expected = before.clone();
+                for (_, marked) in expected.iter_mut().filter(|(n, _)| chosen(n)) {
+                    match edit {
+                        SelectionEdit::AddTag { .. } => {
+                            marked.tags.insert(TagId(tag.as_ref().unwrap().id));
+                        }
+                        SelectionEdit::RemoveTag { tag } => {
+                            marked.tags.remove(&TagId(*tag));
+                        }
+                        SelectionEdit::SetField { key, .. } if key == "mood" => {
+                            marked.mood = Some(text("calm"));
+                        }
+                        SelectionEdit::SetField { .. } => marked.rating = Some(4),
+                        SelectionEdit::ClearField { key } if key == "mood" => marked.mood = None,
+                        SelectionEdit::ClearField { .. } => marked.rating = None,
+                    }
+                }
+                assert_eq!(all_marked(&owner, COUNT + 1).await, expected, "{what}");
+                let differ = expected.iter().filter(|(n, now)| before[n] != **now);
+                let differ = differ.count() as u64;
+                assert!(differ > 0);
+                assert_eq!((done.count(), done.can_undo()), (differ, true), "{what}");
+                let tag = tag.map(|tag| (tag.name, tag.path.len()));
+                let named = match edit {
+                    SelectionEdit::AddTag {
+                        tag: TagToAdd::Existing { .. },
+                    } => Some(("some".to_owned(), 0)),
+                    SelectionEdit::AddTag { .. } => Some(("new".to_owned(), 0)),
+                    SelectionEdit::RemoveTag { .. } => Some(("ink".to_owned(), 1)),
+                    _ => None,
+                };
+                assert_eq!(tag, named, "{what}");
+                let now = selection(&grid);
+                assert_eq!((now.count, now.version), (state.count, state.version));
+                assert_eq!(shell.undo_edit(done).await, Ok(differ), "{what}");
+                assert_eq!(all_marked(&owner, COUNT + 1).await, before, "{what}");
+            }
+        }
+    }
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_grid_is_read_again_in_place_at_an_edits_answer_and_keeps_what_was_picked() {
+    const COUNT: u64 = 30;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let places = places(&harness, COUNT).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    // No notice comes.
+    let _opens = desktop.gate.hold_opens();
+    let grid = grid_of(&desktop, Place::Tag { id: places.tag.0 }, false).await;
+    pick(&grid, &[3, 4, 5], false);
+    let edit = SelectionEdit::RemoveTag { tag: places.tag.0 };
+    let of = grid.selected().unwrap();
+    let done = shell.edit_selected(of, edit).await.unwrap();
+    until("they left the grid", || {
+        grid.state().item_count == Some(COUNT - 3)
+    })
+    .await;
+    assert_eq!(selection(&grid).count, 3);
+    let of = grid.selected().unwrap();
+    assert!([3, 4, 5].iter().all(|n| holds(&of, *n)));
+    assert_eq!(shell.undo_edit(done).await, Ok(3));
+    harness.stop().await;
+}
+
+fn editing(
+    shell: &Arc<ShellModel>,
+    of: Arc<Selected>,
+    edit: SelectionEdit,
+) -> impl Future<Output = Result<Arc<Edited>, EditError>> + Send + 'static {
+    let shell = shell.clone();
+    async move { shell.edit_selected(of, edit).await }
+}
+
+#[tokio::test]
+async fn an_edit_that_cannot_be_made_or_undone_changes_nothing_and_says_why() {
+    const COUNT: u64 = 8;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let marks = marked(&harness, COUNT).await;
+    let owner = harness.owner();
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let grid = grid_of(&desktop, Place::All, false).await;
+    pick(&grid, &[1, 2, 3], false);
+    let selected = grid.selected().unwrap();
+    let edited = |edit| editing(&shell, selected.clone(), edit);
+    let before = all_marked(&owner, COUNT + 1).await;
+
+    let set_to = |key: &str, value| SelectionEdit::SetField {
+        key: key.into(),
+        value,
+    };
+    let words = |value: &str| DetailsValue::Text {
+        value: value.into(),
+    };
+    let choice = |name: &str| DetailsValue::Choice { name: name.into() };
+    let named = |name: &str| SelectionEdit::AddTag {
+        tag: TagToAdd::New { name: name.into() },
+    };
+    let clear = |key: &str| SelectionEdit::ClearField { key: key.into() };
+    for (edit, problem) in [
+        (named("  "), ValueProblem::Empty),
+        (named("a\nb"), ValueProblem::ControlCharacter),
+        (
+            set_to("rating", DetailsValue::Rating { value: 6 }),
+            ValueProblem::OutOfRange,
+        ),
+        (set_to("rating", words("4")), ValueProblem::WrongType),
+        (set_to("mood", choice("sad")), ValueProblem::WrongType),
+        (set_to("nothing", words("x")), ValueProblem::WrongType),
+        (set_to("title", words("x")), ValueProblem::WrongType),
+        (clear("description"), ValueProblem::WrongType),
+        (clear("added"), ValueProblem::WrongType),
+    ] {
+        let answer = edited(edit.clone()).await.err();
+        assert_eq!(answer, Some(EditError::NotValid { problem }), "{edit:?}");
+    }
+    assert_eq!(changes_sent(&desktop), 0);
+    let refused = |error: Option<EditError>| matches!(error, Some(EditError::Refused { .. }));
+    let no_tag = SelectionEdit::RemoveTag { tag: 999 };
+    assert!(refused(edited(no_tag).await.err()));
+    assert_eq!(all_marked(&owner, COUNT + 1).await, before);
+
+    // What each is undone by is no more.
+    let new = edited(named("new")).await.unwrap();
+    owner
+        .delete_tag(TagId(new.tag().unwrap().id))
+        .await
+        .unwrap();
+    let ink = SelectionEdit::RemoveTag { tag: marks.ink.0 };
+    let ink = edited(ink).await.unwrap();
+    owner.delete_tag(marks.ink).await.unwrap();
+    set(&owner, &[1], "mood", Some(text("wild"))).await;
+    let mood = edited(set_to("mood", choice("calm"))).await.unwrap();
+    let fields = owner.fields().await.unwrap();
+    let wild = fields[0].choices[1].id;
+    let without = FieldChange {
+        remove_choices: vec![wild],
+        ..Default::default()
+    };
+    owner.change_field(marks.mood, without).await.unwrap();
+    let unset = edited(clear("mood")).await.unwrap();
+    let before = all_marked(&owner, COUNT + 1).await;
+    for of_none in [new, ink, mood] {
+        assert!(refused(shell.undo_edit(of_none).await.err()));
+        assert_eq!(all_marked(&owner, COUNT + 1).await, before);
+    }
+    owner.delete_field(marks.mood).await.unwrap();
+    assert!(refused(shell.undo_edit(unset).await.err()));
+
+    // One that changed nothing has nothing to put back.
+    let same = set_to("rating", DetailsValue::Rating { value: 4 });
+    let same = edited(same).await.unwrap();
+    assert_eq!(same.count(), 0);
+    assert_eq!(shell.undo_edit(same).await, Ok(0));
+
+    let smart = Place::Collection {
+        id: marks.places.smart.0,
+    };
+    let grid = grid_of(&desktop, smart, false).await;
+    grid.select_all();
+    let of = grid.selected().unwrap();
+    let other = hoard_api::CollectionChange {
+        query: Some("title:blue".into()),
+        ..Default::default()
+    };
+    (owner.change_collection(marks.places.smart, other).await).unwrap();
+    let answer = shell.edit_selected(of, clear("rating")).await.err();
+    assert_eq!(answer, Some(EditError::ResultChanged));
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_edit_of_too_many_is_not_sent_and_one_of_more_than_can_be_named_has_no_undo() {
+    const COUNT: u64 = 100_002;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let _opens = desktop.gate.hold_opens();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    let held = desktop.gate.hold(HttpMethod::Get, ALL, At::Send);
+    grid.select(0, COUNT - 2, true);
+    grid.summarise_selection(true);
+    let rated = || SelectionEdit::SetField {
+        key: "rating".into(),
+        value: DetailsValue::Rating { value: 3 },
+    };
+    let many = shell.edit_selected(grid.selected().unwrap(), rated()).await;
+    assert_eq!(many.err(), Some(EditError::TooMany));
+    assert_eq!(changes_sent(&desktop), 0);
+    assert_eq!(summary_state(&grid), SelectionSummaryState::None);
+    held.open();
+
+    grid.select_all();
+    let done = shell.edit_selected(grid.selected().unwrap(), rated()).await;
+    let done = done.unwrap();
+    assert_eq!((done.count(), done.can_undo()), (COUNT, false));
+    let sent = changes_sent(&desktop);
+    let undone = shell.undo_edit(done).await;
+    assert!(
+        matches!(undone, Err(EditError::Failed { .. })),
+        "{undone:?}"
+    );
+    assert_eq!(changes_sent(&desktop), sent);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn an_edit_over_a_selection_and_a_viewers_are_sent_in_the_order_taken() {
+    let harness = filled(Harness::local_only(0).await, 8).await;
+    let owner = harness.owner();
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    pick(&grid, &[1, 2], false);
+    let selected = grid.selected().unwrap();
+    let viewer = grid.open(at(&grid, 1));
+    until("the item is read", || {
+        viewer.state().status == ViewerStatus::Ready
+    })
+    .await;
+    let edits = desktop.gate.hold(HttpMethod::Patch, "/fields", At::Send);
+    let rate = |n: u64, value| {
+        let viewer = viewer.clone();
+        let value = DetailsValue::Rating { value };
+        async move { (viewer.set_field(id(n).to_string(), "rating".into(), value)).await }
+    };
+    let over = |value| {
+        let value = DetailsValue::Rating { value };
+        let key = "rating".into();
+        editing(
+            &shell,
+            selected.clone(),
+            SelectionEdit::SetField { key, value },
+        )
+    };
+    let first = taken(rate(1, 1)).await;
+    let elsewhere = taken(rate(3, 1)).await;
+    // Those of two items do not wait for each other.
+    edits.reached(2).await;
+    let both = taken(over(2)).await;
+    let after = taken(rate(1, 3)).await;
+    let last = taken(over(4)).await;
+    assert_eq!(changes_sent(&desktop), 0);
+    edits.release();
+    edits.release();
+    assert_eq!((first.await, elsewhere.await), (Ok(()), Ok(())));
+    // It finds what the first set, and the one after it what it set.
+    assert_eq!(both.await.unwrap().count(), 2);
+    edits.reached(3).await;
+    assert_eq!(changes_sent(&desktop), 1);
+    let rating = async |n| owner.item(id(n)).await.unwrap().rating;
+    assert_eq!((rating(1).await, rating(2).await), (Some(2), Some(2)));
+    edits.open();
+    assert_eq!(after.await, Ok(()));
+    let last = last.await.unwrap();
+    assert_eq!((rating(1).await, rating(2).await), (Some(4), Some(4)));
+    assert_eq!(shell.undo_edit(last).await, Ok(2));
+    assert_eq!((rating(1).await, rating(2).await), (Some(3), Some(2)));
     harness.stop().await;
 }

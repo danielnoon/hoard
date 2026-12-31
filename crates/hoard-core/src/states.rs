@@ -13,9 +13,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 
-use hoard_api::{
-    ErrorCode, ItemId, ItemStateChange, ItemsChanged, Selection, SelectionChange,
-};
+use hoard_api::{ErrorCode, ItemId, ItemStateChange, ItemsChanged, Selection, SelectionChange};
 use tokio::sync::oneshot;
 
 use crate::api::{ApiClient, ClientError};
@@ -187,7 +185,9 @@ impl SelectionChanged {
 
     /// Whether the library named the item among those it changed.
     pub(crate) fn names(&self, item: &ItemId) -> bool {
-        self.items.as_ref().is_some_and(|items| items.contains(item))
+        self.items
+            .as_ref()
+            .is_some_and(|items| items.contains(item))
     }
 }
 

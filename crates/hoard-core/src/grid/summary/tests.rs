@@ -458,7 +458,11 @@ impl Both {
             && self.world.data.state.selection.as_ref().unwrap().count > 0;
         let due = ready && self.out.is_none() && self.log.len() > self.last_begun;
         let read = self.world.data.next_summary();
-        assert_eq!(read.is_some(), due, "a read is begun when one is due, alone");
+        assert_eq!(
+            read.is_some(),
+            due,
+            "a read is begun when one is due, alone"
+        );
         if let Some(read) = read {
             assert_eq!(read.fields.is_some(), self.fields);
             self.last_begun = self.log.len();
@@ -536,7 +540,11 @@ impl Both {
             let named: BTreeSet<usize> = (named.iter())
                 .map(|id| u128::from_be_bytes(*id.as_bytes()) as usize)
                 .collect();
-            assert_eq!((*everything, &named), (now.0, &now.1), "of another selection");
+            assert_eq!(
+                (*everything, &named),
+                (now.0, &now.1),
+                "of another selection"
+            );
         }
     }
 }

@@ -1097,7 +1097,10 @@ impl Data {
 
     /// Whether a range is still being read.
     pub(super) fn is_reading_ranges(&self) -> bool {
-        let mut unread = self.selection.iter().flat_map(|selection| &selection.unread);
+        let mut unread = self
+            .selection
+            .iter()
+            .flat_map(|selection| &selection.unread);
         unread.any(|range| !range.failed)
     }
 

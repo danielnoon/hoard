@@ -745,11 +745,7 @@ impl states::Observer for Inner {
         }
     }
 
-    fn selection_edited(
-        self: Arc<Self>,
-        library: &(String, i64),
-        done: Option<&SelectionChanged>,
-    ) {
+    fn selection_edited(self: Arc<Self>, library: &(String, i64), done: Option<&SelectionChanged>) {
         if self.follows(library) {
             self.mutate(|data| data.selection_edited(done));
         }

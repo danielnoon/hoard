@@ -346,15 +346,6 @@ async fn a_merge_needs_the_capability_and_tells_of_the_items_it_changed() {
     let into = make(&server, "into", None, &[]).await;
     let a = make(&server, "a", None, &[]).await;
     let idle = make(&server, "idle", None, &[]).await;
-    for (name, role) in [("Viewer", Role::Viewer), ("Editor", Role::Editor)] {
-        let paired = server.pair(name, role).await;
-        let body = json!({"tags": [a], "into": into});
-        let reply = server
-            .device(&paired)
-            .send(Method::POST, MERGE, Some(body))
-            .await;
-        assert_error(&reply, 403, "forbidden");
-    }
     let inbox = tagged(&server, ItemSpec::titled("i"), &[(a, 1, 1), (into, 1, 1)]).await;
     let trashed = ItemSpec::titled("t").trashed_at(1);
     let trashed = tagged(&server, trashed, &[(a, 1, 1)]).await;
@@ -364,7 +355,20 @@ async fn a_merge_needs_the_capability_and_tells_of_the_items_it_changed() {
     tagged(&server, ItemSpec::titled("own"), &[(into, 1, 1)]).await;
     let device = admin.device.id;
     let told = json!({"type": "tags_changed", "device": device});
+    let before = everything(&server).await;
     let mut stream = server.events(None).await;
+
+    for (name, role) in [("Viewer", Role::Viewer), ("Editor", Role::Editor)] {
+        let paired = server.pair(name, role).await;
+        let body = json!({"tags": [a], "into": into});
+        let reply = server
+            .device(&paired)
+            .send(Method::POST, MERGE, Some(body))
+            .await;
+        assert_error(&reply, 403, "forbidden");
+    }
+    assert_eq!(everything(&server).await, before);
+    stream.quiet(&server).await;
 
     let merge_as_admin = async |tag: i64| {
         let body = json!({"tags": [tag], "into": into});
@@ -398,5 +402,36 @@ async fn a_merge_needs_the_capability_and_tells_of_the_items_it_changed() {
     // A tag no item carries tells of tags alone.
     merge_as_admin(idle).await;
     assert_eq!(stream.data().await, told);
+    stream.quiet(&server).await;
+}
+
+#[tokio::test]
+async fn a_merge_over_more_than_500_items_names_none() {
+    let server = TestServer::start().await;
+    let into = make(&server, "into", None, &[]).await;
+    let big = make(&server, "big", None, &[]).await;
+    server
+        .sql(
+            "WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 501) \
+             INSERT INTO items (id, inbox, sensitive, added_at, changed_at) \
+             SELECT unhex(printf('%032x', n)), 0, 0, n, n FROM s",
+            vec![],
+        )
+        .await;
+    server
+        .sql(
+            "INSERT INTO item_tags (tag_id, item_id, added_at) SELECT ?1, id, 0 FROM items",
+            vec![big.into()],
+        )
+        .await;
+    let mut stream = server.events(None).await;
+    assert_eq!(merge(&server, &[big], into).await["own_item_count"], 501);
+    let told = stream.data().await;
+    assert_eq!(told["type"], "tags_changed");
+    assert_eq!(
+        stream.data().await,
+        json!({"type": "items_changed", "items": [], "many": true, "places": ["all"],
+               "device": told["device"]})
+    );
     stream.quiet(&server).await;
 }

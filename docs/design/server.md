@@ -3394,13 +3394,13 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 
   | `type` | Carries |
   |---|---|
-  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection, or of a collection's items, or a deletion of tags, is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
+  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection, or of a collection's items, or a merge or a deletion of tags, is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it) |
   | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `converting` | `item`, the ID; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds: a processing item's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
   | `page_refused` (designed, not built: [Pages](#pages)) | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was refused by itself, sent to the streams `item_refused` would reach. With it `converting` gains `page`, the page being converted. `version_refused` is the same for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
   | `job` | `job`, its ID; `kind`; `happened`, tagged by `state`: `started` (`attempt`), `progress` (`done`, `total`), `succeeded`, `retrying` (`at`, `error`), `failed` (`error`), `requeued` ([jobs](#jobs)) |
   | `code_used` | `code`, the ID of a pairing code; `used_by`, the new device's name: a device used the code ([auth.md](auth.md#pairing)) |
-  | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased or deleted, several at once too, a deleted tag leaving its items, which [`items_changed`](#managing-tags) tells of too); a client reads again what it shows of tags |
+  | `tags_changed` | `device`: the tag tree changed (a tag made, renamed, moved, aliased, merged or deleted, several at once too; the items that carried a merged or deleted tag are told of by [`items_changed`](#managing-tags) after it); a client reads again what it shows of tags |
   | `collections_changed` | `device`: collections themselves changed (made, renamed, moved, reordered, a smart one's query or sort changed, a query rewritten after a rename among them, or deleted with their subtrees) |
   | `slideshows_changed` (designed, not built: [Slideshows](#slideshows)) | `device`: a saved slideshow was saved, changed, renamed or deleted, or lost or had rewritten what it names |
   | `problems_changed`, `people_changed`, `devices_changed`, `library_changed` (designed, not built: [Library settings](#library-settings)) | `count`, the library's failed jobs, to the streams of those who may administer; `device`: users, devices or invites changed, to the same streams; `device`: a device of the receiving user was added, renamed or removed; `device`: the library was renamed, to every stream |
@@ -3509,9 +3509,10 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   publishes its progress with `events.converting(Conversion { item, done, total,
   hidden })`, `hidden` the item's sensitivity. `PATCH /api/items/{id}/tags` does so too, when it
   changes the item's tags, and `PATCH /api/items/{id}/fields` when it changes the item's fields, a built-in field's included. The tag tree's own changes (a tag made, renamed, moved,
-  aliased or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
-  `PATCH /api/tags/{id}`, `DELETE /api/tags/{id}`, `PATCH /api/tags` and
-  `POST /api/tags/delete` (the last two when they changed something), and so does a tag made for a name
+  aliased, merged or deleted) publish `tags_changed` with the device, in `POST /api/tags`,
+  `PATCH /api/tags/{id}`, `DELETE /api/tags/{id}`, `PATCH /api/tags`,
+  `POST /api/tags/merge` and `POST /api/tags/delete` (the last three when they changed
+  something), and so does a tag made for a name
   through `PATCH /api/items/{id}/tags` or a commit, whether or not the item is still
   processing; and a client showing a tag's items
   reads every `items_changed` as maybe changing them, since the notice names the item's
@@ -3528,7 +3529,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `items::selection::Changed::notices`: one of the items sensitive both before and after,
   `hidden`, and one of the others, each `many` by its own number of items; its processing
   items are in neither. `DELETE /api/tags/{id}` and `POST /api/tags/delete` publish the
-  same notices, after `tags_changed`, for the items they took a tag off. Only these two,
+  same notices, after `tags_changed`, for the items they took a tag off, and
+  `POST /api/tags/merge` for those that carried a merged tag. Only these three,
   `PATCH /api/items` and `PATCH /api/collections/{id}/items` send `many`.
   `PATCH /api/users/{id}` publishes `me_changed` for
   the changed user, and `PATCH /api/me/device` for the device's user, beside

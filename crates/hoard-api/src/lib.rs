@@ -2277,8 +2277,8 @@ pub enum ServerEvent {
         /// The device that made the change, or null for the server's own work.
         device: Option<i64>,
     },
-    /// The tag tree changed: a tag was made, renamed, moved or deleted. What shows tags
-    /// should be fetched again.
+    /// The tag tree changed: a tag was made, renamed, moved, merged or deleted. What shows
+    /// tags should be fetched again.
     TagsChanged {
         /// The device that made the change, or null for the server's own work.
         device: Option<i64>,

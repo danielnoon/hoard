@@ -6271,7 +6271,7 @@
           },
           {
             "type": "object",
-            "description": "The tag tree changed: a tag was made, renamed, moved or deleted. What shows tags\nshould be fetched again.",
+            "description": "The tag tree changed: a tag was made, renamed, moved, merged or deleted. What shows\ntags should be fetched again.",
             "required": [
               "type"
             ],

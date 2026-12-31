@@ -13,23 +13,23 @@ app's own controls.
 
 ## Acceptance checks
 
-- [ ] A run in the Windows virtual machine, signed in to its desktop, reports for every
+- [x] A run in the Windows virtual machine, signed in to its desktop, reports for every
       file of the list (step 1) opened or failed, played or not, and where three seeks
       landed. Every failure has its error in the findings.
-- [ ] Every byte the player got came through the spike's `IRandomAccessStream`: the
+- [x] Every byte the player got came through the spike's `IRandomAccessStream`: the
       report counts range requests per file, and no address reaches the player.
-- [ ] The report answers each line of the player's table in windows-screens.md:
+- [x] The report answers each line of the player's table in windows-screens.md:
       subtitle and audio tracks listed and switched, speed, repeat, what is reported
       while the stream stalls, the system's media controls, playing on while minimised.
-- [ ] A damaged file and a stream that breaks midway end in an error the app can show,
+- [x] A damaged file and a stream that breaks midway end in an error the app can show,
       with the program still running and the next file playing.
-- [ ] The findings say whether the player's FFmpeg and the server's can be one copy,
+- [x] The findings say whether the player's FFmpeg and the server's can be one copy,
       with the versions, the build flags and the sizes read or tried.
-- [ ] The findings say what LGPL-2.1 and LGPL-3.0 ask of an FFmpeg loaded into an app
+- [x] The findings say what LGPL-2.1 and LGPL-3.0 ask of an FFmpeg loaded into an app
       the Store signs, with sources, as a reading and not legal advice.
-- [ ] A zip built by CI from the branch plays the same list on the owner's Windows 11
+- [x] A zip built by CI from the branch plays the same list on the owner's Windows 11
       machine and the report is read. If the owner cannot run it, this is "Not verified".
-- [ ] The spike's program and its workflow are gone from the branch's head; the findings
+- [x] The spike's program and its workflow are gone from the branch's head; the findings
       name the commit that holds them.
 
 ## Out of scope
@@ -187,10 +187,21 @@ Seen in the virtual machine signed in to its desktop, 2026-12-30 (Windows 11 bui
   corruption. A stream that breaks midway is `EndReached` too, at 9.7 s of 20, and so is the text
   file named `.mp4`, which FFmpegInteropX refuses.
 
-Not seen: a graphics card, sound by ear, the owner's Windows machine.
+Seen on the owner's laptop, 2026-12-30, with the zip CI built at 5756f81e (run 52821142576;
+Windows 11 build 28120.3571, Iris Xe and RTX 3050 Ti, Surface speakers): the same 26 good files played, AV1 with a
+picture from the graphics card; every behaviour as in the machine. The owner saw the
+pictures and heard the tones. The owner chose, for AV1, the card when it can and software when not.
+
+The fourth check holds for the stream through the app's stream alone: no player reports it.
+A damaged file ends early with no error in either player; the owner chose (2026-12-30) that
+the app tells it by the time that really played. The spike has not built that.
+
+CI: run on 0f6dc5f2, the head with main merged in, all jobs passed. The spike and its
+workflow are deleted after it; 475c1cc3 holds them.
+
+Not verified: a PC whose graphics card lacks AV1; asking Windows for it; the early-end check;
+the software-only and BtbN passes on the laptop; a packaged app; the LGPL reading by a lawyer.
 
 ## Next step
 
-Step 11: the owner runs the zip of the branch's latest `spike-windows-playback` run. Ask the owner
-about the damaged file, which cannot meet the fourth check as written. Then step 12. The
-machine is stopped with the build still in it: `reset` when the slice closes.
+Independent review, its fixes, close-out.

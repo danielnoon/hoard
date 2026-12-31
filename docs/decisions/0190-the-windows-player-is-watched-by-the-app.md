@@ -6,7 +6,8 @@
 ## Context
 
 `spike-windows-playback` played the whole set through FFmpegInteropX and a stream of ours.
-The player also said that all was well when it was not: a black AV1 picture, a stalled
+The player also said that all was well when it was not: a black AV1 picture on a machine
+with no graphics card, a stalled
 stream, a broken stream and a damaged file were all "playing" or "ended". The owner saw the
 black pictures; the report did not. The plan had asked that a damaged file end in an error
 the app can show.
@@ -23,7 +24,8 @@ take its word:
 - the app's stream says when a read waits and when it has failed;
 - a video that ends well before its length, by the time that really played, says that the rest
   could not be played (owner, 2026-12-30, over letting a damaged video end in silence);
-- the app chooses AV1's decoder.
+- the app chooses AV1's decoder: the graphics card when Windows says it decodes AV1, software
+  when not (owner, 2026-12-30, over software always, which is simpler and costs battery).
 
 ## Consequences
 

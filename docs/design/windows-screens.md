@@ -648,8 +648,8 @@ and Settings has no Background group.
 
 ## What the spikes may change
 
-Nothing in this section is settled. Each line is what this file drew as the intended
-look, and what its spike may find instead.
+Each line is what this file drew as the intended look, with what its spike may find
+instead, or has found.
 
 **`spike-windows-grid`** ([windows.md](windows.md#grid)):
 
@@ -662,12 +662,12 @@ look, and what its spike may find instead.
 | A tile that changes, moves or leaves is updated in place, and the "new items" pill | What the control does when its source changes under it |
 | Pictures decoded in Rust appearing as the grid scrolls | The cost, and so the size of thumbnail asked for and how far ahead it loads |
 
-**`spike-windows-playback`** ([windows.md](windows.md#video-and-audio)) has reported, from the
-virtual machine, 2026-12-30:
+**`spike-windows-playback`** ([windows.md](windows.md#video-and-audio)) has reported,
+2026-12-30:
 
 | Drawn | Found |
 |---|---|
-| Every format of the set plays, with seeking | Holds, with FFmpegInteropX under `MediaPlayerElement`. AV1 needs the app to choose its decoder, or it is black |
+| Every format of the set plays, with seeking | Holds, with FFmpegInteropX under `MediaPlayerElement`. The app chooses AV1's decoder, or it is black on some PCs |
 | Subtitles and Audio track in the bar's menus | Hold, from the playback item. Nameless subtitle tracks that appear while it plays are left out |
 | Speed, and Repeat | Hold |
 | The thumbnail until the first frame, a ring while it waits or seeks | Holds for a seek. The player says nothing of waiting: the app's stream does |

@@ -148,6 +148,10 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 - `PATCH /api/collections/{id}/items` takes a body of `SELECTION_IDS` IDs, so that a
   selection of any size a request can name is moved by hand (server.md, with the plan).
 
+- `file` answers the items it renumbered and `refile` takes several collections to put
+  items back in, so that changes undone in turn are undone exactly (server.md, by point 6 of
+  the next step).
+
 ## State
 
 Approved by the owner, 2026-12-30. Built (8348c99e, b5417951, f8a15c81). finish-slice:
@@ -180,3 +184,23 @@ The implementer makes these, test first, and nothing else:
 5. **Tests**: `a_filing_that_is_refused_changes_nothing` asserts that `edited()` is empty; a
    `keep` move and a `to` step in a collection with no room; `order` with `all` is refused
    before `Edited::of` runs.
+6. **`file` answers what it renumbered** (defect 1; owner's choice, 2026-12-30: fixed now, over
+   documenting it), so that undoing changes in turn, last first, is exact in positions and
+   not only in order:
+   - `ItemsChanged` gains `moved: Option<Option<Vec<ItemPosition>>>`, answered by a `file`
+     with `before` and left out otherwise: the items already in `into` that it renumbered
+     and that the caller sees, each with the position it had; mostly empty. Null when they
+     and the items of `changed` are together more than `SELECTION_IDS` distinct items: the
+     undo is then sent without it and restores the order alone. They are not in `count` or
+     `changed`, keep their changed date and are not announced, as a reorder's renumbered.
+   - `Refile.put` becomes a list, `Vec<PutItems>`, empty by default: the undo of `file` with
+     `before` and `out_of` puts back in both collections. An item twice in one collection is
+     `invalid_request`, one collection twice in `put` too; an item in the lists of two
+     collections is right and counts once towards the limit. `take` goes first, as now.
+     Neither part, or an empty `put` with no `take`, is `invalid_request`.
+   - Tests: the review's sequence (C holds a, X, b, Z at 0, 1, 2, 3; X moved to the end; Y
+     filed before Z; both undone, last first) restores every position; the same with
+     `out_of`; a hidden item renumbered is not named; the null by the limit.
+   - server.md's table and "Undo", auth.md if it names the shape, the core's and the
+     developer client's uses, the acceptance checks above where they name the shape, and
+     `cargo xtask openapi`.

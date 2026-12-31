@@ -643,7 +643,7 @@ screens' design, was approved on 2026-12-24.
   server and ffmpeg behind a throwaway window, its version, its firewall rules, its start at
   sign-in and its link scheme, and a trial submission to the Store. The owner opens the
   developer account first. It needs no bindings.
-- [ ] `spike-windows-playback` (medium): one file of every video and audio format in the
+- [x] `spike-windows-playback` (medium): one file of every video and audio format in the
   set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
   it fails. It needs no bindings and no Hoard server.
 - [ ] `spike-windows-bindings` (large; after `core-on-windows`, and after a release of

@@ -4,7 +4,7 @@ Every screen of the basic Windows app, which M3 builds
 ([roadmap](../ROADMAP.md#windows-basic)): the control of each part, the layout, pointer
 and keyboard, the states and the starting copy.
 
-**Nothing here has been seen on Windows.** It was written on 2026-12-23 and 2026-12-24
+**No screen here has been seen on Windows**; only the player under one was tried, by a spike. It was written on 2026-12-23 and 2026-12-24
 and approved by the owner on 2026-12-24, on Linux, from Microsoft's documentation and the WinUI source, and its pictures are
 drawings. What is marked **Open** waits on a spike and is not settled:
 [What the spikes may change](#what-the-spikes-may-change) lists it.
@@ -394,10 +394,10 @@ the title bar is hidden with the rest and comes back with them when the pointer 
   a video or a sound, a double-click on the media. It hides the window's buttons and
   keeps everything else.
 
-**Open: `spike-windows-playback`** ([viewer-video](mockups/windows/viewer-video.png)
-(7)). Which player plays the set, what it shows while it
-waits and seeks, and which of the bar's menus it can fill are the spike's
-([windows.md](windows.md#video-and-audio)).
+The player fills the bar and both menus; volume and mute were not tried
+([windows.md](windows.md#video-and-audio)). It does not say when it waits, so the ring
+([viewer-video](mockups/windows/viewer-video.png) (7)) follows the app's own stream. A video
+whose playing stops well before its length says that the rest could not be played (owner, 2026-12-30).
 
 ### Playing out of sight
 
@@ -648,8 +648,8 @@ and Settings has no Background group.
 
 ## What the spikes may change
 
-Nothing in this section is settled. Each line is what this file drew as the intended
-look, and what its spike may find instead.
+Each line is what this file drew as the intended look, with what its spike may find
+instead, or has found.
 
 **`spike-windows-grid`** ([windows.md](windows.md#grid)):
 
@@ -662,15 +662,16 @@ look, and what its spike may find instead.
 | A tile that changes, moves or leaves is updated in place, and the "new items" pill | What the control does when its source changes under it |
 | Pictures decoded in Rust appearing as the grid scrolls | The cost, and so the size of thumbnail asked for and how far ahead it loads |
 
-**`spike-windows-playback`** ([windows.md](windows.md#video-and-audio)):
+**`spike-windows-playback`** ([windows.md](windows.md#video-and-audio)) has reported,
+2026-12-30:
 
-| Drawn | May change |
+| Drawn | Found |
 |---|---|
-| Every format of the set plays, with seeking | The player: FFmpegInteropX under `MediaPlayerElement`, or LibVLCSharp. A format that neither plays is said as a decoder's failure is everywhere |
-| Subtitles and Audio track in the bar's menus | Whether the player lists a file's tracks: with FFmpegInteropX that needs its playback item, not its plain source |
-| Speed, and Repeat | Whether the player has each |
-| The thumbnail until the first frame, a ring while it waits or seeks | What the player reports of waiting |
-| Windows' media controls with play and pause | They come by themselves with Windows' own player. With LibVLCSharp the app would have to fill them, and the design keeps them only if that is small |
+| Every format of the set plays, with seeking | Holds, with FFmpegInteropX under `MediaPlayerElement`. The app chooses AV1's decoder, or it is black on some PCs |
+| Subtitles and Audio track in the bar's menus | Hold, from the playback item. Nameless subtitle tracks that appear while it plays are left out |
+| Speed, and Repeat | Hold |
+| The thumbnail until the first frame, a ring while it waits or seeks | Holds for a seek. The player says nothing of waiting: the app's stream does |
+| Windows' media controls with play and pause | Hold, by themselves; the app sets the title. A thumbnail there is untried |
 | The app's own control bar and full screen | Nothing: they do not lean on the player |
 
 ## What this adds to what the core and the server are asked for

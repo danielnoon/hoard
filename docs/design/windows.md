@@ -6,7 +6,9 @@ on x64. It runs its own library, as the GNOME app does, and pairs with other lib
 
 **Nothing of the app is built.** What runs on Windows today is
 [the server](#the-server-on-windows), over [its pipe](#the-local-pipe), and the core, in
-CI. The rest of this file was written on 2026-12-23 from documentation, release pages and a reading of Hoard's code, and none of it has run on Windows. Each
+CI. A throwaway program tried the player ([Video and audio](#video-and-audio)). The rest of
+this file was written on 2026-12-23 from documentation, release pages and a reading of
+Hoard's code, and none of it has run on Windows. Each
 section says what the owner chose, what is **Proposed** (a starting point the owner has
 not confirmed) and what a spike must find. The slices that build each part replace this
 with what they observed, as [gnome.md](gnome.md) and [android.md](android.md) did.
@@ -14,8 +16,8 @@ with what they observed, as [gnome.md](gnome.md) and [android.md](android.md) di
 This file is the engineering. What a person sees, screen by screen, is
 [windows-screens.md](windows-screens.md), written on Linux with drawn mockups; a screen
 of the app is built to it
-([decision 0016](../decisions/0016-app-design-before-app-code.md)). Its grid and its
-player are marked open there until their spikes report. A spike's throwaway window is
+([decision 0016](../decisions/0016-app-design-before-app-code.md)). Its grid is
+marked open there until its spike reports. A spike's throwaway window is
 not a screen, as M0's were not.
 
 The apps behave alike wherever the platform allows (owner, 2026-12-23). Where this file
@@ -42,10 +44,14 @@ card are judged on the real machine.
   names the lowest Windows 11 release, from what Windows App SDK supports and what
   Microsoft still services. Not Windows 10. ARM64 when someone needs it; an x64 build
   runs emulated there.
-- **Proposed**: .NET 10, the long-term release (10.0.16 seen 2026-12-23, supported
+- **Proposed**: .NET 10, the long-term release (10.0.16 seen 2026-12-23, tried by the playback
+  spike, supported
   until 2028-11-14), shipped inside the package: the Store has no .NET framework
   package for an app to depend on. Whether the app is compiled ahead of time (Native
   AOT) is open: Windows App SDK supports it, with bugs still open.
+- The app names the Windows App SDK packages it needs and not `Microsoft.WindowsAppSDK`, which
+  brings `onnxruntime.dll` and `DirectML.dll`, about 42 MB nothing here uses (seen in the
+  playback spike, 2026-12-29).
 - Windows App SDK 2.7.2 seen (2026-12-08). Its 2.x line is serviced until 2027-04-29,
   so the app follows its releases; Dependabot's NuGet entry raises them.
 
@@ -389,22 +395,91 @@ extensions a user can remove and CI's runners lack.
 
 ## Video and audio
 
-**Proposed, to be confirmed by `spike-windows-playback`**: FFmpegInteropX (2.1.0 seen,
-Apache-2.0, over an LGPL FFmpeg package) feeding WinUI's `MediaPlayerElement`, with
-LibVLCSharp (3.10.2 seen, LGPL-2.1 or later) the fallback (owner's choice, 2026-12-23).
-The stock player alone is not used: it does not promise the set.
+FFmpegInteropX (2.1.0, Apache-2.0, over an LGPL FFmpeg package) feeds WinUI's
+`MediaPlayerElement` (owner's choice, 2026-12-23;
+[decision 0205](../decisions/0205-the-windows-player-is-watched-by-the-app.md)). The stock
+player alone is not used: it does not promise the set.
 
 - The player reads from a stream the app supplies, which fetches by range through the
   app's HTTP client with the core's request. No player's own HTTP is used, so the token
   stays in Hoard's code and the bundled library's pipe can be read at all
   ([decision 0065](../decisions/0065-gnome-playback-reads-through-the-apps-own-source.md)).
-- The spike plays one file of every video and audio format in
-  [the set](server.md#the-set), with seeking, on a clean Windows 11, and names what
-  fails. It needs no bindings: a stream over any HTTP server that serves ranges will
-  do. It also says whether the player's FFmpeg and the server's can be one copy.
-- The player's FFmpeg is LGPL and loaded into the app, unlike the server's, which is
-  run. What the LGPL asks there (that a user can replace the library) inside a package
-  the Store signs is unexamined; VLC ships in the Store this way. The spike reads it.
+
+**What `spike-windows-playback` saw**, 2026-12-30, with .NET 10 and Windows App SDK 2.7.2,
+unpackaged, on two machines: the owner's laptop (Windows 11 build 28120.3571, Intel Iris Xe and
+NVIDIA RTX 3050 Ti, Surface speakers), and the Windows virtual machine (build 26300.10251, no graphics card, a sound
+card that plays to nowhere). One 20-second file for each of 26 combinations of
+[the set](server.md#the-set)'s containers, video and sound formats: 18 videos of 1280x720 and
+8 of sound alone. The virtual machine's raw reports were not kept: what is said of it here was
+read from them and from its pictures on the day. The program is in this
+repository's history at 475c1cc3, in `spike/`:
+
+- Every file opened through the spike's stream, ran and sought three times on both. Seeks took
+  under 0.25 s and landed where asked, but for one on the laptop that landed 0.16 s late. No
+  request came from anything but that stream. The owner saw the pictures and heard the tones.
+- The laptop decoded H.264, HEVC, VP9 and AV1 on its graphics card and VP8 in software.
+- **Without a graphics card that decodes AV1, the default mode shows no AV1 picture and gives
+  no error.** In the virtual machine it was black while sound and clock ran; on CI's runner,
+  with no sound card either, the file ended as it opened. In its `Automatic` mode
+  FFmpegInteropX decodes AV1 with a decoder that only a graphics card can run, and its code
+  has no way back. With `ForceFFmpegSoftwareDecoder` AV1 showed in the virtual machine, in 8 and
+  10 bits. So the app asks Windows whether the graphics card decodes AV1, in the file's bit
+  depth, and uses software when it does not (owner, 2026-12-30, over software always: Hoard
+  converts to AV1, and a card spares the battery). How it asks is untried, and so is a PC with
+  a card that lacks AV1. FFmpegInteropX's `HardwareDecoderStatus` does not answer it: it said
+  `Available` of other formats on machines with no graphics card.
+- **FFmpegInteropX's source is asked nothing on the window's thread while it plays.** Its
+  properties wait for a lock it holds while a read waits, so one question during a stall
+  freezes the window. The app reads the names of the streams once, at opening, and closes its
+  stream before the source: a file whose server answers nothing then closed in 19 and 64 ms.
+- FFmpegInteropX blocks its thread on each read, so the app's stream must finish a read
+  without the window's thread.
+- **The player does not say that it is waiting.** While the server answers nothing its state
+  stays `Playing`. The app's stream knows a read is waiting, and the position stands still.
+- **Neither a broken stream nor a damaged file is an error to the player**: both end as
+  `MediaEnded`, with the position at the full length. The app's stream reports the first. For
+  the second the app keeps where the last seek landed, or the start, and adds the time played
+  since, times the speed, without pauses and waits; a `MediaEnded` well before that reaches the
+  length says that the rest could not be played (owner, 2026-12-30). That rule is not built or
+  tried. Damage that does not shorten the file goes unsaid. The damaged file was sought into
+  with the default `SkipErrors` (50) and played from its start only with 0; both ended early.
+  A file that is no video is refused at opening (`0x80004005`, without a message).
+- Without a sound card every file of sound alone fails with `0xC00D36FA`
+  (`SourceNotSupported`), which is not the file's fault; a video with sound plays.
+- Subtitle and sound tracks are listed with a language and a name from
+  `CreateMediaPlaybackItem()` and switched; Windows draws the subtitle. A sound track's
+  language is a code (`en`) and a subtitle's a word (`English`). Once a subtitle has played the
+  list also holds one or two nameless tracks, which the menu leaves out. After the sound track
+  is switched `CurrentAudioStream` is empty. Speed, repeat, playing while minimised, and play
+  and pause from Windows' media controls work. Volume, mute and the thumbnail in the media
+  controls were not tried.
+- **One copy of FFmpeg looks able to serve the player and the server**; the server was not run
+  with this one. BtbN's `win64-lgpl-shared`
+  n8.1.3 in the place of the package's libraries played the same files in the virtual machine, and has the four encoders
+  the server converts with, which the package's own (n8.1.2, 46.7 MB, no encoders, no programs) lacks.
+  It is 167.7 MB, LGPL 3 where the package's is LGPL 2.1, and has to stay on the series
+  FFmpegInteropX is built for: 8.1, where the server's planned build is 9.1.
+
+**What the LGPL asks of a player's FFmpeg in a Store package**, a reading of 2026-12-29 and not
+legal advice:
+
+- Loading the libraries is a "work that uses the Library".
+  [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt) section 6 and
+  [LGPL 3](https://spdx.org/licenses/LGPL-3.0-only.txt) section 4 ask for a notice, the
+  licence's text (LGPL 3 the GPL's too), terms that let a user change the library for their own
+  use and debug that by reverse engineering, and a way to run the app with a changed library.
+  [FFmpeg's own list](https://ffmpeg.org/legal.html) adds the exact source hosted with the
+  binary and its configure line.
+- A user cannot swap a file in an installed Store package. What answers this is the exact source
+  of the FFmpeg that ships, beside the release, and Hoard's own public source and build scripts,
+  with which a user builds a package with a changed library and sideloads it. That this suffices
+  is an inference: no ruling was found. VLC, which is in the Store, was argued to belong there
+  because a user can change, compile and sideload it
+  ([its president, 2012](https://jbkempf.com/blog/Windows-Store-and-the-GPL)).
+- The Store's standard licence terms forbid reverse engineering, and a developer's own replace
+  them ([App Developer Agreement](https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/microsoft/store/documents/legal/ada/fy26/MS.Store.ADAv8.11.US.EN.pdf),
+  version 8.11, in force since 2026-04-17), so the app's listing carries Hoard's own terms.
+
 - A decoder that fails says so, as everywhere
   ([decision 0072](../decisions/0072-a-decoder-that-fails-on-a-file-says-so.md)).
 - What plays keeps playing while the window is minimised or behind another, and shows
@@ -481,8 +556,9 @@ save CI runs and neither is evidence. Not asked yet: keeping the app's C# logic 
 .NET library whose tests run on Linux.
 
 **Proposed**, for when there are screens: a smoke test that drives the app with FlaUI
-(5.0.0 seen, MIT) and uploads screenshots; whether a runner has a desktop to capture is
-to be proved first.
+(5.0.0 seen, MIT) and uploads screenshots; a runner has a desktop to
+capture: the playback spike's window ran and was pictured on one (2026-12-30), though the
+program's exit there failed with `0xC000027B`, not looked into.
 
 ## Scope
 
@@ -496,7 +572,7 @@ the GNOME app follows alongside Android's, in M4.
 |---|---|
 | How the core is made from C#, and whether every shape it exports generates and runs | `spike-windows-bindings` |
 | Whether `ItemsView` holds 100,000 items, and the cost of pictures decoded in Rust | `spike-windows-grid` |
-| Whether FFmpegInteropX plays the whole set through the app's stream; what the LGPL asks of a player's FFmpeg in a Store package | `spike-windows-playback` |
+| How the app asks whether a graphics card decodes AV1; that a damaged file's early end is told from a seek near the end; whether the player and the server share one FFmpeg, of the 8.1 series | The first slice that plays a video |
 | Whether the Store certifies the app; where a packaged app's files land; which firewall profiles; whether a running app is updated; how a CI build reaches a test machine | `spike-windows-package`; the firewall's profiles are then the owner's |
 | What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |
 | Whether a library should outlive its app | Issue #322 |
@@ -504,4 +580,4 @@ the GNOME app follows alongside Android's, in M4.
 | The lowest Windows 11 release; Native AOT | The first slice that builds the app |
 | The tray icon's library, the credential store's crate, the smoke test's library | Asked of the owner by the slice that adds each |
 | Private audience or public by link; the publisher's name | The owner, at the first Store submission |
-| What the grid and the player look like once their spikes report | [windows-screens.md](windows-screens.md#what-the-spikes-may-change), after `spike-windows-grid` and `spike-windows-playback` |
+| What the grid looks like once its spike reports | [windows-screens.md](windows-screens.md#what-the-spikes-may-change), after `spike-windows-grid` |

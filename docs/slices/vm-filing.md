@@ -98,6 +98,9 @@ By the owner on 2026-12-31:
 - A reorder with no answer puts the tiles back and shows the pill (core.md, "An order changed
   by hand"; built by `vm-item-order`).
 
+- Items picked one by one are filed though the grid named for their order is gone or
+  changed, by their IDs (after the review; server.md, "Arranging, and filing many").
+
 ## State
 
 Approved by the owner, 2026-12-31. Built (c199cd5c, a380f8c6).
@@ -108,11 +111,36 @@ Approved by the owner, 2026-12-31. Built (c199cd5c, a380f8c6).
   against a scratch server.
 - Scope: every changed file is the plan's.
 - Documentation: compared; three passages of core.md corrected.
-- CI on a380f8c6: running. Review: running.
-
-To file as an issue: a selection picked by hand cannot be filed when the grid it names for
-its order has changed (`ResultChanged`) or gone (`CollectionGone`).
+- CI on a380f8c6: every job but `windows`, which was running.
+- Review: run once (Opus, on a380f8c6). Its findings are the round below.
 
 ## Next step
 
-Sort the review's findings; read CI.
+One round of fixes by the implementer, tests first, then the checks above again and CI:
+
+1. **A stale `order` does not refuse a filing** (owner, 2026-12-31). Server,
+   `collections::file_over_naming`, for `Selection::Items` alone: an `order` whose grid the
+   library cannot read holds none of the items, so they are filed by their IDs, the rule there
+   is for items a grid does not hold. That is a tag or a collection that is no more, a smart
+   collection whose query is another by now, one that is of another kind than named, a search
+   that is no longer valid, and a sort by a field that is no more. Still refused: a
+   `sort` that is no sort's text, the Trash for a caller without `triage`, `order` with `all`,
+   and any database error. `into`, `out_of` and `before` are checked as they are. Tests in
+   hoard-server's `tests/filing.rs` for each; in the core's `tests/filing.rs` a selection
+   picked in a tag deleted since, and one picked in a smart collection whose query changed
+   since, are filed and undone. `FileItems::order`'s comment (hoard-api), `change_items`'
+   description where it says otherwise, the generated OpenAPI document, and server.md
+   ("The order", "Refused") say it.
+2. **A grid of a collection a filing names reloads at the answer**, not at the notice alone,
+   when the library changed anything: `SelectionChanged` says which collections the filing or
+   the `refile` named, and `Data::selection_edited` reads the grid of one of them again (its
+   own items or a search scoped to it) though it holds none of the items. Tests with the event
+   stream held (`gate.hold_opens()`): the grid of `into` after `Add`, and the grid of
+   `out_of` after the undo of a `Remove`.
+3. **Tests that show less than their check**, `tests/viewer.rs`:
+   `a_filing_given_before_a_step_is_still_sent` queues a second filing behind the held one,
+   steps, asserts the item shown is the next one, then sees both sent.
+   `an_unfile_a_viewer_role_may_not_make_is_put_back` holds the request and sees the
+   collection gone from the details before the refusal puts it back.
+4. **Missing tests**, core `tests/filing.rs`: a filing of a selection whose range is still
+   being read waits for it; a smart collection as `out_of` is `Refused`.

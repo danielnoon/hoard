@@ -516,12 +516,11 @@ impl Inner {
             drop(read);
             match self.read_ids(of, offset as u32, limit as u32).await {
                 Ok(answer) => {
-                    let short = (answer.ids.len() as u64) < limit;
-                    ids.extend(answer.ids);
-                    totals.push(answer.total);
-                    if short {
+                    if answer.ids.len() as u64 != limit {
                         break RangeEnd::Lost;
                     }
+                    ids.extend(answer.ids);
+                    totals.push(answer.total);
                 }
                 Err(_) => break RangeEnd::Failed,
             }

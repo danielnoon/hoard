@@ -15,7 +15,8 @@ use crate::http::{
 use crate::libraries::HoardCore;
 use crate::secrets::MemorySecretStore;
 
-/// A library with one collection, 7, which holds one item. A search matches nothing, and
+/// A library with one collection, 7, which holds one item, and another, 8, of 300, whose
+/// IDs alone are answered with one more than was asked for. A search matches nothing, and
 /// no event stream ever opens, so that no notice reaches a grid.
 struct Server;
 
@@ -30,7 +31,20 @@ impl HttpClient for Server {
                 "default_sort": "collection", "until": null, "items": items,
             })
         };
+        let ids = request.url.contains("only=ids");
+        let of_many = |count: usize| {
+            let item = |n: usize| ItemId::from_bytes((n as u128).to_be_bytes());
+            (0..count).map(item).collect::<Vec<_>>()
+        };
         let body = match path {
+            "collections/8/items" if ids => serde_json::json!({
+                "total": 300, "offset": 250, "until": null, "ids": of_many(11),
+            }),
+            "collections/8/items" => {
+                let mut first = range(of_many(100).into_iter().map(item).collect());
+                first["total"] = 300.into();
+                first
+            }
             "server-info" => serde_json::json!({
                 "api_version": hoard_api::API_VERSION, "server_version": "1",
                 "library_name": "lounge", "library_id": "ab".repeat(16),
@@ -43,25 +57,14 @@ impl HttpClient for Server {
                 "capabilities": [], "sees_sensitive": false, "addresses": [],
             }),
             "fields" => serde_json::json!([]),
-            "collections/7" => serde_json::json!({
+            "collections/7" | "collections/8" => serde_json::json!({
                 "id": 7, "name": "Hands", "kind": CollectionKind::Regular, "parent": null,
                 "path": [], "item_count": 1, "query": null, "sort": null,
             }),
             "collections" => serde_json::json!({
                 "total": 0, "offset": 0, "until": null, "collections": [],
             }),
-            "collections/7/items" => range(vec![ApiItem {
-                id: ItemId::new_v7(1, [0; 10]),
-                kind: Kind::Image,
-                title: Some("red".into()),
-                file_name: None,
-                duration_ms: None,
-                file: None,
-                page_count: 1,
-                has_original: false,
-                sensitive: false,
-                sort_value: None,
-            }]),
+            "collections/7/items" => range(vec![item(ItemId::new_v7(1, [0; 10]))]),
             "search" => range(Vec::new()),
             _ => return Err(refused()),
         };
@@ -76,6 +79,21 @@ impl HttpClient for Server {
 
     async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
         std::future::pending().await
+    }
+}
+
+fn item(id: ItemId) -> ApiItem {
+    ApiItem {
+        id,
+        kind: Kind::Image,
+        title: Some("red".into()),
+        file_name: None,
+        duration_ms: None,
+        file: None,
+        page_count: 1,
+        has_original: false,
+        sensitive: false,
+        sort_value: None,
     }
 }
 
@@ -182,4 +200,21 @@ async fn a_search_over_a_place_already_read_costs_one_request_and_is_empty_at_on
         .cloned()
         .collect();
     assert_eq!(sent, ["GET /api/search"]);
+}
+
+#[tokio::test]
+async fn a_range_answered_with_more_items_than_asked_for_is_given_up() {
+    let (core, _gate) = core("more").await;
+    let grid = core
+        .grid(Place::Collection { id: 8 }, 0, TextUnits::Utf8)
+        .unwrap();
+    grid.show(0, 4);
+    until("the items were not read", || {
+        matches!(grid.tiles(0, 1)[..], [Tile::Item { .. }])
+    })
+    .await;
+    grid.select(250, 259, true);
+    let selection = || grid.state().selection.expect("a selection");
+    until("the range was not read", || !selection().reading).await;
+    assert_eq!((selection().count, selection().range_lost), (0, true));
 }

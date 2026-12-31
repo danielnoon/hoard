@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use hoard_api::{
     CollectionItemsChange, DeviceChange, Everything, InviteRequest, ItemId, ItemStateChange,
-    NewCollection, NewTag, Role, Selection, SelectionChange, UserChange, Within,
+    NewCollection, NewTag, Role, Selection, SelectionChange, SmartQuery, UserChange, Within,
 };
 use hoard_core::api::{ApiClient, GridPlace};
 use hoard_core::grid::{
@@ -298,6 +298,26 @@ async fn a_range_is_read_of_every_kind_of_grid() {
         ..Default::default()
     };
     owner.change_items(tagged).await.unwrap();
+    let smart = NewCollection {
+        smart: Some(SmartQuery {
+            query: "title:red".into(),
+            sort: Some("added:asc".into()),
+        }),
+        ..new("Red")
+    };
+    let smart = owner.make_collection(smart).await.unwrap().id;
+    // Matched by the search as the filed are, and not of the collection.
+    let outside = id(COUNT + 1);
+    (harness.state.database)
+        .write(move |tx| {
+            tx.execute(
+                "INSERT INTO items (id, inbox, title, added_at, changed_at)
+                 VALUES (?1, 0, 'red', 0, 0)",
+                [outside.as_bytes().as_slice()],
+            )
+        })
+        .await
+        .expect("an item more");
     let desktop = desktop(&harness).await;
 
     let reads = async |grid: Arc<GridModel>, folders: u64, at: &dyn Fn(u64) -> u64| {
@@ -321,15 +341,43 @@ async fn a_range_is_read_of_every_kind_of_grid() {
     let filed = grid(Place::Collection { id: collection.0 });
     ready(&filed).await;
     reads(filed, 1, &|position| position + 1).await;
-    let searched = grid(Place::All);
-    let red = GridSearch {
+    // It holds the one outside too, added before them all.
+    let matched = grid(Place::Collection { id: smart.0 });
+    assert_eq!(ready(&matched).await.item_count, Some(COUNT + 1));
+    reads(matched, 0, &|position| position).await;
+
+    let in_place = grid(Place::Collection { id: collection.0 });
+    let search = |everywhere| GridSearch {
         text: "title:red".into(),
-        everywhere: true,
+        everywhere,
     };
-    searched.set_search(Some(red)).unwrap();
+    in_place.set_search(Some(search(false))).unwrap();
+    until("the search in the place is shown", || {
+        let state = in_place.state();
+        state.search.is_some_and(|search| search.results_shown) && state.item_count == Some(COUNT)
+    })
+    .await;
+    reads(in_place, 0, &newest).await;
+
+    let ordered = grid(Place::All);
+    ready(&ordered).await;
+    let oldest_first = GridOrder::Field {
+        key: "added".into(),
+        descending: false,
+    };
+    ordered.set_order(oldest_first).unwrap();
+    until("the order is shown", || {
+        matches!(&ordered.tiles(0, 1)[..], [Tile::Item { item }] if item.id == outside.to_string())
+    })
+    .await;
+    reads(ordered, 0, &|position| position).await;
+
+    let searched = grid(Place::All);
+    searched.set_search(Some(search(true))).unwrap();
     until("the search is shown", || {
         let state = searched.state();
-        state.search.is_some_and(|search| search.results_shown) && state.item_count == Some(COUNT)
+        state.search.is_some_and(|search| search.results_shown)
+            && state.item_count == Some(COUNT + 1)
     })
     .await;
     reads(searched, 0, &newest).await;

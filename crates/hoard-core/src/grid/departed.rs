@@ -766,6 +766,7 @@ impl Data {
         }
         self.items.pages = pages;
         self.items.total = self.library_total();
+        self.close_up_selection();
         self.departed.clear();
         self.departures += 1;
         self.state.tiles_version += 1;

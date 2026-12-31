@@ -213,6 +213,17 @@ impl World {
         self.follow();
     }
 
+    /// The last viewer closes: the run is without the departed.
+    fn close_viewer(&mut self) {
+        let mut at = 0;
+        self.run.retain(|_| {
+            at += 1;
+            !self.data.departed.contains_key(&(at - 1))
+        });
+        self.data.close_viewer(VIEWER);
+        self.follow();
+    }
+
     fn state(&self) -> SelectionState {
         self.data.state.selection.expect("a selection")
     }
@@ -538,6 +549,94 @@ fn a_departed_tile_is_passed_over() {
 }
 
 #[test]
+fn a_viewer_closed_moves_the_ranges_not_read_with_the_tiles() {
+    for fails in [true, false] {
+        let mut world = World::new(1000);
+        world.select(300, 499, true);
+        if fails {
+            world.fail(0);
+        }
+        // Under a later range that is given up in the end.
+        world.select(350, 449, false);
+        // Answered by the library before the command.
+        let first = (!fails).then(|| world.ranges.remove(0));
+        world.data.viewers.insert(VIEWER);
+        world.trash(2);
+        world.close_viewer();
+        let left = [run(299, 50), run(449, 50)];
+        assert_eq!(world.all_selected(), left);
+        world.land_all();
+        assert_eq!((world.all_selected(), world.count()), (left.to_vec(), 100));
+        assert_eq!(world.answer(0), None, "the total is another");
+        assert_eq!(world.all_selected(), [run(299, 200)]);
+        world.show(299);
+        world.select(299, 299, true);
+        assert_eq!(world.count(), 200);
+        assert_eq!(world.set(), [300].into());
+
+        if let Some(read) = first {
+            let ids = (300..500).map(id).collect();
+            world.data.range_read(&read, RangeEnd::Items(ids));
+            world.follow();
+            assert_eq!(world.set(), (300..500).collect());
+        }
+    }
+}
+
+#[test]
+fn a_viewer_closed_moves_where_the_items_of_a_range_are_counted() {
+    for answered_before in [true, false] {
+        let mut world = World::new(1000);
+        world.select(300, 499, true);
+        let read = world.ranges.remove(0);
+        let ids: Vec<ItemId> = (300..500).map(id).collect();
+        world.data.viewers.insert(VIEWER);
+        if answered_before {
+            world.data.range_read(&read, RangeEnd::Items(ids.clone()));
+        }
+        world.trash(2);
+        world.close_viewer();
+        world.land_all();
+        if !answered_before {
+            world.data.range_read(&read, RangeEnd::Items(ids));
+        }
+        // The first of them alone is under this one, which is still being read.
+        world.select(250, 299, false);
+        assert!(world.state().reading);
+        assert_eq!(world.count(), 199);
+        world.answer(0);
+        assert_eq!(world.set(), (301..500).collect());
+    }
+}
+
+#[test]
+fn a_call_that_can_change_nothing_does_nothing() {
+    for everything in [false, true] {
+        let mut world = World::new(1000);
+        if everything {
+            world.data.select_all();
+        }
+        // A range that is given up, with nothing of it loaded.
+        world.select(300, 499, !everything);
+        let removed = world.items.pop();
+        assert_eq!(world.answer(0), None);
+        world.items.extend(removed);
+        let before = world.state();
+        assert!(before.range_lost);
+        world.select(600, 799, everything);
+        world.select(0, 799, everything);
+        assert!(world.ranges.is_empty(), "nothing is read");
+        assert_eq!(world.state(), before);
+
+        // One held as asked may be what is taken out.
+        world.select(300, 499, !everything);
+        world.fail(0);
+        world.select(400, 499, everything);
+        assert_eq!(world.ranges.len(), 1);
+    }
+}
+
+#[test]
 fn a_selection_that_ended_has_nothing_read_unless_it_was_taken() {
     let mut data = World::new(1000).data;
     data.select(300, 499, true);
@@ -758,31 +857,79 @@ impl Drop for Seed {
     }
 }
 
+/// Whether the positions a call named still name the same items.
+#[derive(Clone, Copy, PartialEq)]
+enum Placed {
+    Still,
+    /// A reload moved the items, and what a range is of is not to be told by its positions.
+    Moved,
+    /// They are of an earlier order.
+    Reordered,
+}
+
+/// The read of a call's range.
+#[derive(Clone, Default)]
+enum Read {
+    /// It asked for none, or its range is answered: `range` holds what stood.
+    #[default]
+    Over,
+    Out(Weak<RangeRead>),
+    Failed,
+}
+
 /// What a call said, in the plain model.
+#[derive(Clone)]
 struct Said {
     selected: bool,
     /// The loaded items it named, and those of the range it asked for.
     loaded: Vec<usize>,
     range: Vec<usize>,
-    /// Its range's read, until that answers.
-    read: Option<Weak<RangeRead>>,
-    failed: bool,
+    read: Read,
+    placed: Placed,
+}
+
+impl Said {
+    fn held_as_asked(&self) -> bool {
+        !matches!(self.read, Read::Over)
+    }
+
+    fn is_out(&self, read: &Weak<RangeRead>) -> bool {
+        matches!(&self.read, Read::Out(one) if one.ptr_eq(read))
+    }
+
+    fn names(&self, n: &usize) -> bool {
+        self.loaded.contains(n) || self.range.contains(n)
+    }
 }
 
 /// The plain model: what every call said since the selection began, in order.
-#[derive(Default)]
+#[derive(Clone)]
 struct Model {
     begun: bool,
     everything: bool,
     said: Vec<Said>,
+    /// Whether a range was lost; `None` where the model cannot say.
+    lost: Option<bool>,
 }
 
 impl Model {
-    /// The picked, or those taken out of everything, taking a range not answered as asked.
-    fn set(&self) -> BTreeSet<usize> {
+    fn new(everything: bool) -> Model {
+        Model {
+            begun: everything,
+            everything,
+            said: Vec::new(),
+            lost: Some(false),
+        }
+    }
+
+    /// The picked, or those taken out of everything, by the calls that `count`, a range
+    /// held as asked by what it asked for if `asked` has it.
+    fn set(&self, asked: impl Fn(&Said) -> bool) -> BTreeSet<usize> {
         let mut set = BTreeSet::new();
         for said in &self.said {
-            for n in said.loaded.iter().chain(&said.range) {
+            let range = said.range.iter();
+            let range = range.filter(|_| !said.held_as_asked() || asked(said));
+            for n in said.loaded.iter().chain(range) {
                 if said.selected == self.everything {
                     set.remove(n);
                 } else {
@@ -793,52 +940,151 @@ impl Model {
         set
     }
 
-    fn ranges_out(&self) -> bool {
-        self.said.iter().any(|said| said.read.is_some())
+    /// The set by the items alone that are known.
+    fn known(&self) -> BTreeSet<usize> {
+        self.set(|_| false)
     }
+
+    fn held_as_asked(&self) -> impl Iterator<Item = &Said> {
+        self.said.iter().filter(|said| said.held_as_asked())
+    }
+
+    /// Whether what is selected can be told of a loaded tile.
+    fn tells_tiles(&self) -> bool {
+        self.held_as_asked()
+            .all(|said| said.placed != Placed::Moved)
+    }
+
+    /// Whether what is counted can be told.
+    fn tells_count(&self) -> bool {
+        self.held_as_asked().next().is_none()
+            || self.said.iter().all(|said| said.placed == Placed::Still)
+    }
+
+    /// Whether the call would change what is selected; `None` where that cannot be told.
+    fn changes(&self, call: &Said) -> Option<bool> {
+        if !self.tells_tiles() || call.placed != Placed::Still {
+            return None;
+        }
+        let set = self.set(|said| said.placed == Placed::Still);
+        let held = call.selected != self.everything;
+        let picked = call.loaded.iter().any(|n| set.contains(n) != held);
+        // Nothing is known of a tile that is not loaded, but by a range that has it too.
+        let still = (self.said.iter()).filter(|said| said.placed == Placed::Still);
+        let still: Vec<&Said> = still.collect();
+        let asked = call.range.iter().any(|n| {
+            let last = still.iter().rev().find(|said| said.names(n));
+            !last.is_some_and(|last| {
+                last.held_as_asked() && last.range.contains(n) && last.selected == call.selected
+            })
+        });
+        Some(picked || asked)
+    }
+
+    fn take_out(&mut self, n: usize) {
+        for said in &mut self.said {
+            said.loaded.retain(|item| *item != n);
+            said.range.retain(|item| *item != n);
+        }
+    }
+
+    /// The read is over: `stood` are its items, none of one given up.
+    fn answered(&mut self, read: &Weak<RangeRead>, stood: Option<Vec<usize>>) {
+        let Some(at) = self.said.iter().position(|said| said.is_out(read)) else {
+            return;
+        };
+        if stood.is_none() {
+            let rest = &self.said[at..];
+            let lost = (rest.iter().all(|said| said.placed == Placed::Still)).then(|| {
+                let later = |n: &usize| rest[1..].iter().any(|said| said.names(n));
+                rest[0].range.iter().any(|n| !later(n))
+            });
+            self.lost = match (self.lost, lost) {
+                (Some(true), _) | (_, Some(true)) => Some(true),
+                (Some(false), Some(false)) => Some(false),
+                _ => None,
+            };
+        }
+        self.said[at].range = stood.unwrap_or_default();
+        self.said[at].read = Read::Over;
+    }
+
+    fn failed(&mut self, read: &Weak<RangeRead>) {
+        if let Some(said) = self.said.iter_mut().find(|said| said.is_out(read)) {
+            said.read = Read::Failed;
+        }
+    }
+
+    fn displace(&mut self, to: Placed) {
+        for said in &mut self.said {
+            if said.placed != Placed::Reordered {
+                said.placed = to;
+            }
+        }
+    }
+}
+
+/// The grid and the model of its selection, with a `Selected` taken of it and the model as
+/// it was then.
+struct Both {
+    world: World,
+    model: Model,
+    taken: Option<(Arc<Selected>, Model)>,
+    /// How often a selection with ranges held as asked was held against the model: its
+    /// count, its tiles.
+    told: (usize, usize),
 }
 
 const COUNT: usize = 900;
 
 /// Goes through random calls and answers. Where `calm`, no order is new and nothing leaves
-/// the library, so that every range stands and what is asked can be held against the model
-/// before it answers too.
-fn whatever_is_done(seed: u64, calm: bool) {
+/// the library, so that every range stands and the model can always say what is asked.
+/// Returns how often it could with ranges held as asked.
+fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize) {
     let _seed = Seed(seed);
     let mut random = Random(seed);
-    let mut world = World::new(COUNT);
-    let mut model = Model::default();
+    let mut both = Both {
+        world: World::new(COUNT),
+        model: Model::new(false),
+        taken: None,
+        told: (0, 0),
+    };
+    both.model.begun = false;
     let mut seen = (0, 0, Vec::new());
-    for _ in 0..200 {
-        match random.below(if calm { 14 } else { 18 }) {
+    for step in 0..200 {
+        let Both { world, model, .. } = &mut both;
+        match random.below(if calm { 15 } else { 19 }) {
             0..=3 => {
                 let first = random.below(COUNT + 20) as u64;
                 let most = [1, 30, 400][random.below(3)];
                 let last = first + random.below(most) as u64;
                 let selected = random.below(5) > 1;
-                call(&mut world, &mut model, (first, last), selected);
+                let call = both.expected((first, last), selected);
+                both.world.data.select(first, last, selected);
+                both.note(call);
             }
             4 => {
                 let at = random.below(world.run.len()) as u64;
                 let selected = world.data.selected_in(at, 1).is_empty();
-                let expected = call_expected(&world, (at, at));
-                world.data.toggle(at);
-                world.follow();
-                note(&world, &mut model, expected, selected);
+                let call = both.expected((at, at), selected);
+                both.world.data.toggle(at);
+                both.note(call);
             }
             5 if random.below(5) == 0 => {
+                let nothing_out = model.held_as_asked().next().is_none();
+                let lost = model.lost;
+                let same = model.everything && nothing_out && model.known().is_empty();
                 world.data.select_all();
                 world.follow();
-                model = Model {
-                    begun: true,
-                    everything: true,
-                    said: Vec::new(),
-                };
+                *model = Model::new(true);
+                if same {
+                    model.lost = lost;
+                }
             }
             5 if random.below(5) == 0 => {
                 world.data.end_selecting();
                 world.follow();
-                model = Model::default();
+                *model = Model::new(false);
             }
             6 | 7 => {
                 world.data.shown = Some((random.below(COUNT) as u64, 20));
@@ -859,158 +1105,222 @@ fn whatever_is_done(seed: u64, calm: bool) {
                 world.follow();
             }
             10 | 11 if !world.reads.is_empty() => {
-                world.land(random.below(world.reads.len()));
+                let read = random.below(world.reads.len());
+                both.land(read);
             }
             12 | 13 if !world.ranges.is_empty() => {
                 let range = random.below(world.ranges.len());
-                answer(&mut world, &mut model, range, random.below(8) == 0);
+                both.answer(range, random.below(8) == 0);
             }
             14 => {
+                let selected = world.data.selected();
+                assert_eq!(
+                    selected.is_some(),
+                    world.data.selection.is_some() && world.count() > 0
+                );
+                if let Some(selected) = selected {
+                    assert_eq!(selected.count(), world.count());
+                    both.taken = Some((selected, model.clone()));
+                }
+            }
+            15 => {
                 let seed = random.below(100) as u32;
                 world.data.install_order(GridOrder::Random { seed });
                 world.follow();
+                if world.data.asked_of.is_none() {
+                    model.displace(Placed::Reordered);
+                }
             }
-            15 | 16 => {
+            16 | 17 => {
                 // On an item the grid holds, as a tile's or a viewer's is.
                 let n = world.items[random.below(world.items.len())];
                 if world.data.fresh_position_of(id(n)).is_some() && world.data.items.learned {
                     world.trash(n);
-                    for said in &mut model.said {
-                        said.loaded.retain(|item| *item != n);
-                        said.range.retain(|item| *item != n);
-                    }
+                    model.take_out(n);
                 }
             }
-            17 => {
+            18 => {
                 if world.data.viewers.is_empty() {
                     world.data.viewers.insert(VIEWER);
                 } else {
-                    let departed: Vec<u64> = world.data.departed.keys().copied().collect();
-                    world.data.close_viewer(VIEWER);
-                    let mut at = 0;
-                    world.run.retain(|_| {
-                        at += 1;
-                        !departed.contains(&(at - 1))
-                    });
-                    world.follow();
+                    world.close_viewer();
                 }
             }
             _ => {}
         }
-        check(&world, &model, calm);
+        both.check(step, calm);
         // Whoever draws the tiles asks again when one of the two has risen.
+        let world = &both.world;
         let versions = (
             world.data.selection_version,
             world.data.state.tiles_version,
             world.all_selected(),
         );
-        if (seen.0, seen.1) == (versions.0, versions.1) && !world.data.selection_everything() {
+        if (seen.0, seen.1) == (versions.0, versions.1) && !both.model.everything {
             assert_eq!(seen.2, versions.2, "nothing said to ask again");
         }
         seen = versions;
     }
-    while !world.ranges.is_empty() {
-        answer(&mut world, &mut model, 0, false);
-        check(&world, &model, calm);
+    while !both.world.ranges.is_empty() {
+        both.answer(0, false);
+        both.check(0, calm);
     }
-    world.land_all();
-    check(&world, &model, calm);
+    while !both.world.reads.is_empty() {
+        both.land(0);
+    }
+    both.check(0, calm);
+    both.told
 }
 
-impl Data {
-    fn selection_everything(&self) -> bool {
-        self.selection.as_ref().is_some_and(|one| one.everything)
-    }
-}
-
-/// The loaded items and the others that the tiles of `span` name now, and how many ranges
-/// are out.
-fn call_expected(world: &World, (first, last): (u64, u64)) -> (Vec<usize>, Vec<usize>) {
-    let (mut loaded, mut range) = (Vec::new(), Vec::new());
-    for at in first..=last.min(world.data.items.total.unwrap() - 1) {
-        if world.data.departed.contains_key(&at) {
-            continue;
+impl Both {
+    /// What a call over the tiles of the positions says, before it is made.
+    fn expected(&self, (first, last): (u64, u64), selected: bool) -> Said {
+        let data = &self.world.data;
+        let (mut loaded, mut range) = (Vec::new(), Vec::new());
+        let mut placed = Placed::Still;
+        for at in first..=last.min(data.items.total.unwrap() - 1) {
+            if data.departed.contains_key(&at) {
+                continue;
+            }
+            let named = self.world.run[at as usize];
+            match data.tile_at(at) {
+                Tile::Item { item } => {
+                    let n = number(item.id.parse().unwrap());
+                    if n != named {
+                        // A tile from before a reload, not read again yet.
+                        placed = Placed::Moved;
+                    }
+                    loaded.push(n);
+                }
+                _ if data.asked_of.is_some() => range.push(named),
+                _ => {}
+            }
         }
-        match world.data.tile_at(at) {
-            Tile::Item { item } => loaded.push(number(item.id.parse().unwrap())),
-            _ if world.data.asked_of.is_some() => range.push(world.run[at as usize]),
-            _ => {}
+        Said {
+            selected,
+            loaded,
+            range,
+            read: Read::Over,
+            placed,
         }
     }
-    (loaded, range)
-}
 
-fn call(world: &mut World, model: &mut Model, span: (u64, u64), selected: bool) {
-    let expected = call_expected(world, span);
-    world.select(span.0, span.1, selected);
-    note(world, model, expected, selected);
-}
-
-fn note(
-    world: &World,
-    model: &mut Model,
-    (loaded, range): (Vec<usize>, Vec<usize>),
-    selected: bool,
-) {
-    model.begun = true;
-    model.said.push(Said {
-        selected,
-        loaded,
-        read: (!range.is_empty()).then(|| world.ranges.last().unwrap().clone()),
-        range,
-        failed: false,
-    });
-}
-
-fn answer(world: &mut World, model: &mut Model, range: usize, fails: bool) {
-    let read = world.ranges[range].clone();
-    let mut said = model.said.iter_mut();
-    let said = said.find(|said| said.read.as_ref().is_some_and(|one| one.ptr_eq(&read)));
-    if fails {
-        world.fail(range);
-        if let Some(said) = said {
-            (said.read, said.failed) = (None, true);
+    /// The call was made: the grid follows, and the model says what it said.
+    fn note(&mut self, mut call: Said) {
+        let (world, model) = (&mut self.world, &mut self.model);
+        let out = world.ranges.len();
+        world.follow();
+        model.begun = true;
+        let adds = |said: &Said| said.selected != model.everything;
+        if !adds(&call) && model.known().is_empty() && !model.held_as_asked().any(adds) {
+            assert_eq!(world.ranges.len(), out, "nothing can change");
+            return;
         }
-        return;
+        assert_eq!(
+            world.ranges.len() - out,
+            usize::from(!call.range.is_empty())
+        );
+        if !call.range.is_empty() {
+            call.read = Read::Out(world.ranges[out].clone());
+        }
+        model.lost = match (model.lost, model.changes(&call)) {
+            (Some(false), _) | (_, Some(true)) => Some(false),
+            (lost, Some(false)) => lost,
+            (_, None) => None,
+        };
+        if call.placed == Placed::Moved {
+            // It was made at positions that are other items' by now.
+            model.displace(Placed::Moved);
+        }
+        model.said.push(call);
     }
-    let stood = world.answer(range);
-    if let Some(said) = said {
-        said.read = None;
-        said.range = stood.unwrap_or_default();
-    }
-}
 
-fn check(world: &World, model: &Model, calm: bool) {
-    let Some(selection) = &world.data.selection else {
-        assert!(!model.begun);
-        return;
-    };
-    assert_eq!(selection.everything, model.everything);
-    let set = model.set();
-    let failed = model.said.iter().any(|said| said.failed);
-    if !model.ranges_out() && !failed {
-        assert_eq!(world.set(), set);
-        assert_eq!(selection.tally.count, set.len() as u64);
-        assert!(selection.named.values().all(|named| named.held));
+    /// A page is answered, which moves the items if it is a generation's first.
+    fn land(&mut self, read: usize) {
+        let before = self.world.run.clone();
+        self.world.land(read);
+        if self.world.run != before {
+            self.model.displace(Placed::Moved);
+        }
     }
-    let state = world.state();
-    assert_eq!(state.reading, model.ranges_out());
-    if calm {
-        assert!(!state.range_lost);
-        assert_eq!(selection.tally.count, set.len() as u64, "at once");
+
+    fn answer(&mut self, range: usize, fails: bool) {
+        let read = self.world.ranges[range].clone();
+        let models = [
+            Some(&mut self.model),
+            self.taken.as_mut().map(|(_, was)| was),
+        ];
+        if fails {
+            self.world.fail(range);
+            models
+                .into_iter()
+                .flatten()
+                .for_each(|one| one.failed(&read));
+        } else {
+            let stood = self.world.answer(range);
+            for one in models.into_iter().flatten() {
+                one.answered(&read, stood.clone());
+            }
+        }
     }
-    if calm || (!model.ranges_out() && !failed) {
-        let shown = world.all_selected();
-        let shown: BTreeSet<u64> = (shown.iter())
-            .flat_map(|run| run.first..run.first + run.count)
-            .collect();
-        for (at, tile) in (0..).zip(world.data.tiles(0, COUNT as u64)) {
-            if let Tile::Item { item } = tile
-                && !world.data.departed.contains_key(&at)
-            {
-                let n = number(item.id.parse().unwrap());
-                let selected = shown.contains(&at);
-                assert_eq!(selected, set.contains(&n) != model.everything, "{at}");
+
+    fn check(&mut self, step: usize, calm: bool) {
+        let (world, model) = (&self.world, &self.model);
+        if let Some((selected, was)) = &self.taken {
+            let known = was.known();
+            for n in (step % 37..COUNT).step_by(37) {
+                let holds = selected.holds(id(n).to_string());
+                assert_eq!(holds, known.contains(&n) != was.everything, "{n} was taken");
+            }
+        }
+        let Some(selection) = &world.data.selection else {
+            assert!(!model.begun);
+            return;
+        };
+        assert_eq!(selection.everything, model.everything);
+        assert_eq!(world.set(), model.known());
+        let mut asked = model.held_as_asked().peekable();
+        let any_asked = asked.peek().is_some();
+        if !any_asked {
+            assert!(selection.named.values().all(|named| named.held));
+        }
+        let state = world.state();
+        let reading = asked.any(|said| matches!(said.read, Read::Out(_)));
+        assert_eq!(state.reading, reading);
+        if let Some(lost) = model.lost {
+            assert_eq!(state.range_lost, lost);
+        }
+        if calm {
+            assert!(model.tells_count() && model.tells_tiles() && model.lost == Some(false));
+        }
+        let set = model.set(|said| said.placed == Placed::Still);
+        if model.tells_count() {
+            assert_eq!(selection.tally.count, set.len() as u64);
+            self.told.0 += usize::from(any_asked);
+        }
+        if model.tells_tiles() {
+            self.told.1 += usize::from(any_asked);
+            let shown = world.all_selected();
+            let shown: BTreeSet<u64> = (shown.iter())
+                .flat_map(|run| run.first..run.first + run.count)
+                .collect();
+            for (at, tile) in (0..).zip(world.data.tiles(0, COUNT as u64)) {
+                let Some(named) = world.run.get(at as usize) else {
+                    continue;
+                };
+                if world.data.departed.contains_key(&at) {
+                    assert!(!shown.contains(&at), "{at} departed");
+                    continue;
+                }
+                let n = match tile {
+                    Tile::Item { item } => number(item.id.parse().unwrap()),
+                    _ => continue,
+                };
+                // A tile from before a reload may lie where a range now has another item.
+                if n == *named || !any_asked {
+                    let selected = shown.contains(&at);
+                    assert_eq!(selected, set.contains(&n) != model.everything, "{at}");
+                }
             }
         }
     }
@@ -1025,7 +1335,10 @@ fn whatever_is_called_and_answered_each_item_is_as_the_last_call_said() {
 
 #[test]
 fn whatever_leaves_and_moves_each_item_is_as_the_last_call_said() {
+    let mut told = (0, 0);
     for seed in 0..50 {
-        whatever_is_done(seed, false);
+        let (counts, tiles) = whatever_is_done(seed, false);
+        told = (told.0 + counts, told.1 + tiles);
     }
+    assert!(told.0 > 500 && told.1 > 500, "too seldom: {told:?}");
 }

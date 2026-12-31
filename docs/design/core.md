@@ -681,7 +681,8 @@ Designed for every app by `design-gnome-selection` on 2026-12-28
 [0111](../decisions/0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md)),
 and built in part. The selection itself is built (`vm-selection`,
 `hoard_core::grid::selection`): all of it up to "The commands" is as the code has it, but
-the second try of a range whose read failed. The commands and the edits are **not
+the second try of a range whose read failed (rule 3) and what `selected()` of "everything"
+takes with it to be named to the library (rule 10). The commands and the edits are **not
 built**: their signatures are the design, and the slices that build them
 may change their spelling, not what they hold; of what they say of the grids, a notice of
 many and the `sensitive` of a tile and a viewer's item are built. GNOME is the first user
@@ -784,7 +785,10 @@ impl Selected {
    also keeps the position its tile had when it was picked, which says in what order
    [a slideshow](#a-slideshow) plays them, and until a range over tiles that are not
    loaded has answered, which of them `count` is not to count twice, or not at all. The
-   last call that names an item decides, whatever the order in which ranges answer.
+   last call that names an item decides, whatever the order in which ranges answer. A call
+   that can change nothing does nothing: one that takes tiles out with no item picked and
+   no range held that may bring one, or selects them with "everything" and none taken out,
+   reads no range, and leaves `version` and `range_lost`.
 2. **A loaded tile gives its ID at once.** `select` and `toggle` over loaded tiles
    change the set in the call, and the state tells the listeners.
 3. **A range over tiles that are not loaded is read.** The core asks the library for
@@ -801,7 +805,8 @@ impl Selected {
      and the read (another device's change, or this device's own through the viewer),
      and the positions no longer name what was pointed at: the range is given up.
      Its tiles that were loaded at the call stay selected, by rule 2; the rest are
-     not, and `range_lost` says so.
+     not, and `range_lost` says so. So it is when the library answers fewer IDs than
+     were asked for, or more.
    - **An end that is not loaded** (the focused tile a range runs from, scrolled so far
      away that the core dropped its page; a jump to the grid's end by a key) has no ID
      to hold the answer against. The answer's total is held against the grid's count
@@ -811,6 +816,13 @@ impl Selected {
      nobody had seen.
    - **While a new order or search has not answered its first read** no position names an
      item yet, and tiles that are not loaded are passed over.
+   - **When the last viewer closes** and the departed are taken out of the grid, the
+     positions held move up with the tiles after them: those of a range still being read
+     or that failed, and those kept with the items.
+   - **After a plain reload** the core cannot tell which items came or went before a
+     range, so its positions stay as asked: until its read answers, `selected_in` may give
+     tiles beside those that were pointed at, and `count` may be off where it meets other
+     calls. The answer puts both right; a range whose read failed stays so.
    - **After a new order** the positions of a range still being read are other items':
      `selected_in` gives them no more, and `count` goes on counting them.
    - **A read that fails** leaves the range held as asked, with `reading` false. It is
@@ -850,7 +862,7 @@ impl Selected {
    set, and the set of those taken out of "everything", loaded or not. A range read that
    answers later does not bring it back. The count of "everything" follows the grid's, and
    so the reload the command brings.
-10. **Everything means the grid as it was last read.** `selected()` of "everything"
+10. **Everything means the grid as it was last read** (not built). `selected()` of "everything"
     takes the grid's place or search, its sort and its present snapshot, and for a
     smart collection the query the grid was read by, so what the last reload brought
     in is named and what was added since is not.

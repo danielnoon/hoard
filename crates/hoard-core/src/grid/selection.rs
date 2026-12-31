@@ -60,6 +60,26 @@ fn contains(runs: &[Range<u64>], at: u64) -> bool {
     runs.get(next).is_some_and(|run| run.start <= at)
 }
 
+/// Where the position is once those of `gone`, in order, are taken out of the run; `None`
+/// for one of them.
+fn closed_up(at: u64, gone: &[u64]) -> Option<u64> {
+    match gone.binary_search(&at) {
+        Ok(_) => None,
+        Err(before) => Some(at - before as u64),
+    }
+}
+
+/// The same, of each position in `runs`.
+fn runs_closed_up(runs: &[Range<u64>], gone: &[u64]) -> Runs {
+    let taken = joined(gone.iter().map(|at| *at..*at + 1).collect());
+    let left = without(runs, &taken).into_iter();
+    let moved = left.map(|run| {
+        let before = gone.partition_point(|at| *at < run.start) as u64;
+        run.start - before..run.end - before
+    });
+    joined(moved.collect())
+}
+
 fn length(runs: &[Range<u64>]) -> u64 {
     runs.iter().map(|run| run.end - run.start).sum()
 }
@@ -82,6 +102,7 @@ pub(super) struct RangeRead {
     pub of: AskedOf,
     /// The order its positions are of.
     order: u64,
+    /// Those it was asked for, as they were at the call.
     positions: Range<u64>,
     /// The departed among them, in order, which the library has no more.
     departed: Vec<u64>,
@@ -129,8 +150,9 @@ struct Named {
     seq: u64,
     /// It is in the set. One that is not is kept only while an older range is still out.
     held: bool,
-    /// The position its tile had when it was named, in the order `order`.
-    at: u64,
+    /// Where its tile was when it was named, in the order `order`, moved since as
+    /// [`Selection::close_up`] moves it. `None` for one that left the grid.
+    at: Option<u64>,
     order: u64,
     /// `None` while no tile of it has been seen.
     sensitive: Option<bool>,
@@ -148,6 +170,9 @@ struct Unread {
     /// `asked` less all that is covered.
     runs: Runs,
     failed: bool,
+    /// The positions taken out of the run since the call, a list for each time: an answer
+    /// is laid at what they leave of the read's own.
+    closed: Vec<Arc<[u64]>>,
 }
 
 impl Unread {
@@ -235,6 +260,36 @@ impl Selection {
         }
     }
 
+    /// The positions `gone`, in order, are taken out of the run, and those after them move
+    /// up: so do all that are held of the present order. Returns whether that changed what
+    /// is selected.
+    fn close_up(&mut self, gone: &[u64]) -> bool {
+        let order = self.order;
+        for named in self.named.values_mut().filter(|named| named.order == order) {
+            named.at = named.at.and_then(|at| closed_up(at, gone));
+        }
+        let closed: Arc<[u64]> = gone.into();
+        for range in (self.unread.iter_mut()).filter(|range| range.read.order == order) {
+            range.asked = runs_closed_up(&range.asked, gone);
+            for (_, runs) in &mut range.covered {
+                *runs = runs_closed_up(runs, gone);
+            }
+            range.closed.push(closed.clone());
+            range.follow();
+        }
+        let before = self.tally.count;
+        self.recount();
+        self.tally.count != before
+    }
+
+    /// Whether a call can change anything: one that removes from the named items cannot
+    /// while there is none, and no range that may bring one.
+    fn can_change(&self, selected: bool) -> bool {
+        selected != self.everything
+            || self.named.values().any(|named| named.held)
+            || self.unread.iter().any(|range| range.read.names)
+    }
+
     /// Selects the tiles `picked` and the range `asked`, of the positions `runs` that are
     /// not loaded, or takes them out. Returns whether that changed what is selected.
     fn select(
@@ -252,7 +307,7 @@ impl Selection {
             let named = Named {
                 seq: self.seq,
                 held,
-                at: tile.at,
+                at: Some(tile.at),
                 order: self.order,
                 sensitive: Some(tile.sensitive),
             };
@@ -275,6 +330,7 @@ impl Selection {
                 covered: Vec::new(),
                 runs,
                 failed: false,
+                closed: Vec::new(),
             });
         }
         self.lost &= !changed;
@@ -299,7 +355,7 @@ impl Selection {
         let named = Named {
             seq: self.seq,
             held: false,
-            at: 0,
+            at: None,
             order: self.order,
             sensitive: None,
         };
@@ -347,7 +403,7 @@ impl Selection {
                 let named = Named {
                     seq: read.seq,
                     held: read.names,
-                    at,
+                    at: (range.closed.iter()).try_fold(at, |at, gone| closed_up(at, gone)),
                     order: read.order,
                     sensitive: old.and_then(|old| old.sensitive),
                 };
@@ -393,7 +449,7 @@ impl Selection {
             let later = |range: &Unread| {
                 range.read.seq > named.seq
                     && range.read.order == named.order
-                    && contains(&range.runs, named.at)
+                    && named.at.is_some_and(|at| contains(&range.runs, at))
             };
             tally.count += u64::from(!self.unread.iter().any(later));
         }
@@ -487,7 +543,8 @@ impl Data {
         };
         let span = first.saturating_sub(children)
             ..last.saturating_add(1).saturating_sub(children).min(total);
-        if span.is_empty() {
+        let selection = self.selection.as_ref().expect("it was begun");
+        if span.is_empty() || !selection.can_change(selected) {
             return;
         }
         let picked: Vec<Picked> = self.loaded_in(span.clone()).collect();
@@ -645,6 +702,14 @@ impl Data {
     pub(super) fn leave_selection(&mut self, item: ItemId, at: Option<u64>) {
         if let Some(selection) = &mut self.selection {
             self.selection_version += u64::from(selection.leave(item, at));
+        }
+    }
+
+    /// The departed are to be taken out of the run, and the items after them move up.
+    pub(super) fn close_up_selection(&mut self) {
+        let gone: Vec<u64> = self.departed.keys().copied().collect();
+        if let Some(selection) = &mut self.selection {
+            self.selection_version += u64::from(selection.close_up(&gone));
         }
     }
 

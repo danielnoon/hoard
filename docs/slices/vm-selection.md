@@ -132,6 +132,7 @@ Approved by the owner, 2026-12-30. Built (7977a898, aaf4a65c, e5417337). finish-
   100,000), and a failed range that later ranges cover staying held (it shows nothing, and
   the second try is the next slice's).
 - Step 2 is read once the fixes are pushed.
+- The implementer fixed the five points of the review, 2026-12-30.
 
 ## Decided since the plan
 
@@ -140,25 +141,4 @@ Approved by the owner, 2026-12-30. Built (7977a898, aaf4a65c, e5417337). finish-
 
 ## Next step
 
-The implementer fixes what the review found, each with a test that fails first, and commits:
-
-1. **`close_viewer` moves the positions held.** It takes the departed out of the run, so
-   every position the selection holds of the present order (the runs of ranges out or
-   failed, what covers them, the positions an answer is laid at, `Named::at`) moves down by
-   the departed before it, as the pages do. Sequence: 1000 items, `select(300, 499, true)`
-   unloaded, its read failed; a viewer opens, the item at 2 is trashed well, the viewer
-   closes; `selected_in` must give 299..=498, and selecting the tile at 299 leaves `count`.
-   The same for a range still being read. A plain reload cannot tell what moved: there the
-   range stays as asked, and core.md rule 3 says so.
-2. **A call that can change nothing does nothing.** Taking out tiles not loaded with no item
-   picked and no range out that adds (and its mirror in "everything": selecting with none
-   taken out) reads nothing, raises no `version` and leaves `range_lost`.
-3. **core.md, the opening of "A selection"**: rule 10 is not built, beside the second try.
-4. **An answer of more IDs than asked for** is a range given up, not an underflow, in
-   `run_range`.
-5. **Tests**: `a_range_is_read_of_every_kind_of_grid` also reads in a smart collection, in a
-   search scoped to its place, and in an order that is not the default; the random tests go
-   on checking after a range failed, and check `range_lost`, `Selected::holds`, and
-   `selected_in` and `count` with ranges out wherever the plain model can say them.
-
-Then the orchestrator pushes, reads CI, and closes the slice.
+The orchestrator reads the fixes of the review, pushes, reads CI, and closes the slice.

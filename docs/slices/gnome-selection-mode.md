@@ -36,23 +36,23 @@ logic is in functions without it):
 Seen in the real app over a scratch library, under a nested compositor, with real pointer
 and key events (step 8), each with a screenshot:
 
-- [ ] Each way in of "Entering and leaving" but the long press, and each way out of it: Escape
+- [x] Each way in of "Entering and leaving" but the long press, and each way out of it: Escape
       from the grid and from the header, Cancel, a sidebar row, the path bar, Alt+Up, Back.
-- [ ] A click toggles and does not open, a double-click toggles once and does not open, a
+- [x] A click toggles and does not open, a double-click toggles once and does not open, a
       middle click and Enter open the viewer and Escape comes back to the same selection.
-- [ ] Arrows move the focus and select nothing; Shift+click and Shift with arrows, Home, End,
+- [x] Arrows move the focus and select nothing; Shift+click and Shift with arrows, Home, End,
       Page Up and Page Down add a range; a folder tile takes no click, is dimmed and has no mark.
-- [ ] A rubber band begun in a gap, in the margin and beneath the last row selects what it
+- [x] A rubber band begun in a gap, in the margin and beneath the last row selects what it
       touched, adds to what was selected, and scrolls the grid at its edge; a drag begun on a
       tile does nothing, and neither opens nor toggles the tile on release.
-- [ ] Select All, then a tile taken out: the title goes to the grid's count and one less.
-- [ ] The selection lasts through Ctrl+R, Ctrl+Plus and a resize from 1200 to 360 sp, and the
+- [x] Select All, then a tile taken out: the title goes to the grid's count and one less.
+- [x] The selection lasts through Ctrl+R, Ctrl+Plus and a resize from 1200 to 360 sp, and the
       header at 1200, 620 and 360 sp is as "The header while selecting" says.
-- [ ] Typing, Ctrl+F and Shift+Ctrl+F do nothing while selecting, also after the viewer was
+- [x] Typing, Ctrl+F and Shift+Ctrl+F do nothing while selecting, also after the viewer was
       opened and closed; out of the mode they do what they did.
-- [ ] Out of the mode a click, a double-click on a folder, Enter, the arrows over fillers and
+- [x] Out of the mode a click, a double-click on a folder, Enter, the arrows over fillers and
       the tile's menu behave as before.
-- [ ] Every point of "Not confirmed" about selecting that this slice meets is written down as
+- [x] Every point of "Not confirmed" about selecting that this slice meets is written down as
       confirmed, or as found otherwise, with the date.
 
 - [ ] CI's run on the pull request passes.
@@ -199,6 +199,15 @@ nested compositor. Not seen: a long press and touch, the toast of `range_lost`, 
 may not select. Departure: the gaps between tiles are the grid's `border-spacing` and no longer
 a margin of the tiles, so that a rubber band begun in a gap selects only what it touches.
 
+`finish-slice`, 2026-12-31: step 1, the orchestrator compared the implementer's screenshots
+with each check of the running app and ticked it; the unit tests are ticked on CI's run.
+Step 3, the changed files are all the plan's; the `border-spacing` departure is kept (the
+check of a band begun in a gap needs it), and so is the tile claiming the second press of a
+double-click. Step 4, the design files match the code. Step 5, the review is running.
+For "Not verified": the four of "Not seen" above, right-to-left, the dark style, Forward,
+a grid of more than 42 items, and 2bc80123 in the running app.
+To file: a resize across the sidebar's breakpoint moves the focus out of the grid.
+
 ## Next step
 
-The orchestrator checks and reviews the slice (`finish-slice`).
+Read CI on 2bc80123 and the review's findings, then close the slice.

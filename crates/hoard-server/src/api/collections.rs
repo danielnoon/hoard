@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, Collection, CollectionChange, CollectionId, CollectionItemsChange,
-    CollectionItemsQuery, CollectionRange, CollectionsQuery, GridAnswer, NewCollection, Place,
-    SearchScope,
+    CollectionItemsChanged, CollectionItemsQuery, CollectionRange, CollectionsQuery, GridAnswer,
+    NewCollection, SELECTION_IDS, SearchScope,
 };
 
 use super::extract::{Body, Params, Query};
@@ -15,9 +15,9 @@ use super::{ApiFailure, AppState};
 use crate::accounts::now;
 use crate::auth::Principal;
 use crate::collections::{self, ChildrenRequest, Error};
-use crate::events::ItemsChange;
 use crate::items::Actor;
 use crate::items::grid::{GridRequest, Place as GridPlace, grid};
+use crate::items::selection::Changed;
 use crate::search::{self, SearchRequest};
 
 /// A range of the top-level collections, or with `parent` of that collection's children,
@@ -244,10 +244,12 @@ pub async fn items(
 
 /// Puts items in a regular collection and takes them out, and moves items within it, all
 /// or none: `remove` first, then `add` at the end in the order given, then `move` before
-/// another item or to the end. Adding an item already there or removing one that is not
-/// changes nothing. An item the caller does not see is as no item. Adding and removing set
-/// the item's changed date; moving does not. A change is told to every event stream that
-/// may see the items.
+/// another item or to the end, or with `keep` side by side in the order they have, there or
+/// a step along. Adding an item already there or removing one that is not changes nothing.
+/// An item the caller does not see is as no item. Adding and removing set the item's changed
+/// date; moving does not. Answers what it did, each item with the position it had, which
+/// `refile` of `PATCH /items` puts back; an item the caller does not see is not named. A
+/// change is told to every event stream that may see the items.
 #[utoipa::path(
     patch,
     path = "/collections/{id}/items",
@@ -257,7 +259,7 @@ pub async fn items(
     params(("id" = CollectionId, Path, description = "The collection")),
     request_body = CollectionItemsChange,
     responses(
-        (status = 204, description = "The items are changed"),
+        (status = 200, description = "What was changed", body = CollectionItemsChanged),
         (status = "default", description = "The request failed", body = ApiError),
     ),
 )]
@@ -266,50 +268,28 @@ pub async fn change_items(
     principal: Principal,
     Params(id): Params<CollectionId>,
     Body(change): Body<CollectionItemsChange>,
-) -> Result<StatusCode, ApiFailure> {
+) -> Result<Json<CollectionItemsChanged>, ApiFailure> {
     let actor = Actor::from(&principal);
     let device = principal.device.id;
     let may_triage = principal.can(Capability::Triage);
-    state
+    let changed = state
         .write_and_publish(
             move |tx| collections::change_items(tx, id, &change, actor, may_triage),
             move |events, changed| {
-                // Items that are sensitive are told apart from those that are not, so that
-                // the notice of the first goes only to streams that see them.
-                for sensitive in [false, true] {
-                    let touched: Vec<_> = changed
-                        .touched
-                        .iter()
-                        // A processing item is announced once it is ready.
-                        .filter(|(_, state)| state.sensitive == sensitive && !state.processing)
-                        .collect();
-                    if touched.is_empty() {
-                        continue;
-                    }
-                    let mut places = Vec::new();
-                    for (_, state) in &touched {
-                        for place in state.places() {
-                            if !places.contains(&place) {
-                                places.push(place);
-                            }
-                        }
-                    }
-                    places.sort_by_key(|place| match place {
-                        Place::All => 0,
-                        Place::Inbox => 1,
-                        _ => 2,
-                    });
-                    events.items_changed(ItemsChange {
-                        items: touched.iter().map(|(item, _)| *item).collect(),
-                        many: false,
-                        places,
-                        device: Some(device),
-                        hidden: sensitive,
-                    });
+                let mut told = Changed::new(0);
+                for (item, state) in &changed.touched {
+                    told.add(*item, state, state);
+                }
+                for notice in told.notices(device) {
+                    events.items_changed(notice);
                 }
             },
         )
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(CollectionItemsChanged {
+        added: changed.added,
+        removed: changed.removed,
+        moved: (changed.moved.len() <= SELECTION_IDS).then_some(changed.moved),
+    }))
 }

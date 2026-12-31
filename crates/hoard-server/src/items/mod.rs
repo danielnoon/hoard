@@ -571,9 +571,11 @@ pub fn places_of(before: &State, after: &State) -> Vec<Place> {
 /// The state of the item with `id`, if there is one the actor sees.
 pub fn state(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Result<Option<State>> {
     connection
-        .query_row(
+        .prepare_cached(
             "SELECT inbox, sensitive, trashed_at, processing FROM items \
              WHERE id = ?1 AND (?2 OR NOT sensitive)",
+        )?
+        .query_row(
             params![id.as_bytes().as_slice(), actor.sees_sensitive],
             |row| {
                 Ok(State {

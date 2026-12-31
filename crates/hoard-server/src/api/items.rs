@@ -5,9 +5,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, FieldEdit,
-    FieldRestore, FieldWas, GridAnswer, GridQuery, Item, ItemFieldsChange, ItemId, ItemStateChange,
-    ItemTagsChange, ItemsChanged, ProcessingItems, Selection, SelectionChange, SelectionSummary,
-    Sort, SummaryRequest, TagChoice, TagId, TagRef,
+    FieldRestore, FieldWas, FileItems, GridAnswer, GridQuery, Item, ItemFieldsChange, ItemId,
+    ItemPosition, ItemStateChange, ItemTagsChange, ItemsChanged, ProcessingItems, Refile,
+    Selection, SelectionChange, SelectionSummary, Sort, SummaryRequest, TagChoice, TagId, TagRef,
+    UnfileItems,
 };
 use rusqlite::OptionalExtension;
 
@@ -15,7 +16,7 @@ use super::extract::{Body, Params, Query};
 use super::uploads;
 use super::{ApiFailure, AppState};
 use crate::auth::Principal;
-use crate::collections;
+use crate::collections::{self, Filed};
 use crate::events::ItemsChange;
 use crate::fields;
 use crate::ingest;
@@ -783,6 +784,7 @@ pub async fn change(
 enum Asked {
     Over(Selection, Over),
     Restore(FieldRestore),
+    Refile(Refile),
 }
 
 /// A change to every item of a selection.
@@ -792,10 +794,13 @@ enum Over {
     AddTag(TagChoice),
     RemoveTag(TagId),
     Field(FieldEdit),
+    File(FileItems),
+    Unfile(UnfileItems),
 }
 
 impl Asked {
-    /// The one change `body` has, which needs a selection unless it is `restore`.
+    /// The one change `body` has, which needs a selection unless it is `restore` or
+    /// `refile`.
     fn of(body: SelectionChange) -> Result<Asked, ApiFailure> {
         let invalid = |why| ApiFailure::new(ErrorCode::InvalidRequest, why);
         let SelectionChange {
@@ -807,6 +812,9 @@ impl Asked {
             remove_tag,
             field,
             restore,
+            file,
+            unfile,
+            refile,
         } = body;
         let mut changes = [
             inbox.map(|inbox| Over::State(Change::Inbox(inbox))),
@@ -815,18 +823,27 @@ impl Asked {
             add_tag.map(Over::AddTag),
             remove_tag.map(Over::RemoveTag),
             field.map(Over::Field),
+            file.map(Over::File),
+            unfile.map(Over::Unfile),
         ]
         .into_iter()
         .flatten();
-        match (changes.next(), changes.next(), restore) {
+        let mut own = [restore.map(Asked::Restore), refile.map(Asked::Refile)]
+            .into_iter()
+            .flatten();
+        match (changes.next(), changes.next(), own.next()) {
             (Some(change), None, None) => of
                 .map(|of| Asked::Over(of, change))
                 .ok_or_else(|| invalid("this change needs a selection, `of`")),
-            (None, None, Some(restore)) if of.is_none() => Ok(Asked::Restore(restore)),
-            (None, None, Some(_)) => Err(invalid("`restore` names its own items, not `of`")),
+            (None, None, Some(asked)) if own.next().is_none() => match of {
+                None => Ok(asked),
+                Some(_) => Err(invalid(
+                    "`restore` and `refile` name their own items, not `of`",
+                )),
+            },
             _ => Err(invalid(
                 "a change over a selection is exactly one of inbox, sensitive, trashed, add_tag, \
-                 remove_tag, field and restore",
+                 remove_tag, field, restore, file, unfile and refile",
             )),
         }
     }
@@ -835,8 +852,16 @@ impl Asked {
     fn needs(&self) -> Capability {
         match self {
             Asked::Over(_, Over::State(_)) => Capability::Triage,
-            Asked::Over(_, Over::AddTag(_) | Over::RemoveTag(_) | Over::Field(_))
-            | Asked::Restore(_) => Capability::EditItems,
+            Asked::Over(
+                _,
+                Over::AddTag(_)
+                | Over::RemoveTag(_)
+                | Over::Field(_)
+                | Over::File(_)
+                | Over::Unfile(_),
+            )
+            | Asked::Restore(_)
+            | Asked::Refile(_) => Capability::EditItems,
         }
     }
 }
@@ -847,6 +872,8 @@ struct Done {
     /// The tag given, and whether it was made.
     tag: Option<(TagRef, bool)>,
     was: Option<Option<Vec<FieldWas>>>,
+    added: Option<Option<Vec<ItemId>>>,
+    taken: Option<Option<Vec<ItemPosition>>>,
 }
 
 impl From<Changed> for Done {
@@ -855,12 +882,24 @@ impl From<Changed> for Done {
             changed,
             tag: None,
             was: None,
+            added: None,
+            taken: None,
+        }
+    }
+}
+
+impl From<Filed> for Done {
+    fn from(filed: Filed) -> Self {
+        Done {
+            added: filed.added,
+            taken: filed.taken,
+            ..filed.changed.into()
         }
     }
 }
 
 /// Changes one thing for every item of a selection, in one write, all or none. The body has
-/// exactly one change and, with every change but `restore`, `of`.
+/// exactly one change and, with every change but `restore` and `refile`, `of`.
 ///
 /// - `inbox`, `sensitive`, `trashed` (`triage`): puts the items in the Inbox or takes them
 ///   out, marks them sensitive or not, moves them to the Trash or restores them.
@@ -871,6 +910,15 @@ impl From<Changed> for Done {
 ///   answers the values it replaced. `title` and `description` are not taken.
 /// - `restore` (`edit_items`): puts back the values a `field` change answered, whatever the
 ///   items hold now.
+/// - `file` (`edit_items`): adds the items to a regular collection, in the order their grid
+///   has them, and with `out_of` takes them out of another; answers `added`, and `taken`
+///   with the positions they had.
+/// - `unfile` (`edit_items`): takes the items out of a regular collection; answers `taken`.
+/// - `refile` (`edit_items`): undoes those, or a reorder of a collection's items, by what
+///   they answered: takes items out of one collection, and puts items at the positions they
+///   had in one.
+///
+/// A collection that is none is `not_found`, with nothing applied.
 ///
 /// The selection is resolved in the same write. Passed over, with no error and nothing in
 /// the answer that says so: an item already as asked, an ID that is no item, and an item
@@ -915,6 +963,9 @@ pub async fn change_items(
                     Asked::Restore(restore) => {
                         return Ok(fields::restore_over(tx, &restore, actor, may_triage)?.into());
                     }
+                    Asked::Refile(refile) => {
+                        return Ok(collections::refile(tx, &refile, actor, may_triage)?.into());
+                    }
                 };
                 let over = selection::resolve(tx, &of, actor, may_triage)?;
                 Ok::<Done, selection::Error>(match change {
@@ -935,6 +986,12 @@ pub async fn change_items(
                             ..changed.into()
                         }
                     }
+                    Over::File(file) => {
+                        collections::file_over(tx, &of, over, &file, actor, may_triage)?.into()
+                    }
+                    Over::Unfile(unfile) => {
+                        collections::unfile_over(tx, over, unfile.out_of, actor)?.into()
+                    }
                 })
             },
             move |events, done| {
@@ -952,6 +1009,8 @@ pub async fn change_items(
         changed: done.changed.ids,
         tag: done.tag.map(|(tag, _)| tag),
         was: done.was,
+        added: done.added,
+        taken: done.taken,
     }))
 }
 
@@ -1081,6 +1140,15 @@ mod tests {
                 json!({"restore": {"key": "rating", "was": []}}),
                 Capability::EditItems,
             ),
+            (
+                json!({"of": of, "file": {"into": 1}}),
+                Capability::EditItems,
+            ),
+            (
+                json!({"of": of, "unfile": {"out_of": 1}}),
+                Capability::EditItems,
+            ),
+            (json!({"refile": {}}), Capability::EditItems),
         ] {
             let asked = Asked::of(serde_json::from_value(body.clone()).unwrap()).unwrap();
             assert_eq!(asked.needs(), needs, "{body}");

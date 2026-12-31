@@ -403,6 +403,7 @@ enum Command {
     },
     /// Changes a collection's items; BODY is a `CollectionItemsChange` as JSON, for
     /// example '{"add":["<item id>"],"move":{"items":["<item id>"],"before":null}}'.
+    /// Prints what it did.
     CollectionItemsChange {
         id: i64,
         body: String,
@@ -1006,11 +1007,8 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         }
         Command::CollectionItemsChange { id, body } => {
             let change: CollectionItemsChange = json_arg(&body)?;
-            done(
-                client
-                    .change_collection_items(CollectionId(id), change)
-                    .await,
-            )
+            let id = CollectionId(id);
+            value(&client.change_collection_items(id, change).await?)
         }
         Command::Fields => value(&client.fields().await?),
         Command::FieldDefine {

@@ -198,7 +198,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::inbox))
         .routes(routes!(items::trash))
         .routes(routes!(items::commit))
-        // The bodies that name a selection alone are larger than the others.
+        // The bodies that name a selection, or as many items, alone are larger than the
+        // others.
         .routes(routes!(items::change_items).layer(DefaultBodyLimit::max(SELECTION_BODY)))
         .routes(routes!(items::summarise_items).layer(DefaultBodyLimit::max(SELECTION_BODY)))
         .routes(routes!(items::processing))
@@ -222,7 +223,8 @@ fn routes() -> OpenApiRouter<AppState> {
             collections::change,
             collections::remove
         ))
-        .routes(routes!(collections::items, collections::change_items))
+        .routes(routes!(collections::items))
+        .routes(routes!(collections::change_items).layer(DefaultBodyLimit::max(SELECTION_BODY)))
         .routes(routes!(users::devices_of))
         .routes(routes!(users::revoke_device))
         .routes(routes!(sharing::state, sharing::change))

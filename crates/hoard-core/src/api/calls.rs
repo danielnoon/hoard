@@ -2,13 +2,14 @@
 
 use hoard_api::{
     CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
-    CollectionItemsChange, CollectionItemsQuery, CollectionRange, CollectionsQuery, CommitRequest,
-    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
-    GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
-    ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
-    ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, SelectionSummary,
-    ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId, TagRange, TagRef,
-    TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User, UserChange,
+    CollectionItemsChange, CollectionItemsChanged, CollectionItemsQuery, CollectionRange,
+    CollectionsQuery, CommitRequest, Committed, Device, DeviceChange, Field, FieldChange, FieldId,
+    GridIds, GridOnly, GridQuery, GridRange, InviteRequest, Item, ItemFieldsChange, ItemId,
+    ItemStateChange, ItemTagsChange, ItemsChanged, ItemsDeletion, Me, NewCollection, NewField,
+    NewTag, PairedDevice, ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange,
+    SelectionSummary, ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId,
+    TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsQuery, TrashEmptying, UseCode, User,
+    UserChange,
 };
 use serde::Serialize;
 
@@ -469,13 +470,14 @@ impl ApiClient {
         self.call(Get, &path, None).await
     }
 
-    /// `change_collection_items`
+    /// `change_collection_items`: answers what it did, to be undone by `refile` of
+    /// [`Self::change_items`].
     pub async fn change_collection_items(
         &self,
         id: CollectionId,
         change: CollectionItemsChange,
-    ) -> Result<(), ClientError> {
-        self.call_empty(
+    ) -> Result<CollectionItemsChanged, ClientError> {
+        self.call(
             Patch,
             &format!("/api/collections/{id}/items"),
             json_body(&change)?,

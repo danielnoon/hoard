@@ -7,21 +7,24 @@
 //! Collections and the items of a collection are both kept in an order of integer
 //! positions with gaps ([`GAP`]); see [`place`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 
 use hoard_api::{
     Collection, CollectionChange, CollectionId, CollectionItemsChange, CollectionKind,
-    CollectionRange, CollectionRef, CollectionSummary, ErrorCode, ItemId, NewCollection,
-    QueryMistake,
+    CollectionRange, CollectionRef, CollectionSummary, ErrorCode, FileItems, ItemId, ItemPosition,
+    ItemsMove, MoveTo, NewCollection, POSITIONS, QueryMistake, Refile, SELECTION_IDS, Selection,
 };
-use rusqlite::types::FromSql;
-use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params};
+use rusqlite::types::{FromSql, Value};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
 
 use crate::api::ApiFailure;
+use crate::items::grid::id_from;
+use crate::items::selection::{self, Changed, Edited, Resolved, edited_in_order, seen};
 use crate::items::{self, Actor, State};
 use crate::names::{Invalid as InvalidName, fold};
+use crate::search::compile::bind;
 use crate::search::{self, names};
 
 /// The distance between neighbouring positions when they are made or renumbered.
@@ -180,6 +183,9 @@ const ITEMS: Ordered = Ordered {
     scope: "collection_id",
 };
 
+/// Rows whose position a write changed, each with the one it had.
+type Had<K> = Vec<(K, i64)>;
+
 /// The position after every one of the scope's rows.
 fn end_position(tx: &Connection, of: &Ordered, scope: Option<i64>) -> rusqlite::Result<i64> {
     let greatest: Option<i64> = tx.query_row(
@@ -202,121 +208,153 @@ fn between(below: Option<i64>, above: i64, count: usize) -> Option<Vec<i64>> {
     (step >= 1).then(|| (1..=count).map(|n| below + step * n).collect())
 }
 
-/// Puts `moved`, rows of `of` in `scope`, in the order given, before the row `before`, or
-/// after every other row when it is `None`. Answers whether the order changed; when the
-/// rows are in that place already, nothing is written.
+/// The scope's rows before the row `at`, given with its position, or all of them when it is
+/// `None`, nearest first, each with its position: `limit` of them at most.
+fn rows_before<K>(
+    tx: &Connection,
+    of: &Ordered,
+    scope: Option<i64>,
+    at: Option<(i64, &K)>,
+    limit: Option<usize>,
+) -> rusqlite::Result<Vec<(i64, K)>>
+where
+    K: ToSql + FromSql,
+{
+    let (table, key, scope_column) = (of.table, of.key, of.scope);
+    // A negative limit is none.
+    let limit = limit.map_or(-1, |limit| i64::try_from(limit).unwrap_or(i64::MAX));
+    let before = match at {
+        Some(_) => format!("AND (position, {key}) < (?3, ?4)"),
+        None => String::new(),
+    };
+    let mut statement = tx.prepare(&format!(
+        "SELECT position, {key} FROM {table} WHERE {scope_column} IS ?1 {before} \
+         ORDER BY position DESC, {key} DESC LIMIT ?2"
+    ))?;
+    let read = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
+    match at {
+        Some((position, key)) => statement
+            .query_map(params![scope, limit, position, key], read)?
+            .collect(),
+        None => statement.query_map(params![scope, limit], read)?.collect(),
+    }
+}
+
+/// The position of the scope's row `key`.
+fn position_of<K: ToSql>(
+    tx: &Connection,
+    of: &Ordered,
+    scope: Option<i64>,
+    key: &K,
+) -> rusqlite::Result<i64> {
+    tx.prepare_cached(&format!(
+        "SELECT position FROM {} WHERE {} IS ?1 AND {} = ?2",
+        of.table, of.scope, of.key
+    ))?
+    .query_row(params![scope, key], |row| row.get(0))
+}
+
+/// Gives the scope's row `key` the position.
+fn set_position<K: ToSql>(
+    tx: &Connection,
+    of: &Ordered,
+    scope: Option<i64>,
+    key: &K,
+    position: i64,
+) -> rusqlite::Result<()> {
+    tx.prepare_cached(&format!(
+        "UPDATE {} SET position = ?3 WHERE {} IS ?1 AND {} = ?2",
+        of.table, of.scope, of.key
+    ))?
+    .execute(params![scope, key, position])?;
+    Ok(())
+}
+
+/// Room for `count` rows before the row `at`, given with its position, or after every other
+/// row when it is `None`: their positions, in order. The rows of `moving` are taken for
+/// gone, being those the room is for, or none when it is for new ones.
 ///
-/// The positions are taken between the row before and `before`; when there is no room
-/// there, every row of the scope is renumbered with the gap, in its new order.
+/// The positions are taken between the row before and `at`; when there is no room there,
+/// the rows before `at` are renumbered downward from it, below the room, and answered with
+/// the positions they had. So no row after `at` is touched and no row ever takes a greater
+/// position (a snapshot's bound is a position).
+fn room<K>(
+    tx: &Connection,
+    of: &Ordered,
+    scope: Option<i64>,
+    count: usize,
+    at: Option<(i64, &K)>,
+    moving: &HashSet<&K>,
+) -> rusqlite::Result<(Vec<i64>, Had<K>)>
+where
+    K: ToSql + FromSql + Eq + Hash,
+{
+    let below = rows_before(tx, of, scope, at, Some(moving.len() + 1))?
+        .into_iter()
+        .find(|(_, key)| !moving.contains(key))
+        .map(|(position, _)| position);
+    let Some((above, _)) = at else {
+        let below = below.unwrap_or(0);
+        let positions = (1..).map(|n| below + GAP * n).take(count).collect();
+        return Ok((positions, vec![]));
+    };
+    if let Some(positions) = between(below, above, count) {
+        return Ok((positions, vec![]));
+    }
+
+    let mut positions: Vec<i64> = (1..).map(|n| above - GAP * n).take(count).collect();
+    positions.reverse();
+    let mut below = positions.first().copied().unwrap_or(above);
+    let mut renumbered = Vec::new();
+    for (old, key) in rows_before(tx, of, scope, at, None)? {
+        if moving.contains(&key) {
+            continue;
+        }
+        below = old.min(below - GAP);
+        if below != old {
+            set_position(tx, of, scope, &key, below)?;
+            renumbered.push((key, old));
+        }
+    }
+    Ok((positions, renumbered))
+}
+
+/// Puts `moved`, rows of `of` in `scope`, in the order given, before the row `before`, or
+/// after every other row when it is `None`. Answers every row whose position that changed,
+/// those renumbered to make [`room`] among them, each with the position it had: putting
+/// those back restores the order. When the rows are in that place already, nothing is
+/// written and none is answered.
 fn place<K>(
     tx: &Connection,
     of: &Ordered,
     scope: Option<i64>,
     moved: &[K],
     before: Option<&K>,
-) -> rusqlite::Result<bool>
+) -> rusqlite::Result<Had<K>>
 where
     K: ToSql + FromSql + Clone + Eq + Hash,
 {
-    let count = moved.len();
-    if count == 0 {
-        return Ok(false);
+    if moved.is_empty() {
+        return Ok(vec![]);
     }
-    let (table, key, scope_column) = (of.table, of.key, of.scope);
-    let limit = i64::try_from(count + 1).unwrap_or(i64::MAX);
-
-    // The rows just before the place, nearest first: `count` of them in the moved order
-    // means the rows are there already, and the nearest that is not moved bounds the new
-    // positions below.
-    let (above, nearest): (Option<i64>, Vec<(i64, K)>) = match before {
-        Some(before) => {
-            let above: i64 = tx.query_row(
-                &format!("SELECT position FROM {table} WHERE {scope_column} IS ?1 AND {key} = ?2"),
-                params![scope, before],
-                |row| row.get(0),
-            )?;
-            let rows = tx
-                .prepare(&format!(
-                    "SELECT position, {key} FROM {table} WHERE {scope_column} IS ?1 \
-                     AND (position, {key}) < (?2, ?3) \
-                     ORDER BY position DESC, {key} DESC LIMIT ?4"
-                ))?
-                .query_map(params![scope, above, before, limit], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?
-                .collect::<Result<Vec<_>, _>>()?;
-            (Some(above), rows)
-        }
-        None => {
-            let rows = tx
-                .prepare(&format!(
-                    "SELECT position, {key} FROM {table} WHERE {scope_column} IS ?1 \
-                     ORDER BY position DESC, {key} DESC LIMIT ?2"
-                ))?
-                .query_map(params![scope, limit], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<Result<Vec<_>, _>>()?;
-            (None, rows)
-        }
+    let at = match before {
+        Some(before) => Some((position_of(tx, of, scope, before)?, before)),
+        None => None,
     };
-    let already = nearest.len() >= count
-        && nearest[..count]
-            .iter()
-            .rev()
-            .map(|(_, key)| key)
-            .eq(moved.iter());
-    if already {
-        return Ok(false);
+    let nearest: Vec<(i64, K)> = rows_before(tx, of, scope, at, Some(moved.len()))?;
+    if nearest.iter().rev().map(|(_, key)| key).eq(moved) {
+        return Ok(vec![]);
     }
-    let is_moved: HashSet<&K> = moved.iter().collect();
-    let below = nearest
-        .iter()
-        .find(|(_, key)| !is_moved.contains(key))
-        .map(|(position, _)| *position);
-
-    let positions = match above {
-        Some(above) => between(below, above, count),
-        None => {
-            let below = below.unwrap_or(0);
-            Some((1..).map(|n| below + GAP * n).take(count).collect())
-        }
-    };
-    let update =
-        format!("UPDATE {table} SET position = ?3 WHERE {scope_column} IS ?1 AND {key} = ?2");
-    if let Some(positions) = positions {
-        for (key, position) in moved.iter().zip(positions) {
-            tx.execute(&update, params![scope, key, position])?;
-        }
-        return Ok(true);
-    }
-
-    // No room: the rows before the target are renumbered downward from it, the moved rows
-    // among them, so that no row after the target is touched and no row that is not moved
-    // ever takes a greater position (a snapshot's bound is a position).
-    let (Some(above), Some(before)) = (above, before) else {
-        unreachable!("a move to the end always has room")
-    };
-    let others = tx
-        .prepare(&format!(
-            "SELECT position, {key} FROM {table} WHERE {scope_column} IS ?1 \
-             AND (position, {key}) < (?2, ?3) ORDER BY position DESC, {key} DESC"
-        ))?
-        .query_map(params![scope, above, before], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, K>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    // Nearest the target first: the moved rows, last of them first, then the others.
-    let mut below = above;
-    for key in moved.iter().rev() {
-        below -= GAP;
-        tx.execute(&update, params![scope, key, below])?;
-    }
-    for (old, key) in others.iter().filter(|(_, key)| !is_moved.contains(key)) {
-        below = (*old).min(below - GAP);
-        if below != *old {
-            tx.execute(&update, params![scope, key, below])?;
+    let moving = moved.iter().collect();
+    let (positions, mut changed) = room(tx, of, scope, moved.len(), at, &moving)?;
+    for (key, position) in moved.iter().zip(positions) {
+        let had = position_of(tx, of, scope, key)?;
+        if had != position {
+            set_position(tx, of, scope, key, position)?;
+            changed.push((key.clone(), had));
         }
     }
-    Ok(true)
+    Ok(changed)
 }
 
 // Collections.
@@ -825,16 +863,22 @@ pub fn holds_sql(item_column: &str, collection_parameter: &str) -> String {
 
 // A collection's items.
 
-/// Which items a change to a collection's items changed.
+/// The key of an item in [`ITEMS`].
+type ItemKey = [u8; 16];
+
+/// What a change to a collection's items did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemsChanged {
     /// The items put in the collection, in the order they were put.
     pub added: Vec<ItemId>,
-    /// The items taken out of it.
-    pub removed: Vec<ItemId>,
-    /// The items whose place in its order changed: those named to move, if any did.
-    pub moved: Vec<ItemId>,
-    /// Every item of the three, once, with its state, for the notice.
+    /// The items taken out of it, each with the position it had.
+    pub removed: Vec<ItemPosition>,
+    /// The items the move gave another position, each with the one it had, but those added:
+    /// some of those named to move and some renumbered to make room, the latter only when
+    /// the actor sees them.
+    pub moved: Vec<ItemPosition>,
+    /// Every item added, removed, or named to move when the order changed, once, with its
+    /// state, for the notice. An item renumbered kept its place among the others.
     pub touched: Vec<(ItemId, State)>,
 }
 
@@ -844,19 +888,89 @@ fn unique(ids: &[ItemId]) -> Vec<ItemId> {
     ids.iter().copied().filter(|id| seen.insert(*id)).collect()
 }
 
-fn holds(tx: &Connection, collection: CollectionId, item: ItemId) -> rusqlite::Result<bool> {
-    tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM collection_items WHERE collection_id = ?1 AND item_id = ?2)",
-        params![collection.0, item.as_bytes().as_slice()],
-        |row| row.get(0),
-    )
+/// The item's position in the collection; `None` when it is not in it.
+fn item_position(
+    tx: &Connection,
+    collection: CollectionId,
+    item: ItemId,
+) -> rusqlite::Result<Option<i64>> {
+    position_of(tx, &ITEMS, Some(collection.0), item.as_bytes()).optional()
+}
+
+/// Takes the item out of the collection: the position it had, `None` when it was not in it.
+fn take_out(
+    tx: &Connection,
+    collection: CollectionId,
+    item: ItemId,
+) -> rusqlite::Result<Option<i64>> {
+    tx.prepare_cached(
+        "DELETE FROM collection_items WHERE collection_id = ?1 AND item_id = ?2 \
+         RETURNING position",
+    )?
+    .query_row(params![collection.0, item.as_bytes()], |row| row.get(0))
+    .optional()
+}
+
+/// Puts the item, which is not in the collection, in it.
+fn put_in(
+    tx: &Connection,
+    collection: CollectionId,
+    item: ItemId,
+    position: i64,
+    at: i64,
+    actor: Actor,
+) -> rusqlite::Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO collection_items (collection_id, item_id, position, added_at, added_by) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?
+    .execute(params![
+        collection.0,
+        item.as_bytes(),
+        position,
+        at,
+        actor.user
+    ])?;
+    Ok(())
+}
+
+/// Refuses a collection that is none, and a smart one, which items are not filed in.
+fn check_regular(tx: &Connection, id: CollectionId) -> Result<(), Error> {
+    match row(tx, id)? {
+        None => Err(Error::NotFound),
+        Some((true, _)) => Err(Error::Invalid(
+            "a smart collection's items come from its query".into(),
+        )),
+        Some((false, _)) => Ok(()),
+    }
+}
+
+/// Of `items`, those that are there and that `actor` sees, trashed ones only when
+/// `may_triage`.
+fn seen_of(
+    tx: &Connection,
+    items: impl IntoIterator<Item = ItemId>,
+    actor: Actor,
+    may_triage: bool,
+) -> rusqlite::Result<HashSet<ItemId>> {
+    let mut sees = tx.prepare(&format!(
+        "SELECT 1 FROM items WHERE items.id = ?1{}",
+        seen(actor, may_triage)
+    ))?;
+    let mut found = HashSet::new();
+    for item in items {
+        if sees.exists([item.as_bytes()])? {
+            found.insert(item);
+        }
+    }
+    Ok(found)
 }
 
 /// Applies `remove`, then `add`, then `move` to the items of the regular collection `id`,
-/// and answers which items were added, removed or moved. Adding and removing set the
-/// items' changed date and changed by; moving does not. Each item named must be one
-/// `actor` sees, and a trashed one only when `may_triage`; one that is not is
-/// `Invalid("no such item")`. The caller's transaction makes it all or none.
+/// and answers what that did. Adding and removing set the items' changed date and changed
+/// by; moving does not. Each item named must be one `actor` sees, and a trashed one only
+/// when `may_triage`; one that is not is `Invalid("no such item")`, but passed over among
+/// those a move with `keep` names. The caller's transaction makes it all or none.
 pub fn change_items(
     tx: &Transaction<'_>,
     id: CollectionId,
@@ -864,106 +978,510 @@ pub fn change_items(
     actor: Actor,
     may_triage: bool,
 ) -> Result<ItemsChanged, Error> {
-    match row(tx, id)? {
-        None => return Err(Error::NotFound),
-        Some((true, _)) => {
-            return Err(Error::Invalid(
-                "a smart collection's items come from its query".into(),
-            ));
+    check_regular(tx, id)?;
+    let named = change.move_items.as_ref().map(|moving| &moving.items);
+    for (part, items) in [
+        ("add", Some(&change.add)),
+        ("remove", Some(&change.remove)),
+        ("move", named),
+    ] {
+        if items.is_some_and(|items| items.len() > SELECTION_IDS) {
+            return Err(Error::Invalid(format!(
+                "{part} takes at most {SELECTION_IDS} items"
+            )));
         }
-        Some((false, _)) => {}
+    }
+    if let Some(moving) = &change.move_items
+        && moving.to.is_some()
+        && (!moving.keep || moving.before.is_some())
+    {
+        return Err(Error::Invalid(
+            "`to` goes with `keep`, in place of `before`".into(),
+        ));
     }
     let now = crate::accounts::now();
-    let mut states = std::collections::HashMap::new();
-    let mut see = |tx: &Connection, item: ItemId| -> Result<(), Error> {
-        let state = items::state(tx, item, actor)?
-            .filter(|state| state.trashed_at.is_none() || may_triage)
-            .ok_or_else(|| Error::Invalid("no such item".into()))?;
-        states.insert(item, state);
-        Ok(())
+    let mut states = HashMap::new();
+    let mut sees = |item: ItemId| -> rusqlite::Result<bool> {
+        let state =
+            items::state(tx, item, actor)?.filter(|state| state.trashed_at.is_none() || may_triage);
+        if let Some(state) = state {
+            states.insert(item, state);
+        }
+        Ok(state.is_some())
     };
     let remove = unique(&change.remove);
     let add = unique(&change.add);
-    let moving = change
-        .move_items
-        .as_ref()
-        .map(|moving| (unique(&moving.items), moving.before));
+    let mut moving = Vec::new();
     for item in remove.iter().chain(&add) {
-        see(tx, *item)?;
+        if !sees(*item)? {
+            return Err(Error::Invalid("no such item".into()));
+        }
     }
-    if let Some((items, before)) = &moving {
-        for item in items.iter().chain(before) {
-            see(tx, *item)?;
+    if let Some(change) = &change.move_items {
+        for item in unique(&change.items) {
+            if sees(item)? {
+                moving.push(item);
+            } else if !change.keep {
+                return Err(Error::Invalid("no such item".into()));
+            }
+        }
+        if let Some(before) = change.before
+            && !sees(before)?
+        {
+            return Err(Error::Invalid("no such item".into()));
         }
     }
 
     let mut changed = ItemsChanged::default();
     for item in remove {
-        let removed = tx.execute(
-            "DELETE FROM collection_items WHERE collection_id = ?1 AND item_id = ?2",
-            params![id.0, item.as_bytes().as_slice()],
-        )?;
-        if removed > 0 {
-            changed.removed.push(item);
+        if let Some(position) = take_out(tx, id, item)? {
+            changed.removed.push(ItemPosition { item, position });
         }
     }
     let mut next = end_position(tx, &ITEMS, Some(id.0))?;
     for item in add {
-        let added = tx.execute(
-            "INSERT INTO collection_items (collection_id, item_id, position, added_at, added_by) \
-             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (collection_id, item_id) DO NOTHING",
-            params![id.0, item.as_bytes().as_slice(), next, now, actor.user],
-        )?;
-        if added > 0 {
+        if item_position(tx, id, item)?.is_none() {
+            put_in(tx, id, item, next, now, actor)?;
             next += GAP;
             changed.added.push(item);
         }
     }
-    for item in changed.added.iter().chain(&changed.removed) {
-        tx.execute(
-            "UPDATE items SET changed_at = ?2, changed_by = ?3 WHERE id = ?1",
-            params![item.as_bytes().as_slice(), now, actor.user],
-        )?;
+    let removed = changed.removed.iter().map(|removed| removed.item);
+    let mut touched: Vec<ItemId> = changed.added.iter().copied().chain(removed).collect();
+    for item in &touched {
+        tx.prepare_cached("UPDATE items SET changed_at = ?2, changed_by = ?3 WHERE id = ?1")?
+            .execute(params![item.as_bytes(), now, actor.user])?;
     }
-    if let Some((items, before)) = moving {
-        for item in &items {
-            if !holds(tx, id, *item)? {
+    if let Some(change) = &change.move_items
+        && let Some((items, before)) = destination(tx, id, change, moving, actor)?
+    {
+        let keys: Vec<ItemKey> = items.iter().map(|item| *item.as_bytes()).collect();
+        let before = before.map(|before| *before.as_bytes());
+        let placed = place(tx, &ITEMS, Some(id.0), &keys, before.as_ref())?;
+        // A renumbering can leave an item that was moved the position it had, so every one
+        // named is told of when any position changed.
+        if !placed.is_empty() {
+            touched.extend(&items);
+        }
+        let added: HashSet<&ItemId> = changed.added.iter().collect();
+        let placed: Vec<ItemPosition> = placed
+            .into_iter()
+            .map(|(key, position)| ItemPosition {
+                item: ItemId::from_bytes(key),
+                position,
+            })
+            .filter(|placed| !added.contains(&placed.item))
+            .collect();
+        let seen = seen_of(
+            tx,
+            placed.iter().map(|placed| placed.item),
+            actor,
+            may_triage,
+        )?;
+        changed.moved = placed
+            .into_iter()
+            .filter(|placed| seen.contains(&placed.item))
+            .collect();
+    }
+    changed.touched = unique(&touched)
+        .into_iter()
+        .map(|item| (item, states[&item]))
+        .collect();
+    Ok(changed)
+}
+
+/// Items in the order they are to take, and the item to go before, `None` being the end.
+type Destination = (Vec<ItemId>, Option<ItemId>);
+
+/// Where `change` moves `items`, those it names that the actor sees; `None` when they have
+/// nowhere to go.
+fn destination(
+    tx: &Connection,
+    id: CollectionId,
+    change: &ItemsMove,
+    items: Vec<ItemId>,
+    actor: Actor,
+) -> Result<Option<Destination>, Error> {
+    let mut held = Vec::with_capacity(items.len());
+    for item in items {
+        match item_position(tx, id, item)? {
+            Some(position) => held.push((position, *item.as_bytes())),
+            None if change.keep => {}
+            None => {
                 return Err(Error::Invalid(
                     "an item to move is not in the collection".into(),
                 ));
             }
         }
-        if let Some(before) = before
-            && (!holds(tx, id, before)? || items.contains(&before))
-        {
-            return Err(Error::Invalid(
-                "the item to go before is not in the collection, or is moved itself".into(),
-            ));
+    }
+    let moving: HashSet<ItemKey> = held.iter().map(|(_, key)| *key).collect();
+    let mut before = match change.before {
+        None => None,
+        Some(before) => {
+            let position = item_position(tx, id, before)?;
+            let position = position.filter(|_| change.keep || !moving.contains(before.as_bytes()));
+            let position = position.ok_or_else(|| {
+                Error::Invalid(
+                    "the item to go before is not in the collection, or is moved itself".into(),
+                )
+            })?;
+            Some((position, *before.as_bytes()))
         }
-        let keys: Vec<[u8; 16]> = items.iter().map(|item| *item.as_bytes()).collect();
-        let before = before.map(|before| *before.as_bytes());
-        if place(tx, &ITEMS, Some(id.0), &keys, before.as_ref())? {
-            changed.moved = items;
+    };
+    if change.keep {
+        held.sort_unstable();
+        let (Some(first), Some(last)) = (held.first().copied(), held.last().copied()) else {
+            return Ok(None);
+        };
+        let next = |from, side, shown| neighbour(tx, id, from, side, shown, &moving);
+        let shown = Some(actor);
+        before = match change.to {
+            None => match before {
+                Some(before) if moving.contains(&before.1) => {
+                    next(Some(before), Side::After, None)?
+                }
+                before => before,
+            },
+            // The others that the grid shows say whether there is anywhere to go, so that
+            // an answer betrays none that it does not.
+            Some(MoveTo::Start) => match next(None, Side::After, shown)? {
+                Some(other) if other < last => next(None, Side::After, None)?,
+                _ => return Ok(None),
+            },
+            Some(MoveTo::End) => match next(None, Side::Before, shown)? {
+                Some(other) if other > first => None,
+                _ => return Ok(None),
+            },
+            Some(MoveTo::Earlier) => match next(Some(first), Side::Before, shown)? {
+                Some(other) => Some(other),
+                None => return Ok(None),
+            },
+            Some(MoveTo::Later) => match next(Some(last), Side::After, shown)? {
+                Some(other) => next(Some(other), Side::After, None)?,
+                None => return Ok(None),
+            },
+        };
+    }
+    let items = held.into_iter().map(|(_, key)| ItemId::from_bytes(key));
+    let before = before.map(|(_, key)| ItemId::from_bytes(key));
+    Ok(Some((items.collect(), before)))
+}
+
+/// Which way of a row to look.
+#[derive(Clone, Copy)]
+enum Side {
+    Before,
+    After,
+}
+
+/// The nearest item of the collection on that side of the row `from`, or from the far end
+/// when it is `None`, that is not in `except`; with `shown`, of those the collection's grid
+/// shows that actor.
+fn neighbour(
+    tx: &Connection,
+    id: CollectionId,
+    from: Option<(i64, ItemKey)>,
+    side: Side,
+    shown: Option<Actor>,
+    except: &HashSet<ItemKey>,
+) -> rusqlite::Result<Option<(i64, ItemKey)>> {
+    let (beyond, direction) = match side {
+        Side::Before => ("<", "DESC"),
+        Side::After => (">", "ASC"),
+    };
+    let mut sql = "SELECT position, item_id FROM collection_items".to_owned();
+    if let Some(actor) = shown {
+        sql.push_str(
+            " CROSS JOIN items ON items.id = item_id \
+             AND items.trashed_at IS NULL AND items.processing = 0",
+        );
+        if !actor.sees_sensitive {
+            sql.push_str(" AND items.sensitive = 0");
         }
+    }
+    sql.push_str(" WHERE collection_id = ?1");
+    if from.is_some() {
+        sql.push_str(&format!(" AND (position, item_id) {beyond} (?2, ?3)"));
+    }
+    sql.push_str(&format!(
+        " ORDER BY position {direction}, item_id {direction}"
+    ));
+    let mut statement = tx.prepare(&sql)?;
+    let mut rows = match from {
+        Some((position, key)) => statement.query(params![id.0, position, key])?,
+        None => statement.query([id.0])?,
+    };
+    while let Some(row) = rows.next()? {
+        let key = row.get(1)?;
+        if !except.contains(&key) {
+            return Ok(Some((row.get(0)?, key)));
+        }
+    }
+    Ok(None)
+}
+
+// Filing a selection.
+
+/// What a filing over a selection did.
+#[derive(Clone, Debug)]
+pub struct Filed {
+    pub changed: Changed,
+    /// The items added, as [`hoard_api::ItemsChanged::added`] answers them.
+    pub added: Option<Option<Vec<ItemId>>>,
+    /// The items taken out, as [`hoard_api::ItemsChanged::taken`] answers them.
+    pub taken: Option<Option<Vec<ItemPosition>>>,
+}
+
+/// SQL that is true when the row of `items` is in the collection itself.
+fn held_itself(id: CollectionId, parameters: &mut Vec<Value>) -> String {
+    let id = bind(parameters, id.0.into());
+    format!(
+        "EXISTS (SELECT 1 FROM collection_items \
+         WHERE collection_items.collection_id = {id} AND collection_items.item_id = items.id)"
+    )
+}
+
+/// The edited items that are in the collection, each with its position there.
+fn edited_positions(tx: &Connection, id: CollectionId) -> rusqlite::Result<Vec<ItemPosition>> {
+    tx.prepare(
+        "SELECT item_id, position FROM temp.edited CROSS JOIN collection_items \
+         ON collection_id = ?1 AND item_id = edited.id ORDER BY position, item_id",
+    )?
+    .query_map([id.0], |row| {
+        Ok(ItemPosition {
+            item: id_from(row, 0)?,
+            position: row.get(1)?,
+        })
+    })?
+    .collect()
+}
+
+/// Takes the edited items out of the collection.
+fn take_edited(tx: &Connection, id: CollectionId) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM collection_items \
+         WHERE collection_id = ?1 AND item_id IN (SELECT id FROM temp.edited)",
+        [id.0],
+    )?;
+    Ok(())
+}
+
+/// Adds every item of `of`, resolved as `selection`, that is not in `file.into` to it, and
+/// takes every one that is in `file.out_of` out of that.
+pub fn file_over(
+    tx: &Transaction<'_>,
+    of: &Selection,
+    selection: Resolved,
+    file: &FileItems,
+    actor: Actor,
+    may_triage: bool,
+) -> Result<Filed, selection::Error> {
+    file_over_naming(tx, of, selection, file, actor, may_triage, SELECTION_IDS)
+}
+
+/// [`file_over`], its answer naming at most `limit` items.
+fn file_over_naming(
+    tx: &Transaction<'_>,
+    of: &Selection,
+    selection: Resolved,
+    file: &FileItems,
+    actor: Actor,
+    may_triage: bool,
+    limit: usize,
+) -> Result<Filed, selection::Error> {
+    let into = file.into;
+    check_regular(tx, into)?;
+    if let Some(out_of) = file.out_of {
+        check_regular(tx, out_of)?;
+        if out_of == into {
+            return Err(Error::Invalid("`into` and `out_of` are the same".into()).into());
+        }
+    }
+    if let Some(before) = file.before
+        && (item_position(tx, into, before)?.is_none()
+            || seen_of(tx, [before], actor, may_triage)?.is_empty())
+    {
+        let why = "the item to go before is not in the collection";
+        return Err(Error::Invalid(why.into()).into());
     }
 
-    let mut seen = HashSet::new();
-    for item in changed
-        .added
-        .iter()
-        .chain(&changed.removed)
-        .chain(&changed.moved)
-    {
-        if seen.insert(*item) {
-            changed.touched.push((*item, states[item]));
+    let edited = Edited::of(tx, selection, actor, limit, |parameters| {
+        let there = held_itself(into, parameters);
+        match file.out_of {
+            None => format!("NOT {there}"),
+            Some(out_of) => format!("(NOT {there} OR {})", held_itself(out_of, parameters)),
+        }
+    })?;
+    let mut adding = tx
+        .prepare(
+            "SELECT id FROM temp.edited WHERE NOT EXISTS (SELECT 1 FROM collection_items \
+             WHERE collection_id = ?1 AND item_id = edited.id)",
+        )?
+        .query_map([into.0], |row| id_from(row, 0))?
+        .collect::<rusqlite::Result<HashSet<ItemId>>>()?;
+    // The order is read before anything is written, since its grid may be of either
+    // collection.
+    let ordered = match (of, &file.order) {
+        (Selection::All(_), Some(_)) => {
+            let why = "`all` is added in its own grid's order, and takes no `order`";
+            return Err(Error::Invalid(why.into()).into());
+        }
+        (Selection::All(all), None) => {
+            let sort = all.sort.as_deref();
+            edited_in_order(tx, &all.r#in, sort, all.until, actor, may_triage)?
+        }
+        (Selection::Items(_), Some(order)) => {
+            let sort = order.sort.as_deref();
+            edited_in_order(tx, &order.r#in, sort, i64::MAX, actor, may_triage)?
+        }
+        (Selection::Items(items), None) => items.clone(),
+    };
+    let mut added: Vec<ItemId> = ordered
+        .into_iter()
+        .filter(|item| adding.remove(item))
+        .collect();
+    let mut rest: Vec<ItemId> = adding.into_iter().collect();
+    rest.sort_unstable();
+    added.extend(rest);
+    let named = edited.count <= limit;
+    let taken = match file.out_of {
+        Some(out_of) if named => Some(Some(edited_positions(tx, out_of)?)),
+        out_of => out_of.map(|_| None),
+    };
+
+    if let Some(out_of) = file.out_of {
+        take_edited(tx, out_of)?;
+    }
+    if !added.is_empty() {
+        let before = file.before.as_ref().map(ItemId::as_bytes);
+        let at = match before {
+            Some(before) => Some((position_of(tx, &ITEMS, Some(into.0), before)?, before)),
+            None => None,
+        };
+        let (positions, _) = room(
+            tx,
+            &ITEMS,
+            Some(into.0),
+            added.len(),
+            at,
+            &HashSet::<&ItemKey>::new(),
+        )?;
+        for (item, position) in added.iter().zip(positions) {
+            put_in(tx, into, *item, position, edited.at, actor)?;
         }
     }
-    Ok(changed)
+    Ok(Filed {
+        changed: edited.changed(|_| String::new())?,
+        added: Some(named.then_some(added)),
+        taken,
+    })
+}
+
+/// Takes every item of the selection that is in the collection out of it.
+pub fn unfile_over(
+    tx: &Transaction<'_>,
+    selection: Resolved,
+    out_of: CollectionId,
+    actor: Actor,
+) -> Result<Filed, Error> {
+    unfile_over_naming(tx, selection, out_of, actor, SELECTION_IDS)
+}
+
+/// [`unfile_over`], its answer naming at most `limit` items.
+fn unfile_over_naming(
+    tx: &Transaction<'_>,
+    selection: Resolved,
+    out_of: CollectionId,
+    actor: Actor,
+    limit: usize,
+) -> Result<Filed, Error> {
+    check_regular(tx, out_of)?;
+    let edited = Edited::of(tx, selection, actor, limit, |parameters| {
+        held_itself(out_of, parameters)
+    })?;
+    let taken = if edited.count <= limit {
+        Some(edited_positions(tx, out_of)?)
+    } else {
+        None
+    };
+    take_edited(tx, out_of)?;
+    Ok(Filed {
+        changed: edited.changed(|_| String::new())?,
+        added: None,
+        taken: Some(taken),
+    })
+}
+
+/// Undoes a filing or a reorder: takes the items `refile.take` names out of its collection,
+/// then gives each item `refile.put` names its position in that one's, filing it there when
+/// it is not in it. Items that are not there or that `actor` does not see, trashed ones
+/// unless `may_triage`, are passed over, and so are those already as asked.
+pub fn refile(
+    tx: &Transaction<'_>,
+    refile: &Refile,
+    actor: Actor,
+    may_triage: bool,
+) -> Result<Changed, Error> {
+    if refile.put.is_none() && refile.take.is_none() {
+        return Err(Error::Invalid("`refile` has `put`, `take` or both".into()));
+    }
+    let mut named = HashSet::new();
+    for was in refile.put.iter().flat_map(|put| &put.was) {
+        if !named.insert(was.item) {
+            let item = was.item;
+            return Err(Error::Invalid(format!("the item {item} is named twice")));
+        }
+        if !(-POSITIONS..=POSITIONS).contains(&was.position) {
+            return Err(Error::Invalid(format!(
+                "a position is from -{POSITIONS} to {POSITIONS}"
+            )));
+        }
+    }
+    named.extend(refile.take.iter().flat_map(|take| &take.items));
+    if named.len() > SELECTION_IDS {
+        return Err(Error::Invalid(format!(
+            "`refile` names at most {SELECTION_IDS} items"
+        )));
+    }
+    let put = refile.put.as_ref().map(|put| put.collection);
+    let take = refile.take.as_ref().map(|take| take.collection);
+    for collection in take.into_iter().chain(put) {
+        check_regular(tx, collection)?;
+    }
+
+    let seen = seen_of(tx, named, actor, may_triage)?;
+    let now = crate::accounts::now();
+    // Whether each item changed was only moved.
+    let mut written: HashMap<ItemId, bool> = HashMap::new();
+    if let Some(take) = &refile.take {
+        for item in take.items.iter().filter(|item| seen.contains(item)) {
+            if take_out(tx, take.collection, *item)?.is_some() {
+                written.insert(*item, false);
+            }
+        }
+    }
+    if let Some(put) = &refile.put {
+        for was in put.was.iter().filter(|was| seen.contains(&was.item)) {
+            match item_position(tx, put.collection, was.item)? {
+                None => {
+                    put_in(tx, put.collection, was.item, was.position, now, actor)?;
+                    written.insert(was.item, false);
+                }
+                Some(position) if position != was.position => {
+                    let key = was.item.as_bytes();
+                    set_position(tx, &ITEMS, Some(put.collection.0), key, was.position)?;
+                    written.entry(was.item).or_insert(true);
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(Edited::written(tx, written, actor)?.changed(|_| String::new())?)
 }
 
 #[cfg(test)]
 mod tests {
-    use hoard_api::{ItemsMove, Kind, SmartQuery};
+    use hoard_api::{Kind, SmartQuery};
 
     use super::*;
     use crate::accounts::new_database;
@@ -1103,10 +1621,15 @@ mod tests {
             move_items: Some(ItemsMove {
                 items: items.to_vec(),
                 before,
+                ..ItemsMove::default()
             }),
             ..CollectionItemsChange::default()
         };
         file(connection, id, &change, SEES)
+    }
+
+    fn items_of(positions: &[ItemPosition]) -> Vec<ItemId> {
+        positions.iter().map(|position| position.item).collect()
     }
 
     /// The items of the collection in its order.
@@ -1660,7 +2183,10 @@ mod tests {
             SEES,
         )
         .unwrap();
-        assert_eq!((changed.removed, order(&db, c)), (vec![x], vec![z, y]));
+        assert_eq!(
+            (items_of(&changed.removed), order(&db, c)),
+            (vec![x], vec![z, y])
+        );
         assert_eq!(of_item(&db, y).unwrap()[0].id, c);
     }
 
@@ -1725,7 +2251,7 @@ mod tests {
         db.execute("UPDATE items SET changed_at = 5", []).unwrap();
         let (a, b, cc, d, e, f) = (ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]);
         let changed = move_items(&mut db, c, &[e, a], Some(cc)).unwrap();
-        assert_eq!(changed.moved, [e, a]);
+        assert_eq!(items_of(&changed.moved), [e, a]);
         assert_eq!(order(&db, c), [b, e, a, cc, d, f]);
         // The moved items' changed dates do not change.
         let dates: Vec<i64> = db
@@ -1744,6 +2270,193 @@ mod tests {
         // Repeats count once.
         move_items(&mut db, c, &[f, f, d], Some(b)).unwrap();
         assert_eq!(order(&db, c), [f, d, b, e, cc, a]);
+    }
+
+    /// The collection's items with their positions, in its order.
+    fn positions(db: &Connection, id: CollectionId) -> Vec<(ItemId, i64)> {
+        db.prepare(
+            "SELECT item_id, position FROM collection_items WHERE collection_id = ?1 \
+             ORDER BY position, item_id",
+        )
+        .unwrap()
+        .query_map([id.0], |row| Ok((id_from(row, 0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    }
+
+    /// What a reorder answers is every position it changed, so that putting them back
+    /// leaves the collection as it was, whether or not there was room and with ties.
+    #[test]
+    fn putting_back_what_a_reorder_answered_restores_every_position() {
+        let mut db = new_database();
+        let c = collection(&mut db, "C", None);
+        let ids: Vec<ItemId> = (1..=6).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, c, &ids);
+        for (at, renumbers) in [
+            ([1024, 2048, 3072, 4096, 5120, 6144], false),
+            ([1, 2, 3, 4, 5, 6], true),
+            ([0, 1023, 1024, 1025, 1026, 1027], true),
+            ([7, 7, 7, 7, 7, 7], true),
+            ([1, 5, 5, 5, 9000, 9000], true),
+        ] {
+            for (n, position) in at.into_iter().enumerate() {
+                db.execute(
+                    "UPDATE collection_items SET position = ?2 WHERE item_id = ?1",
+                    params![ids[n].as_bytes(), position],
+                )
+                .unwrap();
+            }
+            let before = positions(&db, c);
+            let start: Vec<ItemId> = before.iter().map(|(item, _)| *item).collect();
+            let mut any_renumbered = false;
+            for (moved, to) in [
+                (vec![0], Some(2)),
+                (vec![4, 1], Some(3)),
+                (vec![5], Some(0)),
+                (vec![0, 3], None),
+            ] {
+                let what = format!("{at:?}: {moved:?} before {to:?}");
+                let named: Vec<ItemId> = moved.iter().map(|n| start[*n]).collect();
+                let changed = move_items(&mut db, c, &named, to.map(|n: usize| start[n])).unwrap();
+                let after = positions(&db, c);
+                let mut expected: Vec<ItemId> = start.clone();
+                expected.retain(|item| !named.contains(item));
+                let place = match to {
+                    Some(n) => expected.iter().position(|item| *item == start[n]).unwrap(),
+                    None => expected.len(),
+                };
+                expected.splice(place..place, named.iter().copied());
+                assert_eq!(order(&db, c), expected, "{what}");
+
+                let differing: HashMap<ItemId, i64> = before
+                    .iter()
+                    .filter(|row| !after.contains(row))
+                    .copied()
+                    .collect();
+                let answered: HashMap<ItemId, i64> = changed
+                    .moved
+                    .iter()
+                    .map(|moved| (moved.item, moved.position))
+                    .collect();
+                assert_eq!(answered, differing, "{what}");
+                any_renumbered |= answered.keys().any(|item| !named.contains(item));
+                // Those named are told of, also where a renumbering left one its position.
+                let told: Vec<ItemId> = changed.touched.iter().map(|(item, _)| *item).collect();
+                assert_eq!(told, named, "{what}");
+
+                let undo = Refile {
+                    put: Some(hoard_api::PutItems {
+                        collection: c,
+                        was: changed.moved,
+                    }),
+                    take: None,
+                };
+                let tx = db.transaction().unwrap();
+                let undone = refile(&tx, &undo, SEES, true).unwrap();
+                tx.commit().unwrap();
+                assert_eq!(undone.count, differing.len() as u64, "{what}");
+                assert_eq!(positions(&db, c), before, "{what}");
+            }
+            assert_eq!(any_renumbered, renumbers, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn a_filing_of_more_than_the_limit_counts_and_names_none() {
+        let mut db = new_database();
+        let (from, to) = (
+            collection(&mut db, "From", None),
+            collection(&mut db, "To", None),
+        );
+        let ids: Vec<ItemId> = (1..=3).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, from, &ids);
+        let of = Selection::Items(ids.clone());
+        for (limit, named) in [(3, true), (2, false)] {
+            let tx = db.transaction().unwrap();
+            let resolve = || selection::resolve(&tx, &of, SEES, true).unwrap();
+            let into = FileItems {
+                into: to,
+                out_of: Some(from),
+                before: None,
+                order: None,
+            };
+            let filed = file_over_naming(&tx, &of, resolve(), &into, SEES, true, limit).unwrap();
+            assert_eq!(filed.changed.count, 3);
+            assert_eq!(filed.changed.ids.is_some(), named);
+            assert_eq!(filed.added, Some(named.then(|| ids.clone())));
+            let taken = filed.taken.unwrap();
+            assert_eq!(
+                taken.map(|taken| items_of(&taken)),
+                named.then(|| ids.clone())
+            );
+            assert_eq!((order(&tx, to), order(&tx, from)), (ids.clone(), vec![]));
+
+            let unfiled = unfile_over_naming(&tx, resolve(), to, SEES, limit).unwrap();
+            assert_eq!(unfiled.changed.count, 3);
+            assert_eq!(unfiled.changed.ids.is_some(), named);
+            assert_eq!(unfiled.added, None);
+            assert_eq!(unfiled.taken.unwrap().is_some(), named);
+            assert_eq!(order(&tx, to), []);
+            tx.rollback().unwrap();
+        }
+    }
+
+    /// No role edits without `triage`, so what one who may not triage reaches is checked
+    /// here and not through the API.
+    #[test]
+    fn a_trashed_item_is_filed_and_named_only_for_who_may_triage() {
+        let mut db = new_database();
+        let c = collection(&mut db, "C", None);
+        let ids: Vec<ItemId> = (1..=4).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, c, &ids[..3]);
+        let trashed = ids[1];
+        db.execute(
+            "UPDATE items SET trashed_at = 5 WHERE id = ?1",
+            [trashed.as_bytes()],
+        )
+        .unwrap();
+        db.execute_batch("UPDATE collection_items SET position = position / 1024")
+            .unwrap();
+        let before = positions(&db, c);
+        for may_triage in [true, false] {
+            let tx = db.transaction().unwrap();
+            // It is renumbered with the others, and answered only to who sees it.
+            let change = CollectionItemsChange {
+                move_items: Some(ItemsMove {
+                    items: vec![ids[0]],
+                    before: Some(ids[2]),
+                    ..ItemsMove::default()
+                }),
+                ..CollectionItemsChange::default()
+            };
+            let moved = change_items(&tx, c, &change, SEES, may_triage)
+                .unwrap()
+                .moved;
+            assert_ne!(positions(&tx, c)[0], before[1]);
+            assert_eq!(items_of(&moved).contains(&trashed), may_triage);
+
+            let take = Refile {
+                put: None,
+                take: Some(hoard_api::TakeItems {
+                    collection: c,
+                    items: vec![trashed],
+                }),
+            };
+            let of = Selection::Items(vec![ids[3]]);
+            let file = FileItems {
+                into: c,
+                out_of: None,
+                before: Some(trashed),
+                order: None,
+            };
+            let resolved = selection::resolve(&tx, &of, SEES, may_triage).unwrap();
+            let filed = file_over(&tx, &of, resolved, &file, SEES, may_triage);
+            assert_eq!(filed.is_ok(), may_triage);
+            let taken = refile(&tx, &take, SEES, may_triage).unwrap();
+            assert_eq!(taken.count, u64::from(may_triage));
+            tx.rollback().unwrap();
+        }
     }
 
     #[test]
@@ -1838,6 +2551,7 @@ mod tests {
                 move_items: Some(ItemsMove {
                     items: vec![y, item_not_in(&mut db)],
                     before: None,
+                    ..ItemsMove::default()
                 }),
                 ..CollectionItemsChange::default()
             },
@@ -1846,6 +2560,7 @@ mod tests {
                 move_items: Some(ItemsMove {
                     items: vec![y],
                     before: Some(item_not_in(&mut db)),
+                    ..ItemsMove::default()
                 }),
                 ..CollectionItemsChange::default()
             },
@@ -1854,6 +2569,7 @@ mod tests {
                 move_items: Some(ItemsMove {
                     items: vec![x, y],
                     before: Some(y),
+                    ..ItemsMove::default()
                 }),
                 ..CollectionItemsChange::default()
             },

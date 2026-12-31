@@ -50,7 +50,9 @@ and [attachments](gnome-screens.md#attachments) approved on 2026-12-28 and
 [layouts](gnome-screens.md#layouts) on 2026-12-29, and
 [Library Settings](gnome-screens.md#library-settings) with its
 [Fields](gnome-screens.md#fields) and
-[Libraries](gnome-screens.md#libraries) on 2026-12-30, and the
+[Libraries](gnome-screens.md#libraries) and
+[adding from an address](gnome-screens.md#add-from-an-address) and
+[Export and Import](gnome-screens.md#export-and-import) on 2026-12-30, and the
 Android app's are [android-screens.md](android-screens.md), approved on 2026-12-09, and the
 Windows app's are [windows-screens.md](windows-screens.md), approved on 2026-12-24; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter

@@ -94,8 +94,13 @@ Owner, 2026-12-30, each the recommended option:
 
 ## State
 
-Approved by the owner, 2026-12-30. Steps 2 to 9 to do.
+Plan approved by the owner, 2026-12-30. Steps 1 to 8 done: the design and its
+mockups were approved by the owner on 2026-12-30 (settled in the writing and approved
+with it: a page is refused as not a file; a fetch stops under 1 GiB free; the window
+shows only an import while it runs, and stopping it empties the library; Import a
+Library… on an empty library's page; how the wtag tool is run). Issues #444 and #445
+filed. finish-slice: review not yet run.
 
 ## Next step
 
-Step 2.
+Step 9.

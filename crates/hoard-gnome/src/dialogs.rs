@@ -9,8 +9,9 @@ const ISSUES: &str = "https://github.com/danielnoon/hoard/issues";
 /// The Keyboard Shortcuts dialog. Each slice that adds a key adds it here. `edit` is
 /// whether the user may edit items, which Add Tags is for; `triage` whether they may
 /// triage, which Move to Trash and Mark as Triaged are for; `delete` whether they may
-/// delete for good, which Delete does in the Trash.
-pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog {
+/// delete for good, which Delete does in the Trash. `select` is whether
+/// they may select items, which the section Selection is for.
+pub fn shortcuts(edit: bool, triage: bool, delete: bool, select: bool) -> adw::ShortcutsDialog {
     let general = adw::ShortcutsSection::new(Some(strings::shortcuts_general()));
     for (title, accelerator) in [
         (strings::shortcut_main_menu(), "F10"),
@@ -110,11 +111,35 @@ pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog
     }
     let dialog = adw::ShortcutsDialog::new();
     dialog.add(library);
+    let selection = selection_keys(select);
+    if !selection.is_empty() {
+        let section = adw::ShortcutsSection::new(Some(strings::shortcuts_selection()));
+        for (title, accelerator) in selection {
+            section.add(adw::ShortcutsItem::new(title, accelerator));
+        }
+        dialog.add(section);
+    }
     dialog.add(search);
     dialog.add(viewer);
     dialog.add(media);
     dialog.add(general);
     dialog
+}
+
+/// The rows of the section Selection, none for someone who may not select.
+fn selection_keys(select: bool) -> Vec<(&'static str, &'static str)> {
+    if !select {
+        return Vec::new();
+    }
+    vec![
+        (strings::select(), "space"),
+        (
+            strings::shortcut_select_range(),
+            "<Shift>Left <Shift>Right <Shift>Up <Shift>Down",
+        ),
+        (strings::select_all(), "<Control>a"),
+        (strings::shortcut_stop_selecting(), "Escape"),
+    ]
 }
 
 /// A row with a line under its name.
@@ -151,4 +176,21 @@ pub fn about(details: &str) -> adw::AboutDialog {
     dialog.set_license(strings::about_licence());
     dialog.set_debug_info(details);
     dialog
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_of_selecting_are_listed_for_whoever_may_select() {
+        assert!(selection_keys(false).is_empty());
+        let titles: Vec<_> = (selection_keys(true).into_iter())
+            .map(|(title, _)| title)
+            .collect();
+        assert_eq!(
+            titles,
+            ["Select", "Select a Range", "Select All", "Stop Selecting"]
+        );
+    }
 }

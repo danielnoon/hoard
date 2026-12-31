@@ -26,6 +26,7 @@ use hoard_core::upload_queue::{BatchSummary, UploadListState, UploadListener};
 
 use crate::background::{self, Close};
 use crate::dialogs;
+use crate::grid::selection::may_select;
 use crate::item_states::guard_focus;
 use crate::originals;
 use crate::paths::Paths;
@@ -147,6 +148,8 @@ pub struct App {
     edit: Cell<bool>,
     /// Whether the shell says the user may triage.
     triage: Cell<bool>,
+    /// Whether what the shell says of the user lets them select items.
+    may_select: Cell<bool>,
     /// Whether the shell says the user may delete for good.
     delete_for_good: Cell<bool>,
     /// Set once the app is quitting, while the edits on their way are waited for.
@@ -194,6 +197,7 @@ impl App {
             administer: Cell::new(false),
             edit: Cell::new(false),
             triage: Cell::new(false),
+            may_select: Cell::new(false),
             delete_for_good: Cell::new(false),
             quitting: Cell::new(false),
             hold: RefCell::new(None),
@@ -1094,6 +1098,7 @@ impl App {
                 app.administer.set(state.abilities.administer);
                 app.edit.set(state.abilities.edit);
                 app.triage.set(state.abilities.triage);
+                app.may_select.set(may_select(state.abilities));
                 app.delete_for_good.set(state.abilities.delete_for_good);
                 app.update_share_enabled();
             }
@@ -1317,6 +1322,7 @@ impl App {
             self.edit.get(),
             self.triage.get(),
             self.delete_for_good.get(),
+            self.may_select.get(),
         );
         dialog.connect_closed({
             let app = Rc::downgrade(self);

@@ -1,14 +1,16 @@
 /* The app's own style, loaded by AdwApplication from the GResource's base path
    (docs/design/gnome-screens.md, A grid). */
 
-/* The grid's margin less a tile's 6 px of space around it: 18 px, 12 px when narrow. */
+/* The grid's margin, and 12 px between tiles: the space is the grid's and not a tile's,
+   so that a rubber band begun in it touches none. */
 gridview.hoard-grid {
-  padding: 12px;
+  padding: 18px;
+  border-spacing: 12px;
   background: none;
 }
 
 gridview.hoard-grid.narrow {
-  padding: 6px;
+  padding: 12px;
 }
 
 /* Nothing is highlighted under the pointer and nothing is drawn as selected; the
@@ -17,17 +19,12 @@ gridview.hoard-grid > child {
   padding: 0;
   margin: 0;
   background: none;
-  border-radius: 12px;
+  border-radius: 9px;
 }
 
 gridview.hoard-grid > child:focus-visible {
   outline: 3px solid alpha(@accent_color, 0.5);
-  outline-offset: -1px;
-}
-
-/* A tile: the thumbnail whole on a faint well with 9 px corners; 12 px between tiles. */
-.hoard-tile {
-  margin: 6px;
+  outline-offset: 5px;
 }
 
 /* A tile whose item is on its way out of the grid. */
@@ -42,6 +39,44 @@ gridview.hoard-grid > child:focus-visible {
 
 .hoard-tile-icon {
   opacity: 0.55;
+}
+
+/* While items are being selected every item's tile has a mark: a ring over a faint dark
+   disc, filled with the accent colour and ticked when the tile is selected, whose well
+   then has a ring of it too. A folder's tile takes no part. */
+.hoard-tile-mark {
+  opacity: 0;
+  margin: 6px;
+  min-width: 18px;
+  min-height: 18px;
+  border: 2px solid white;
+  border-radius: 999px;
+  background-color: alpha(black, 0.3);
+  color: transparent;
+  -gtk-icon-size: 14px;
+}
+
+gridview.hoard-grid.selecting .hoard-tile-mark {
+  opacity: 1;
+}
+
+gridview.hoard-grid.selecting > child:selected .hoard-tile-mark {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+gridview.hoard-grid.selecting > child:selected .hoard-tile-well {
+  outline: 2px solid var(--accent-bg-color);
+  outline-offset: -2px;
+}
+
+gridview.hoard-grid.selecting .hoard-tile-folder {
+  opacity: 0.5;
+}
+
+/* A tile the rubber band touches, which is active without being pressed. */
+gridview.hoard-grid > child:active > .hoard-tile:not(:active):not(.hoard-tile-folder) > .hoard-tile-well {
+  background-color: alpha(@accent_color, 0.2);
 }
 
 .hoard-tile-badge {

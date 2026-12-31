@@ -40,6 +40,9 @@ mod add_dialog;
 mod new_collection;
 mod new_collection_dialog;
 
+/// The header while items are being selected.
+mod selection_header;
+
 /// The words of the progress of adding, without GTK.
 mod progress;
 

@@ -765,7 +765,7 @@ pub fn forget_body() -> &'static str {
     "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 }
 
-/// Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file
+/// Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file; GNOME header while selecting items, the button that stops selecting
 pub fn cancel() -> &'static str {
     "Cancel"
 }
@@ -3328,4 +3328,54 @@ pub fn could_not_save_field(field: &str) -> String {
 /// GNOME viewer, a toast: the same as could_not_save_field, after the viewer left the item, which is named by its title or its file name
 pub fn could_not_save_field_of_item(field: &str, item: &str) -> String {
     format!("Couldn't save “{field}” of “{item}”")
+}
+
+/// GNOME tile menu, last: selects the tile, which begins selecting items; and Keyboard Shortcuts, what Space does on a tile
+pub fn select() -> &'static str {
+    "Select"
+}
+
+/// GNOME content header, the tooltip of the button that begins selecting items with nothing selected; and the header's title while items are being selected and none is
+pub fn select_items() -> &'static str {
+    "Select Items"
+}
+
+/// GNOME header while selecting items, the button that selects everything in the grid (in a narrow window an icon with this as its tooltip); and Keyboard Shortcuts, what Ctrl+A does in the grid
+pub fn select_all() -> &'static str {
+    "Select All"
+}
+
+/// GNOME header while selecting items, its title: how many are selected, one or more
+pub fn selected_count(count: u64) -> String {
+    format!("{count} Selected")
+}
+
+/// GNOME grid while selecting items, what a screen reader says of a tile that is selected
+pub fn tile_selected() -> &'static str {
+    "Selected"
+}
+
+/// GNOME grid while selecting items, what a screen reader says of a tile that is not selected
+pub fn tile_not_selected() -> &'static str {
+    "Not selected"
+}
+
+/// GNOME grid, a toast: the library changed while the app was reading which items a range covered, so those it had not read are not selected any more. No full stop
+pub fn selection_range_lost() -> &'static str {
+    "The library changed, so some items are no longer selected"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that select items in the grid
+pub fn shortcuts_selection() -> &'static str {
+    "Selection"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Shift with an arrow key does in the grid: select the tiles the focus passes
+pub fn shortcut_select_range() -> &'static str {
+    "Select a Range"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Escape does while items are being selected
+pub fn shortcut_stop_selecting() -> &'static str {
+    "Stop Selecting"
 }

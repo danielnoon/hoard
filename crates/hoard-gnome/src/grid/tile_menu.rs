@@ -64,9 +64,9 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
 
 /// An item's menu: Open and Details, then Copy and Open in Another App, with Open
 /// Original in Another App when `has_original`, then what acts on its state as `offered`
-/// now: the popover keeps its former height when entries come
+/// now, and last Select when `select`: the popover keeps its former height when entries come
 /// and go in a model it has, so each opening makes its own.
-pub fn item(offered: StateActions, has_original: bool) -> gio::Menu {
+pub fn item(offered: StateActions, has_original: bool, select: bool) -> gio::Menu {
     let menu = gio::Menu::new();
     let opening = gio::Menu::new();
     opening.append_item(&menu_item(strings::open(), "tile.open", None));
@@ -94,6 +94,11 @@ pub fn item(offered: StateActions, has_original: bool) -> gio::Menu {
     let acting = state_section(GROUP, Some(offered));
     if acting.n_items() > 0 {
         menu.append_section(None, &acting);
+    }
+    if select {
+        let selecting = gio::Menu::new();
+        selecting.append_item(&menu_item(strings::select(), "tile.select", None));
+        menu.append_section(None, &selecting);
     }
     menu
 }
@@ -208,6 +213,7 @@ mod tests {
                     delete: false,
                 },
                 false,
+                false,
             ))
             .into_iter()
             .skip(2)
@@ -225,7 +231,7 @@ mod tests {
             ..StateActions::default()
         };
         assert_eq!(
-            actions(&super::item(restore, false)).pop(),
+            actions(&super::item(restore, false, false)).pop(),
             Some(vec!["tile.restore".to_owned()])
         );
         let admin = StateActions {
@@ -233,15 +239,31 @@ mod tests {
             ..restore
         };
         assert_eq!(
-            actions(&super::item(admin, false)).pop(),
+            actions(&super::item(admin, false, false)).pop(),
             Some(vec!["tile.restore".to_owned(), "tile.delete".to_owned()])
         );
     }
 
     #[test]
+    fn select_is_last_in_a_section_of_its_own_when_offered() {
+        let trash = StateActions {
+            trash: true,
+            ..StateActions::default()
+        };
+        for offered in [trash, StateActions::default()] {
+            let with = actions(&super::item(offered, true, true));
+            let without = actions(&super::item(offered, true, false));
+            assert_eq!(with.last(), Some(&vec!["tile.select".to_owned()]));
+            assert_eq!(with[..with.len() - 1], without);
+            assert!(!without.concat().contains(&"tile.select".to_owned()));
+        }
+    }
+
+    #[test]
     fn open_original_is_there_only_for_an_item_with_one() {
-        let acting =
-            |has_original| actions(&super::item(StateActions::default(), has_original))[1].clone();
+        let acting = |has_original| {
+            actions(&super::item(StateActions::default(), has_original, false))[1].clone()
+        };
         assert_eq!(acting(false), ["tile.copy", "tile.open-with"]);
         assert_eq!(
             acting(true),

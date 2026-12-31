@@ -24,6 +24,7 @@ use super::layout::{self, Badge};
 use super::model::TileObject;
 use super::thumbnails::{Held, Missing, Shown, Thumbnails, Token, needs_asking};
 use crate::item_states::Dimming;
+use crate::strings;
 
 thread_local! {
     /// The tile widgets alive, for the frame meter.
@@ -51,6 +52,12 @@ mod imp {
         pub folder_icon: gtk::Image,
         pub folder_name: gtk::Label,
         pub folder_count: gtk::Label,
+        /// The selection's mark, at the top start: drawn while items are being selected.
+        pub mark: gtk::Image,
+        /// The list item the tile is in, which says whether it is selected.
+        pub list_item: glib::WeakRef<gtk::ListItem>,
+        /// Whether items are being selected.
+        pub selecting: RefCell<Rc<Selecting>>,
         /// Says which items are on their way out, which are dimmed.
         pub dimming: RefCell<Rc<Dimming>>,
         /// What it holds of its thumbnail.
@@ -120,6 +127,12 @@ mod imp {
             self.badge.set_visible(false);
             self.well.add_overlay(&self.badge);
 
+            self.mark.set_icon_name(Some("object-select-symbolic"));
+            self.mark.add_css_class("hoard-tile-mark");
+            self.mark.set_halign(gtk::Align::Start);
+            self.mark.set_valign(gtk::Align::Start);
+            self.well.add_overlay(&self.mark);
+
             self.well.set_parent(&*obj);
             WIDGETS.with(|count| count.set(count.get() + 1));
         }
@@ -167,6 +180,29 @@ impl TileWidget {
         let bound = self.imp().bound.borrow();
         let (object, _) = bound.as_ref()?;
         (!object.is_filler()).then(|| u64::from(object.position()))
+    }
+
+    /// Whether the tile bound is a folder's.
+    fn is_folder(&self) -> bool {
+        let bound = self.imp().bound.borrow();
+        (bound.as_ref())
+            .is_some_and(|(object, _)| matches!(object.tile(), Some(Tile::Child { .. })))
+    }
+
+    /// Has the list item say whether the tile is selected, while items are being
+    /// selected; a folder's and a filler's say nothing.
+    fn describe(&self) {
+        let imp = self.imp();
+        let Some(item) = imp.list_item.upgrade() else {
+            return;
+        };
+        let takes_part =
+            imp.selecting.borrow().on.get() && self.core_position().is_some() && !self.is_folder();
+        item.set_accessible_description(match (takes_part, item.is_selected()) {
+            (false, _) => "",
+            (true, true) => strings::tile_selected(),
+            (true, false) => strings::tile_not_selected(),
+        });
     }
 
     /// Follows `object` and shows its tile.
@@ -217,6 +253,7 @@ impl TileWidget {
         } else {
             self.remove_css_class(LEAVING);
         }
+        self.describe();
         if object.is_filler() {
             self.clear_thumbnail(loader);
             self.show_folder(None);
@@ -314,10 +351,13 @@ impl TileWidget {
     /// Shows a folder's icon, name and count in the well, or hides them.
     fn show_folder(&self, child: Option<&GridChild>) {
         let imp = self.imp();
+        imp.mark.set_visible(child.is_none());
         let Some(child) = child else {
+            self.remove_css_class(FOLDER);
             imp.folder.set_visible(false);
             return;
         };
+        self.add_css_class(FOLDER);
         imp.folder_icon
             .set_icon_name(Some(layout::folder_icon(child.kind)));
         imp.folder_name.set_label(&child.name);
@@ -348,74 +388,175 @@ impl TileWidget {
     }
 }
 
-/// Whether a click with this mouse `button` opens a tile: the primary and the middle
-/// buttons do.
-fn opens(button: u32) -> bool {
-    matches!(button, 1 | 2)
+/// What selecting is in a grid now, which its tiles share.
+#[derive(Default)]
+pub struct Selecting {
+    /// Whether the person may select the grid's items.
+    pub allowed: Cell<bool>,
+    /// Whether items are being selected.
+    pub on: Cell<bool>,
+}
+
+/// What a click on a tile does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    Open,
+    /// Selects the item, or takes it out again.
+    Toggle,
+    /// Selects from the tile that had the focus to this one.
+    Range,
+    Nothing,
+}
+
+/// What a click with the mouse's `button` and Ctrl or Shift held does on an item's tile
+/// or a `folder`'s, while items are being selected (`selecting`) or not, for someone who
+/// is `allowed` to select here or not.
+fn click(
+    button: u32,
+    ctrl: bool,
+    shift: bool,
+    selecting: bool,
+    folder: bool,
+    allowed: bool,
+) -> Click {
+    let act = |on_item| if folder { Click::Nothing } else { on_item };
+    match button {
+        1 | 2 if !allowed => Click::Open,
+        1 if shift => act(Click::Range),
+        1 if ctrl || selecting => act(Click::Toggle),
+        1 => Click::Open,
+        2 if selecting => act(Click::Open),
+        2 => Click::Open,
+        // The secondary button is the menu's.
+        _ => Click::Nothing,
+    }
+}
+
+/// What a grid does at its tiles' presses.
+pub struct TileEvents {
+    /// The primary or the middle button went down on a tile, before the view has moved
+    /// the focus to it.
+    pub pressed: Box<dyn Fn()>,
+    /// The tile at the core's position was clicked: once, on the release.
+    pub clicked: Box<dyn Fn(u64, Click)>,
+    /// The tile's menu is asked for, with the secondary button or a long press.
+    pub menu: MenuRequest,
 }
 
 /// Asks for a tile's menu: the tile, its core position, and where the pointer is in the
 /// tile's own coordinates (none when the keyboard asked).
-pub type MenuRequest = Rc<dyn Fn(&gtk::Widget, u64, Option<(f64, f64)>)>;
+pub type MenuRequest = Box<dyn Fn(&gtk::Widget, u64, Option<(f64, f64)>)>;
 
 /// The class of a tile on its way out, which is dimmed.
 const LEAVING: &str = "hoard-tile-leaving";
 
+/// The class of a folder's tile, which is dimmed while items are being selected.
+const FOLDER: &str = "hoard-tile-folder";
+
 /// The factory of a grid's tiles. `dimming` says which it dims; `side` is a tile's side as the grid lays it out, which
-/// chooses the thumbnail's size; `open` is called with the core's position of a tile
-/// that is clicked, once on its release; `menu` with that of a tile whose menu is asked
-/// for with the secondary button or a long press.
+/// chooses the thumbnail's size; `selecting` says what a click does; `events` is what is
+/// done at the tiles' presses.
 pub fn factory(
     loader: Rc<Thumbnails>,
     side: Rc<Cell<i32>>,
     dimming: Rc<Dimming>,
-    open: Rc<dyn Fn(u64)>,
-    menu: MenuRequest,
+    selecting: Rc<Selecting>,
+    events: TileEvents,
 ) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
+    let events = Rc::new(events);
     factory.connect_setup(move |_, item| {
         let item = item.downcast_ref::<gtk::ListItem>().expect("a list item");
         let tile = TileWidget::new();
         *tile.imp().dimming.borrow_mut() = dimming.clone();
-        // Any button, to take the primary and the middle ones: the secondary is the
-        // tile's menu.
-        let click = gtk::GestureClick::builder().button(0).build();
-        click.connect_released({
-            let (tile, open) = (tile.downgrade(), open.clone());
-            move |click, presses, _, _| {
-                if presses != 1 || !opens(click.current_button()) {
-                    return;
-                }
-                if let Some(position) = tile.upgrade().and_then(|tile| tile.core_position()) {
-                    open(position);
+        *tile.imp().selecting.borrow_mut() = selecting.clone();
+        tile.imp().list_item.set(Some(item));
+        item.connect_selected_notify({
+            let tile = tile.downgrade();
+            move |_| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.describe();
                 }
             }
         });
-        tile.add_controller(click);
+        // Any button, to take the primary and the middle ones: the secondary is the
+        // tile's menu.
+        let clicks = gtk::GestureClick::builder().button(0).build();
+        clicks.connect_pressed({
+            let (selecting, events) = (selecting.clone(), events.clone());
+            move |clicks, presses, _, _| {
+                if presses == 1 {
+                    (events.pressed)();
+                } else if selecting.allowed.get() {
+                    // The view would activate the tile at a double-click, which does
+                    // nothing more than a click.
+                    clicks.set_state(gtk::EventSequenceState::Claimed);
+                }
+            }
+        });
+        clicks.connect_released({
+            let (tile, selecting, events) = (tile.downgrade(), selecting.clone(), events.clone());
+            move |clicks, presses, _, _| {
+                if presses != 1 {
+                    return;
+                }
+                let Some(tile) = tile.upgrade() else { return };
+                let held = clicks.current_event_state();
+                let click = click(
+                    clicks.current_button(),
+                    held.contains(gdk::ModifierType::CONTROL_MASK),
+                    held.contains(gdk::ModifierType::SHIFT_MASK),
+                    selecting.on.get(),
+                    tile.is_folder(),
+                    selecting.allowed.get(),
+                );
+                if let Some(position) = tile.core_position() {
+                    (events.clicked)(position, click);
+                }
+            }
+        });
+        tile.add_controller(clicks);
+        // A drag begun on a tile is neither its click nor the view's rubber band, which
+        // begins off the tiles. A touch is left to scroll.
+        let drag = gtk::GestureDrag::new();
+        drag.connect_drag_update({
+            let (tile, selecting) = (tile.downgrade(), selecting.clone());
+            move |drag, x, y| {
+                let touch = drag.last_updated_sequence().is_some();
+                if !touch
+                    && selecting.allowed.get()
+                    && (tile.upgrade())
+                        .is_some_and(|tile| tile.drag_check_threshold(0, 0, x as i32, y as i32))
+                {
+                    drag.set_state(gtk::EventSequenceState::Claimed);
+                }
+            }
+        });
+        tile.add_controller(drag);
         // The tile's menu: the secondary button on press, as menus open, and a long
         // press on a touch screen.
         let secondary = gtk::GestureClick::builder().button(3).build();
         secondary.connect_pressed({
-            let (tile, menu) = (tile.downgrade(), menu.clone());
+            let (tile, events) = (tile.downgrade(), events.clone());
             move |gesture, _, x, y| {
                 if let Some(tile) = tile.upgrade()
                     && let Some(position) = tile.core_position()
                 {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
-                    menu(tile.upcast_ref(), position, Some((x, y)));
+                    (events.menu)(tile.upcast_ref(), position, Some((x, y)));
                 }
             }
         });
         tile.add_controller(secondary);
         let long = gtk::GestureLongPress::builder().touch_only(true).build();
         long.connect_pressed({
-            let (tile, menu) = (tile.downgrade(), menu.clone());
+            let (tile, events) = (tile.downgrade(), events.clone());
             move |gesture, x, y| {
                 if let Some(tile) = tile.upgrade()
                     && let Some(position) = tile.core_position()
                 {
                     gesture.set_state(gtk::EventSequenceState::Claimed);
-                    menu(tile.upcast_ref(), position, Some((x, y)));
+                    (events.menu)(tile.upcast_ref(), position, Some((x, y)));
                 }
             }
         });
@@ -432,11 +573,12 @@ pub fn factory(
             ) else {
                 return;
             };
-            // A filler is not a stop for the keyboard, nor chosen or opened.
+            // A filler is not a stop for the keyboard, nor opened. GTK selects nothing by
+            // itself: the page does.
             let real = !object.is_filler();
             item.set_focusable(real);
             item.set_activatable(real);
-            item.set_selectable(real);
+            item.set_selectable(false);
             tile.bind(&object, &loader, &side);
         }
     });
@@ -476,12 +618,52 @@ pub fn position_of(widget: &gtk::Widget) -> Option<u64> {
 mod tests {
     use super::*;
 
+    /// What a click does with Ctrl and Shift each way, in the order: neither, Ctrl,
+    /// Shift, both.
+    fn clicks(button: u32, selecting: bool, folder: bool, allowed: bool) -> [Click; 4] {
+        [(false, false), (true, false), (false, true), (true, true)]
+            .map(|(ctrl, shift)| click(button, ctrl, shift, selecting, folder, allowed))
+    }
+
     #[test]
-    fn the_primary_and_middle_buttons_open_a_tile() {
-        assert!(opens(1));
-        assert!(opens(2));
-        // The secondary button is the menu's.
-        assert!(!opens(3));
-        assert!(!opens(0));
+    fn a_click_on_an_item_opens_or_selects() {
+        use Click::{Open, Range, Toggle};
+        assert_eq!(clicks(1, false, false, true), [Open, Toggle, Range, Range]);
+        assert_eq!(clicks(1, true, false, true), [Toggle, Toggle, Range, Range]);
+        // The middle button opens, whatever is held.
+        assert_eq!(clicks(2, false, false, true), [Open; 4]);
+        assert_eq!(clicks(2, true, false, true), [Open; 4]);
+    }
+
+    #[test]
+    fn a_click_on_a_folder_opens_it_or_does_nothing() {
+        use Click::{Nothing, Open};
+        assert_eq!(
+            clicks(1, false, true, true),
+            [Open, Nothing, Nothing, Nothing]
+        );
+        assert_eq!(clicks(1, true, true, true), [Nothing; 4]);
+        assert_eq!(clicks(2, false, true, true), [Open; 4]);
+        assert_eq!(clicks(2, true, true, true), [Nothing; 4]);
+    }
+
+    #[test]
+    fn every_click_opens_for_someone_who_may_not_select() {
+        for button in [1, 2] {
+            for selecting in [false, true] {
+                for folder in [false, true] {
+                    assert_eq!(clicks(button, selecting, folder, false), [Click::Open; 4]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_other_buttons_do_nothing() {
+        for button in [0, 3, 8] {
+            for allowed in [false, true] {
+                assert_eq!(clicks(button, false, false, allowed), [Click::Nothing; 4]);
+            }
+        }
     }
 }

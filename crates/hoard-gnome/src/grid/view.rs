@@ -11,17 +11,18 @@ use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
 use hoard_core::grid::{
     EmptyKind, GridChild, GridError, GridFailure, GridItem, GridModel, GridOrder, GridState,
-    GridStatus, Tile,
+    GridStatus, SelectionState, Tile,
 };
 use hoard_core::query::QueryState;
 use hoard_core::shell::{Abilities, Place, ShellCollectionKind, TrashEmptying};
 use hoard_core::viewer::ItemViewer;
 
 use super::layout::{self, GAP, TileSize};
-use super::model::{self, GridListModel, Slot};
+use super::model::{self, GridListModel, Movement, Slot};
 use super::place_row::{self, End, PlaceRow};
+use super::selection::{self, GridSelection};
 use super::thumbnails::Thumbnails;
-use super::tile;
+use super::tile::{self, Click};
 use super::tile_menu;
 use crate::item_actions::Verb;
 use crate::item_states::{
@@ -345,6 +346,114 @@ pub struct PageEvents {
     pub empty_trash: Box<dyn Fn()>,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
+    /// The library changed under a range being selected, so part of it was given up.
+    pub range_lost: Box<dyn Fn()>,
+}
+
+/// The classes of the grid while items are being selected.
+const SELECTING: &str = "selecting";
+
+/// What of the selection the page showed last, for telling what is new.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Followed {
+    /// The selection's version and the tiles', while items are being selected.
+    versions: Option<(u64, u64)>,
+    range_lost: bool,
+}
+
+impl Followed {
+    fn of(selection: Option<&SelectionState>, tiles_version: u64) -> Followed {
+        Followed {
+            versions: selection.map(|selection| (selection.version, tiles_version)),
+            range_lost: selection.is_some_and(|selection| selection.range_lost),
+        }
+    }
+
+    /// Whether the view is to ask again which tiles are selected.
+    fn asks_again(self, before: Followed) -> bool {
+        self.versions != before.versions
+    }
+
+    /// Whether a range was given up since: it is told once.
+    fn lost_a_range(self, before: Followed) -> bool {
+        self.range_lost && !before.range_lost
+    }
+}
+
+/// Where `key` moves the focus, with a page of `rows`, in a layout from left to right or
+/// not; none for any other key.
+fn movement(key: gdk::Key, rows: i64, ltr: bool) -> Option<Movement> {
+    let forward = if ltr { 1 } else { -1 };
+    Some(match key {
+        gdk::Key::Right | gdk::Key::KP_Right => Movement::Along(forward),
+        gdk::Key::Left | gdk::Key::KP_Left => Movement::Along(-forward),
+        gdk::Key::Down | gdk::Key::KP_Down => Movement::Rows(1),
+        gdk::Key::Up | gdk::Key::KP_Up => Movement::Rows(-1),
+        gdk::Key::Page_Down | gdk::Key::KP_Page_Down => Movement::Rows(rows),
+        gdk::Key::Page_Up | gdk::Key::KP_Page_Up => Movement::Rows(-rows),
+        gdk::Key::Home | gdk::Key::KP_Home => Movement::First,
+        gdk::Key::End | gdk::Key::KP_End => Movement::Last,
+        _ => return None,
+    })
+}
+
+/// What a key does to the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SelectionKey {
+    /// Selects the focused item, or takes it out.
+    Toggle,
+    All,
+    /// Moves the focus and selects what it passes.
+    Extend(Movement),
+    /// Opens the focused item, with its details shown or not.
+    Open {
+        details: bool,
+    },
+    /// Does nothing while items are being selected.
+    Nothing,
+}
+
+/// What `key` does to the selection for someone who may select, while items are being
+/// selected (`selecting`) or not; none for a key that does what it always does.
+fn selection_key(
+    key: gdk::Key,
+    modifiers: gdk::ModifierType,
+    selecting: bool,
+    rows: i64,
+    ltr: bool,
+) -> Option<SelectionKey> {
+    use gdk::ModifierType as Held;
+    let held = modifiers & (Held::CONTROL_MASK | Held::ALT_MASK | Held::SHIFT_MASK);
+    match key {
+        gdk::Key::space | gdk::Key::KP_Space if held.is_empty() => {
+            return Some(SelectionKey::Toggle);
+        }
+        gdk::Key::a | gdk::Key::A if held == Held::CONTROL_MASK => return Some(SelectionKey::All),
+        _ if held == Held::SHIFT_MASK => {
+            if let Some(movement) = movement(key, rows, ltr) {
+                return Some(SelectionKey::Extend(movement));
+            }
+        }
+        _ => {}
+    }
+    if !selecting {
+        return None;
+    }
+    match key {
+        gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter
+            if held.is_empty() || held == Held::ALT_MASK =>
+        {
+            Some(SelectionKey::Open {
+                details: !held.is_empty(),
+            })
+        }
+        _ if state_key(key, modifiers, Run::default()).is_some()
+            || search::typed_char(key, modifiers).is_some() =>
+        {
+            Some(SelectionKey::Nothing)
+        }
+        _ => None,
+    }
 }
 
 /// Where the focus goes when the list of `count` got shorter than the position it was
@@ -406,6 +515,13 @@ pub struct GridPage {
     view: gtk::GridView,
     pill: gtk::Button,
     list: GridListModel,
+    /// What the view asks which tiles are selected.
+    selection: GridSelection,
+    selecting: Rc<tile::Selecting>,
+    followed: Cell<Followed>,
+    /// The tile that had the focus when the mouse's button last went down: a range runs
+    /// from it.
+    pressed_from: Cell<Option<u64>>,
     grid: Arc<GridModel>,
     watch: u64,
     loader: Rc<Thumbnails>,
@@ -502,31 +618,43 @@ impl GridPage {
         dimming
             .run
             .set(item_states::run_of(&grid.state(), Run::default()));
+        let selecting: Rc<tile::Selecting> = Rc::default();
+        let selection = GridSelection::new(&list, grid.clone());
         let page = Rc::new_cyclic(|weak: &std::rc::Weak<GridPage>| {
-            let open: Rc<dyn Fn(u64)> = Rc::new({
-                let page = weak.clone();
-                move |position| {
-                    if let Some(page) = page.upgrade() {
-                        page.open(position);
+            let tile_events = tile::TileEvents {
+                pressed: Box::new({
+                    let page = weak.clone();
+                    move || {
+                        if let Some(page) = page.upgrade() {
+                            page.pressed_from.set(page.focused());
+                        }
                     }
-                }
-            });
-            let menu: tile::MenuRequest = Rc::new({
-                let page = weak.clone();
-                move |tile, position, at| {
-                    if let Some(page) = page.upgrade() {
-                        page.open_menu(tile, position, at);
+                }),
+                clicked: Box::new({
+                    let page = weak.clone();
+                    move |position, click| {
+                        if let Some(page) = page.upgrade() {
+                            page.clicked(position, click);
+                        }
                     }
-                }
-            });
+                }),
+                menu: Box::new({
+                    let page = weak.clone();
+                    move |tile, position, at| {
+                        if let Some(page) = page.upgrade() {
+                            page.open_menu(tile, position, at);
+                        }
+                    }
+                }),
+            };
             let view = gtk::GridView::builder()
-                .model(&gtk::NoSelection::new(Some(list.clone())))
+                .model(&selection)
                 .factory(&tile::factory(
                     loader.clone(),
                     side.clone(),
                     dimming.clone(),
-                    open,
-                    menu,
+                    selecting.clone(),
+                    tile_events,
                 ))
                 .enable_rubberband(false)
                 .single_click_activate(false)
@@ -534,6 +662,7 @@ impl GridPage {
                 .max_columns(1)
                 .css_classes(["hoard-grid"])
                 .build();
+            selection.set_view(&view);
             let scrolled = gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .vexpand(true)
@@ -656,6 +785,10 @@ impl GridPage {
                 view,
                 pill,
                 list: list.clone(),
+                selection: selection.clone(),
+                selecting: selecting.clone(),
+                followed: Cell::default(),
+                pressed_from: Cell::new(None),
                 grid: grid.clone(),
                 watch,
                 loader: loader.clone(),
@@ -745,6 +878,10 @@ impl GridPage {
             let page = weak.clone();
             move |_, list| {
                 let Some(page) = page.upgrade() else { return };
+                // Enter is the key handler's then, and a double-click is a click.
+                if page.selecting.on.get() {
+                    return;
+                }
                 if let Slot::Tile(core) = page.list.spaced().slot(list) {
                     page.open(core);
                 }
@@ -768,6 +905,15 @@ impl GridPage {
                 // An open menu has the keys, Escape apart: typing in it is not a search.
                 if tile_menu::left_to_menu(page.menu.is_visible(), key) {
                     return glib::Propagation::Proceed;
+                }
+                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
+                let columns = page.columns.get();
+                let rows = page.page_step() / i64::from(columns.max(1));
+                if page.may_select()
+                    && let Some(key) = selection_key(key, state, page.selecting.on.get(), rows, ltr)
+                {
+                    page.selection_key(key);
+                    return glib::Propagation::Stop;
                 }
                 // Alt+Enter opens the item under the focus with its details shown.
                 if matches!(
@@ -815,36 +961,15 @@ impl GridPage {
                     page.menu_at_focus();
                     return glib::Propagation::Stop;
                 }
-                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
-                let columns = i64::from(page.columns.get());
-                let step = match key {
-                    gtk::gdk::Key::Right => {
-                        if ltr {
-                            1
-                        } else {
-                            -1
+                let step = movement(key, rows, ltr).and_then(|by| by.step(columns));
+                let Some(step) = step else {
+                    return match search::typed_char(key, state) {
+                        Some(typed) => {
+                            (page.events.typed)(typed);
+                            glib::Propagation::Stop
                         }
-                    }
-                    gtk::gdk::Key::Left => {
-                        if ltr {
-                            -1
-                        } else {
-                            1
-                        }
-                    }
-                    gtk::gdk::Key::Down => columns,
-                    gtk::gdk::Key::Up => -columns,
-                    gtk::gdk::Key::Page_Down => page.page_step(),
-                    gtk::gdk::Key::Page_Up => -page.page_step(),
-                    _ => {
-                        return match search::typed_char(key, state) {
-                            Some(typed) => {
-                                (page.events.typed)(typed);
-                                glib::Propagation::Stop
-                            }
-                            None => glib::Propagation::Proceed,
-                        };
-                    }
+                        None => glib::Propagation::Proceed,
+                    };
                 };
                 if plain && page.step_over_fillers(step) {
                     glib::Propagation::Stop
@@ -994,6 +1119,154 @@ impl GridPage {
         self.abilities.set(abilities);
         self.offer();
         self.show_row();
+        self.offer_selecting();
+    }
+
+    /// Whether the person may select the items here: their role, and the place.
+    pub fn may_select(&self) -> bool {
+        selection::may_select(self.abilities.get())
+            && self
+                .state
+                .borrow()
+                .as_ref()
+                .is_some_and(selection::has_selectable_tiles)
+    }
+
+    /// Whether there are items here to select.
+    pub fn has_items(&self) -> bool {
+        self.state
+            .borrow()
+            .as_ref()
+            .is_some_and(selection::has_items)
+    }
+
+    /// The selection as the core has it now; none while nothing is being selected.
+    pub fn selection(&self) -> Option<SelectionState> {
+        self.grid.state().selection
+    }
+
+    /// Begins selecting, with nothing selected.
+    pub fn begin_selecting(&self) {
+        if self.may_select() {
+            self.grid.begin_selecting();
+            self.follow_selection();
+        }
+    }
+
+    /// Selects everything in the grid; nothing in one with no items.
+    pub fn select_all(&self) {
+        if self.may_select() && self.has_items() {
+            self.grid.select_all();
+            self.follow_selection();
+        }
+    }
+
+    /// Stops selecting, and forgets what was selected.
+    pub fn end_selecting(&self) {
+        self.grid.end_selecting();
+        self.follow_selection();
+    }
+
+    /// Has the tiles and the rubber band offer selecting as the role and the place do;
+    /// a selection someone may no longer act on ends.
+    fn offer_selecting(&self) {
+        let allowed = self.may_select();
+        if self.selecting.allowed.replace(allowed) != allowed {
+            self.view.set_enable_rubberband(allowed);
+        }
+        if !allowed && self.selecting.on.get() {
+            self.end_selecting();
+        }
+    }
+
+    /// Shows the selection as the core has it now: at each state, and at once after a
+    /// call of the page's own, whose state comes a turn of the main loop later.
+    fn follow_selection(&self) {
+        let state = self.grid.state();
+        let now = Followed::of(state.selection.as_ref(), state.tiles_version);
+        let before = self.followed.replace(now);
+        let on = state.selection.is_some();
+        if self.selecting.on.replace(on) != on {
+            if on {
+                self.view.add_css_class(SELECTING);
+            } else {
+                self.view.remove_css_class(SELECTING);
+            }
+            // The tiles say whether they are selected, or no longer do.
+            self.list.refill();
+        }
+        if now.asks_again(before) {
+            self.selection.changed();
+        }
+        if now.lost_a_range(before) {
+            (self.events.range_lost)();
+        }
+    }
+
+    /// Does what a click on the tile at `position` asks.
+    fn clicked(&self, position: u64, click: Click) {
+        match click {
+            Click::Open => self.open(position),
+            Click::Toggle => self.toggle(position),
+            Click::Range if self.item_at(position).is_some() => {
+                self.select(self.pressed_from.get().unwrap_or(position), position);
+            }
+            Click::Range | Click::Nothing => {}
+        }
+    }
+
+    /// Selects the item at `position` of the core's, or takes it out; nothing at a
+    /// folder's or at a tile on its way out.
+    fn toggle(&self, position: u64) {
+        if self.item_at(position).is_some() {
+            self.grid.toggle(position);
+            self.follow_selection();
+        }
+    }
+
+    /// Selects the items from one tile of the core's positions to another, either first;
+    /// nothing when there are only folders.
+    fn select(&self, from: u64, to: u64) {
+        if from.max(to) >= u64::from(self.list.spaced().children) {
+            self.grid.select(from, to, true);
+            self.follow_selection();
+        }
+    }
+
+    /// Does what a key asks of the selection.
+    fn selection_key(&self, key: SelectionKey) {
+        match key {
+            SelectionKey::Toggle => {
+                if let Some(position) = self.focused()
+                    && !(self.events.is_repeat)()
+                {
+                    self.toggle(position);
+                }
+            }
+            SelectionKey::All => self.select_all(),
+            SelectionKey::Extend(movement) => self.extend(movement),
+            SelectionKey::Open { details } => {
+                if let Some(position) = self.focused()
+                    && self.item_at(position).is_some()
+                {
+                    self.open_with(position, details);
+                }
+            }
+            SelectionKey::Nothing => {}
+        }
+    }
+
+    /// Moves the focus and selects the tiles it passes, both ends included.
+    fn extend(&self, movement: Movement) {
+        let Some(from) = self.focused() else { return };
+        let spaced = self.list.spaced();
+        let target = spaced.moved(spaced.to_list(from), movement, self.columns.get());
+        let Slot::Tile(to) = spaced.slot(target) else {
+            return;
+        };
+        self.view
+            .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+        self.select(from, to);
     }
 
     /// Whether the Trash is being emptied, which the row above its grid shows.
@@ -1214,6 +1487,12 @@ impl GridPage {
             });
             group.add_action(&action);
         };
+        add("select", |page, target| {
+            let at = target.position();
+            if page.may_select() && page.item_at(at).is_some() && page.is_still_there(target) {
+                page.select(at, at);
+            }
+        });
         add("open", |page, target| page.open_target(target, false));
         add("details", |page, target| page.open_target(target, true));
         add("copy", |page, target| page.item_action(Verb::Copy, target));
@@ -1234,11 +1513,7 @@ impl GridPage {
                 let Some(page) = weak.upgrade() else { return };
                 let target = page.menu_for.borrow().clone();
                 if let Some(target) = target
-                    && page
-                        .grid
-                        .tiles(target.position(), 1)
-                        .pop()
-                        .is_some_and(|tile| target.is_still(&tile))
+                    && page.is_still_there(&target)
                 {
                     page.state_change(target.position(), change);
                 }
@@ -1251,15 +1526,15 @@ impl GridPage {
 
     /// Opens what the menu opened on, if it is still where it was.
     fn open_target(&self, target: &tile_menu::Target, details: bool) {
-        let at = target.position();
-        if self
-            .grid
-            .tiles(at, 1)
-            .pop()
-            .is_some_and(|tile| target.is_still(&tile))
-        {
-            self.open_with(at, details);
+        if self.is_still_there(target) {
+            self.open_with(target.position(), details);
         }
+    }
+
+    /// Whether what the menu opened on is still where it was.
+    fn is_still_there(&self, target: &tile_menu::Target) -> bool {
+        let tile = self.grid.tiles(target.position(), 1).pop();
+        tile.is_some_and(|tile| target.is_still(&tile))
     }
 
     /// Asks the window to do `verb` to the item the menu opened on.
@@ -1296,12 +1571,19 @@ impl GridPage {
         let Some(target) = tile_menu::Target::of(position, &loaded) else {
             return;
         };
+        // A folder's menu is Open alone, which a folder does not do while items are being
+        // selected.
+        let selecting = self.selecting.on.get();
+        if selecting && matches!(target, tile_menu::Target::Folder { .. }) {
+            return;
+        }
         self.offer();
         let model = match target {
             tile_menu::Target::Item { .. } => {
                 let offered = item_states::offered(self.run(), self.abilities.get());
                 let has_original = matches!(&loaded, Tile::Item { item } if item.has_original);
-                tile_menu::item(offered, has_original)
+                let select = self.may_select() && self.grid.selected_in(position, 1).is_empty();
+                tile_menu::item(offered, has_original, select)
             }
             tile_menu::Target::Folder { .. } => self.folder_menu.clone(),
         };
@@ -1432,6 +1714,8 @@ impl GridPage {
         *self.status.borrow_mut() = state.status.clone();
         let may_have_changed = state.may_have_changed;
         *self.state.borrow_mut() = Some(state.clone());
+        self.offer_selecting();
+        self.follow_selection();
         self.draw();
         self.show_row();
         // At its top a grid that may have changed reads again at once; scrolled down
@@ -1904,6 +2188,7 @@ mod tests {
             unseen: false,
         };
         assert_eq!(PageKind::of(&state), collection(true));
+        assert!(selection::has_selectable_tiles(&state));
         state.collection_kind = Some(ShellCollectionKind::Regular);
         assert_eq!(PageKind::of(&state), collection(false));
         state.name = None;
@@ -1919,6 +2204,14 @@ mod tests {
         assert_eq!(PageKind::of(&state), tag());
         state.place = Place::Tags;
         assert_eq!(PageKind::of(&state), PageKind::Tags);
+        // Everything in a place with no items is nothing to select.
+        assert!(!selection::has_items(&state));
+        state.item_count = Some(0);
+        assert!(!selection::has_items(&state));
+        state.item_count = Some(3);
+        assert!(selection::has_items(&state));
+        // The tiles of Tags are folders, until a search begun there shows items.
+        assert!(!selection::has_selectable_tiles(&state));
         state.place = Place::Inbox;
         assert_eq!(PageKind::of(&state), PageKind::Inbox);
         state.place = Place::All;
@@ -2185,6 +2478,104 @@ mod tests {
         assert_eq!(focus_past_end(Some(8), 9), None);
         assert_eq!(focus_past_end(Some(0), 0), None);
         assert_eq!(focus_past_end(None, 9), None);
+    }
+
+    #[test]
+    fn a_range_given_up_is_told_once() {
+        let at = |version, range_lost| Followed {
+            versions: Some((version, 1)),
+            range_lost,
+        };
+        assert!(at(2, true).lost_a_range(at(1, false)));
+        // The states after it still say so.
+        assert!(!at(2, true).lost_a_range(at(2, true)));
+        assert!(!at(3, false).lost_a_range(at(2, true)));
+        // Another range given up later.
+        assert!(at(4, true).lost_a_range(at(3, false)));
+        assert!(!Followed::default().lost_a_range(at(2, true)));
+    }
+
+    #[test]
+    fn the_view_asks_again_when_the_selection_or_its_tiles_change() {
+        let at = |version, tiles| Followed {
+            versions: Some((version, tiles)),
+            range_lost: false,
+        };
+        assert!(at(2, 1).asks_again(at(1, 1)));
+        assert!(at(1, 2).asks_again(at(1, 1)));
+        assert!(!at(1, 1).asks_again(at(1, 1)));
+        // The mode begins, and ends.
+        assert!(at(0, 1).asks_again(Followed::default()));
+        assert!(Followed::default().asks_again(at(1, 1)));
+        // Out of it a tile that loads changes no selection.
+        assert_eq!(Followed::of(None, 1), Followed::of(None, 2));
+    }
+
+    #[test]
+    fn the_keys_that_select() {
+        use gdk::{Key, ModifierType as Held};
+        let key = |key, held, selecting| selection_key(key, held, selecting, 3, true);
+        let none = Held::empty();
+        for selecting in [false, true] {
+            assert_eq!(key(Key::space, none, selecting), Some(SelectionKey::Toggle));
+            assert_eq!(
+                key(Key::a, Held::CONTROL_MASK, selecting),
+                Some(SelectionKey::All)
+            );
+            for (pressed, movement) in [
+                (Key::Right, Movement::Along(1)),
+                (Key::Left, Movement::Along(-1)),
+                (Key::Down, Movement::Rows(1)),
+                (Key::Up, Movement::Rows(-1)),
+                (Key::Page_Down, Movement::Rows(3)),
+                (Key::Page_Up, Movement::Rows(-3)),
+                (Key::Home, Movement::First),
+                (Key::End, Movement::Last),
+            ] {
+                assert_eq!(
+                    key(pressed, Held::SHIFT_MASK, selecting),
+                    Some(SelectionKey::Extend(movement))
+                );
+                // Without Shift, and with more, the key moves the focus or is another's.
+                assert_eq!(key(pressed, none, selecting), None);
+                let more = Held::SHIFT_MASK | Held::CONTROL_MASK;
+                assert_eq!(key(pressed, more, selecting), None);
+            }
+            // Escape, the menu's keys, Copy and Reload are not the selection's.
+            assert_eq!(key(Key::Escape, none, selecting), None);
+            assert_eq!(key(Key::F10, Held::SHIFT_MASK, selecting), None);
+            assert_eq!(key(Key::c, Held::CONTROL_MASK, selecting), None);
+            assert_eq!(key(Key::r, Held::CONTROL_MASK, selecting), None);
+        }
+        // A right-to-left layout turns Left and Right round.
+        assert_eq!(
+            selection_key(Key::Left, Held::SHIFT_MASK, false, 3, false),
+            Some(SelectionKey::Extend(Movement::Along(1)))
+        );
+        assert_eq!(movement(Key::Right, 3, false), Some(Movement::Along(-1)));
+        assert_eq!(movement(Key::Up, 3, false), Some(Movement::Rows(-1)));
+    }
+
+    #[test]
+    fn some_keys_change_while_items_are_being_selected() {
+        use gdk::{Key, ModifierType as Held};
+        let none = Held::empty();
+        for (pressed, held, does) in [
+            (Key::Return, none, SelectionKey::Open { details: false }),
+            (Key::KP_Enter, none, SelectionKey::Open { details: false }),
+            (
+                Key::Return,
+                Held::ALT_MASK,
+                SelectionKey::Open { details: true },
+            ),
+            (Key::Delete, none, SelectionKey::Nothing),
+            (Key::m, Held::CONTROL_MASK, SelectionKey::Nothing),
+            (Key::x, none, SelectionKey::Nothing),
+            (Key::X, Held::SHIFT_MASK, SelectionKey::Nothing),
+        ] {
+            assert_eq!(selection_key(pressed, held, true, 3, true), Some(does));
+            assert_eq!(selection_key(pressed, held, false, 3, true), None);
+        }
     }
 
     #[test]

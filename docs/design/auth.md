@@ -22,7 +22,7 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `define_fields` | Define custom fields | | | yes |
 | `empty_trash` | Empty the Trash; delete trashed items for good | | | yes |
 | `export_import` | Export and import | | | yes |
-| `administer` | Manage users, invites and devices; server settings | | | yes |
+| `administer` | Manage users, invites and devices; server settings: the library's name, sharing, and the jobs that failed | | | yes |
 | `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
 
 Tagging an item needs `edit_items`; a name that makes a new tag needs
@@ -39,7 +39,8 @@ also makes a collection and files into it, and needs what those need
 and a collection's items needs `view`, and the sensitive filter applies to a collection's
 items and counts as it does everywhere ([sensitive items](#sensitive-items)).
 
-A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
+Only someone who may `administer` renames a user, themselves included; nobody else
+changes their own name (owner's choice, 2026-12-30). A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
 and "élan" are two names); a name of a user or a device
 is trimmed, not empty, at most 64 characters and without control characters. A user's
 id is never given to another, even after they are removed. A role change applies from
@@ -187,7 +188,11 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   [decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
   They ask for a code's state (`waiting`, `used` or `expired`) for its expiry or after
   a `reset` or reconnect, when an event may have been missed; only the maker can, and
-  can withdraw an unused code. Rows whose `expires_at` is at least 24 hours in the past
+  can withdraw an unused code. Designed and not built: every admin sees the invites
+  that are waiting and may withdraw one, by `GET /api/invites` and `DELETE
+  /api/invites/{id}`, which show no code (owner's choice, 2026-12-30,
+  [decision 0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md),
+  [server.md](server.md#library-settings)). Rows whose `expires_at` is at least 24 hours in the past
   (`codes::PRUNE_AFTER_MS`, guaranteeing at least 24 hours after both use and expiry)
   are pruned at `Server::open` and on the hourly sweep in `Server::run` (owner's choice,
   2026-12-14, issue #57).
@@ -348,6 +353,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `DELETE /api/users/{id}` | `administer` | Removes a user and their devices |
 | `GET /api/users/{id}/devices` | `administer` | A user's devices |
 | `DELETE /api/users/{id}/devices/{device}` | `administer` | Revokes any user's device |
+| `PATCH /api/library`, `GET /api/invites`, `DELETE /api/invites/{id}`, `/api/problems` | `administer` | Designed, not built: renaming the library, the invites that are waiting, and the jobs that failed ([server.md](server.md#library-settings)) |
 | `GET /api/sharing` | `administer` | Whether the [network listener](#network) is open, and the addresses it can be reached at, Tailscale's first |
 | `PUT /api/sharing` | `administer` | Opens or closes the network listener (`{"on": true}`); `port_in_use` when another program has its port. Answered over the listener it closes too |
 | `POST /api/invites` | `administer` | `{"name", "role"}`: makes an invite for a new user and answers `{id, code, link, expires_at}`, the only time the code is shown. `name_taken`, `not_sharing` |

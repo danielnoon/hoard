@@ -245,3 +245,6 @@ What this makes easy, what it makes hard, what must be watched.
 | [0201](0201-every-view-of-a-layout-may-be-heard.md) | Every view of a layout may be heard | Accepted |
 | [0202](0202-a-layout-is-changed-while-it-plays.md) | A layout is changed while it plays | Accepted |
 | [0203](0203-an-overlays-opacity-is-its-own.md) | An overlay's opacity is its own | Accepted |
+| [0204](0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) | An admin sees a sign of failed jobs outside Library Settings | Accepted |
+| [0205](0205-sharing-and-adding-a-device-are-in-library-settings.md) | Sharing and adding a device are in Library Settings | Accepted |
+| [0206](0206-every-admin-sees-the-invites-that-are-waiting.md) | Every admin sees the invites that are waiting | Accepted |

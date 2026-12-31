@@ -1125,6 +1125,81 @@ after slideshows of one view
 - **The limits:** eight views; a view is not split when a half would be too small to
   pick.
 
+### Library settings
+
+The rules every app shares for what belongs to a library as a whole (owner,
+2026-12-30, decisions
+[0204](../decisions/0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
+[0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md)). Designed by
+`design-gnome-library-settings` and not built, but for sharing and adding a device,
+which M2 built in a dialog of their own. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#library-settings); Android's and Windows' are M4's
+design slices, which start from these. What it asks of the library and of the core is
+in [auth.md](auth.md), [server.md](server.md#library-settings) and
+[core.md](core.md#library-settings). The libraries a device is paired with, and
+leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
+
+- **One screen for everyone, cut to the role.** Library settings are of the library
+  being shown. Everyone sees the library's name, who they are there (their name and
+  role), and their own devices. Someone who may administer sees the rest: the name's
+  editing, sharing, people, invites and problems. What a role does not allow is absent
+  ([below](#what-a-role-cannot-do-is-not-shown)), and comes and goes at once when the
+  role changes.
+- **The library's name** is what a person recognises the library by, on every device
+  and in a pairing code. An admin changes it; every device shows the new name when it
+  next hears from the library.
+- **Your devices.** A person sees each device paired as them: its name, when the
+  library last heard from it, and which one is this. They name this device, remove
+  any other, and add one. The computer that holds the library is never removed.
+  Leaving a library from the device in hand is [Libraries](#every-area-of-v1)'.
+- **Adding a device** shows a code as a picture to scan and as a link. It pairs one
+  new device to the same person, works once and for a short time, and is replaced
+  when used or run out; the screen stays and names the device that used it. A code
+  can be made only while the library is shared.
+- **Sharing** is whether the library can be reached from the network, and at which
+  addresses. An admin turns it on and off on the computer that holds the library, and
+  nowhere else: from any other device, turning it off would cut that device off with
+  no way back. Other devices of an admin see the addresses. Off, paired devices stay
+  paired and work again when it is back on.
+- **People.** An admin sees everyone in the library, the owner first: name, role, and
+  how many devices. For each they change the name, change the role, say whether the
+  person may see sensitive items, see and remove the person's devices, and remove the
+  person. Each change applies at once, from the person's next request, and is changed
+  back the same way; none has an Undo.
+- **The owner** of the library is always an admin and is never removed
+  ([auth.md](auth.md#the-owner)). Their role is shown, not offered.
+- **An admin who gives up their own admin role is asked first**: the settings they
+  are looking at go with it, and only another admin can give it back.
+- **Removing a person asks first**, saying how many devices stop working, and has no
+  undo. What they added and changed stays in the library. Removing a device asks
+  first too: it must be added again to come back.
+- **Inviting** makes a person: an admin gives a name and a role and gets a code, as a
+  picture and a link, that works once, for a day. Whoever opens it joins under that
+  name with the device in their hand. The screen stays, and says who joined. An invite
+  needs the library shared, as any code does.
+- **Invites that are waiting** are listed with the people, to every admin: the name,
+  the role and when it runs out. Any admin withdraws one. Its link is not shown
+  again, since the library does not keep it: withdraw it and invite again
+  ([decision 0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md)).
+- **Sensitive items** are seen by a person an admin has allowed, on the devices where
+  that person turned them on ([auth.md](auth.md#sensitive-items)). The first is here,
+  with the person; the second is in each app's own settings.
+- **Problems** are the library's jobs that failed for good: a thumbnail that could not
+  be made, a file that could not be converted or read, an emptying of the Trash that
+  stopped. An admin sees each with what it was doing, the item it was for where that
+  is still there and they may see it, when, and the error in the library's words.
+  **Try Again** runs the job again, where what it was for still exists; **Dismiss**
+  forgets it; all can be dismissed at once. The library forgets a problem by itself
+  30 days after it failed. Nothing here shows work that is waiting or running.
+- **A sign outside.** While any problem is not dismissed, an admin sees a small sign
+  on the way to library settings, in the main window, so a failure is noticed without
+  being looked for
+  ([decision 0204](../decisions/0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md)).
+  It says nothing of which, and goes when the last problem is dismissed, tried again
+  or forgotten. Nobody else sees it.
+- **Changes from elsewhere** show at once: another admin's change to people, invites
+  and problems, a device added or removed, the library renamed.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -1205,9 +1280,9 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Filing, renaming, moving, ordering, deleting, drag and drop: M3 ([Collections](#collections), [gnome-screens.md](gnome-screens.md#collections)). Smart collections: M3 | M4 | New collection: M3. The rest: M4 |
 | Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
 | Slideshow | Playing a place, a search or a selection ([A slideshow](#a-slideshow)), and [saved slideshows](#a-saved-slideshow) with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | A page of its own, started from the header, the action bar, the viewer and a collection's menu; saved ones in the sidebar, each with a page: M3 ([gnome-screens.md](gnome-screens.md#a-slideshow)); layouts of several views after the rest | M4 | M4 |
-| Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
+| Sharing | Opening the library to the network; adding a device | A switch and a code, in a dialog of their own: M2. Both in [library settings](#library-settings), and invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
-| Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 | M4 |
+| Library settings | The library's name, people and roles, invites, devices, who may see sensitive items, sharing, problems ([Library settings](#library-settings)); custom fields, export, import, wtag import | A dialog from the main menu, for everyone, cut to the role: M3 ([gnome-screens.md](gnome-screens.md#library-settings)) | What an admin needs away from the desk: M4 | M4 |
 | App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
 
 ### Collections and the tag manager
@@ -1251,7 +1326,8 @@ from the narrowest window to the widest, its states and its copy are in
   on the Collections heading makes a collection (9).
 - **Sidebar header:** the main menu (3): Share With Other Devices, Preferences,
   Keyboard Shortcuts, About Hoard. M3 adds Manage Tags, Library Settings and Libraries
-  to it.
+  to it, and Share With Other Devices then opens
+  [Library Settings](gnome-screens.md#library-settings).
 - **Content header:** the add button (4), the search entry, always visible in a
   window wide enough for it (5), and view options (6), under the stock sort icon (`view-sort-descending-symbolic`), not
   one that reads as a filter.
@@ -1464,8 +1540,12 @@ Share With Other Devices, from the main menu
   time, and is replaced when used or expired. The dialog stays open and names the
   device that used it (6).
 
-Inviting another person, the list of devices and revoking one stay in M3. The dialog's
-detail is in [gnome-screens.md](gnome-screens.md#share-with-other-devices).
+Inviting another person, the list of devices and revoking one are M3's, designed in
+[Library settings](#library-settings), which takes the switch and the code into its own
+screen ([decision 0205](../decisions/0205-sharing-and-adding-a-device-are-in-library-settings.md)):
+the dialog described here is what M2 built and stays until `gnome-settings-devices`
+replaces it. Its detail is in
+[gnome-screens.md](gnome-screens.md#share-with-other-devices).
 
 ## Android: the M2 flows
 
@@ -2079,6 +2159,33 @@ For [a saved slideshow](#a-saved-slideshow) (GNOME M3; designed, not built,
 Nothing of the list is kept on disk. An upload interrupted by the app being quit is
 not resumed when it is next opened (owner, 2026-12-08); the app warns before a quit
 that would interrupt one.
+
+### Library settings (M3)
+
+Designed by `design-gnome-library-settings`, not built
+([core.md](core.md#library-settings)). All of it is of the library being shown.
+
+- Who the person is there: name, role, and whether they may administer, which the
+  shell has already.
+- Their devices: name, when last seen, which is this one and which is the computer
+  that holds the library; commands to name this device and to remove another. The
+  list follows the library.
+- An add-a-device code for the library shown, kept ready while a screen watches, as
+  sharing keeps one today, and whether one can be made (the library is shared).
+- For an admin: the people (name, role, whether the owner, whether this person,
+  whether they may see sensitive items, how many devices), a person's devices, and
+  the invites that are waiting (name, role, when each runs out, who made it); commands
+  to rename the library, to rename a person, change their role, allow or stop
+  sensitive items, remove them, remove a device of theirs, make an invite (answering
+  with its link and when it runs out, and then who used it) and withdraw one. Each
+  answers once the library has, or says why not: no answer, not allowed any more, a
+  name that is taken or not valid, gone already, the library not shared.
+- For an admin: how many problems there are, for the sign outside, which the shell
+  holds; the list of them (what the job was doing, the item it was for and its title
+  where the person may see it, when it failed, the library's error, whether it can
+  be tried again); commands to try one again, dismiss one, and dismiss all.
+- On the computer that holds the library, for an admin: the switch of sharing and the
+  addresses, as built. On another device of an admin: the addresses alone.
 
 ### Libraries and pairing
 

@@ -20,7 +20,8 @@ keyboard, focus, every state, the icons and the starting copy.
   ([Pages](#pages) in the viewer, [An item's pages](#an-items-pages),
   [Add as One Item](#add-as-one-item) and [Combining](#combining)),
   [Versions](#versions), [Attachments](#attachments) and
-  [Editing a picture](#editing-a-picture): designed, and not built. For
+  [Editing a picture](#editing-a-picture), [slideshows](#a-slideshow) and
+  [Library Settings](#library-settings): designed, and not built. For
   the others the screens leave room as
   [interaction.md](interaction.md#every-area-of-v1) lays them out.
 
@@ -5247,7 +5248,311 @@ every item; the tags inside it move up to its parent, or to the top level.
   no room for its button.
 - A touch screen has no drag: Move To… is the way.
 
+## Library Settings
+
+Designed by `design-gnome-library-settings` on 2026-12-30 from
+[interaction.md](interaction.md#library-settings), and **not built**: the library's
+name, a person's own devices and adding one, sharing, people and their roles, invites,
+who may see sensitive items, and problems. What it asks of the library and the core is
+in [server.md](server.md#library-settings) and [core.md](core.md#library-settings).
+Pictures: [settings-library](mockups/gnome/settings-library.png),
+[settings-person](mockups/gnome/settings-person.png),
+[settings-invite](mockups/gnome/settings-invite.png),
+[settings-devices](mockups/gnome/settings-devices.png),
+[settings-problems](mockups/gnome/settings-problems.png) and
+[settings-narrow](mockups/gnome/settings-narrow.png).
+
+It is of the library being shown, and everyone has it. Who sees what follows the roles
+([auth.md](auth.md#users-and-roles)): Sharing, People and Problems, and the editing of
+the library's name, are there for someone who may administer and absent for anyone
+else, and come and go at once when the role changes while the dialog is open.
+
+### The dialog
+
+([settings-library](mockups/gnome/settings-library.png)) An `AdwPreferencesDialog`
+without search, of one `AdwPreferencesPage` titled "Library Settings" (1); everything
+deeper is a page pushed onto it (`push_subpage`), with the dialog's own back button.
+It has the size libadwaita gives a preferences dialog and, in a narrow window, fills
+it ([below](#library-settings-in-a-narrow-window)).
+
+- **The ways there**: Library Settings in [the main menu](#the-main-menu), above
+  Preferences, for everyone. Share With Other Devices in the main menu, and
+  Preferences' row of that name, open it with [Add a Device](#add-a-device) pushed
+  ([decision 0205](../decisions/0205-sharing-and-adding-a-device-are-in-library-settings.md)).
+  It has no key.
+- **With no library to show**, and for the library on this computer while it is
+  stopped or could not start, the menu's items are absent and an open dialog closes,
+  as the dialog of M2 does; an automatic restart leaves it open.
+- **Escape and the back button** go back a page, and from the first page close the
+  dialog. Nothing in it waits to be saved: every row changes the library when it is
+  used.
+- **What it reads** it reads when it opens and follows after: each group shows an
+  `AdwSpinner` row until its list is there, and a row "Couldn't load", with Try
+  Again, when it cannot be read.
+- **When the library cannot be reached**, an `AdwBanner` across the top of every page
+  says "The library cannot be reached", what was read stays, and every control that
+  would change the library is unavailable until it is back.
+- **A change that fails** puts its control back and says so in a toast of the dialog
+  (`AdwPreferencesDialog`'s `add_toast`), in the words of
+  [the starting copy](#starting-copy-of-library-settings).
+
+The first page's groups, in order:
+
+| Group | For | Holds |
+|---|---|---|
+| Library | Everyone | The library's **Name** (2): for an admin an `AdwEntryRow` with its apply button, saved by the button or Enter; for anyone else a row in the `property` style |
+| You (3) | Everyone | One `AdwActionRow`: an `AdwAvatar` of 32 sp from the person's name, the name as title, the role as subtitle ("Viewer", "Editor", "Admin", and for the library's owner "Admin · Owner of the library"). For an admin it is activatable and pushes [their own page](#a-persons-page) |
+| Your Devices (4) | Everyone | [Below](#your-devices) |
+| Sharing (5) | An admin | [Below](#sharing) |
+| People (6) | An admin | [Below](#people) |
+| Problems (7) | An admin | One row, "Problems", with `go-next-symbolic`, subtitle "Nothing has failed", "1 job failed" or "3 jobs failed", which pushes [Problems](#problems) |
+
+`design-gnome-fields` and `design-gnome-moving-in` add their groups after People.
+
+- **The name** is trimmed and, as a person's name is, not empty, at most 64 characters
+  and without control characters. The apply button is unavailable while the entry is
+  blank; a name the library refuses gives the row the `error` style and the toast
+  "That name can't be used". Saved, the sidebar's header and every paired device show
+  it.
+
+### Your Devices
+
+([settings-devices](mockups/gnome/settings-devices.png)) The devices paired as the
+person looking, as the library lists them: the computer that holds the library first,
+then the others, by name.
+
+- **A row** is an `AdwActionRow`: the device's name; as subtitle "This computer" for
+  the device in hand (1), "The computer that holds the library" for that one seen
+  from elsewhere, and otherwise when it was last seen, "Last seen today", "Last seen
+  yesterday", "Last seen 12 December" or "Not seen yet" (2). `last_seen_at` is to
+  the minute and the row says the day.
+- **This device** has a flat `document-edit-symbolic` button, tooltip "Rename", which
+  opens an `AdwAlertDialog` "Rename This Device" with an entry holding the name,
+  Cancel and Rename (suggested), as [renaming a collection](#rename-move-to-and-delete)
+  does. A refused name keeps the dialog open with the entry in the `error` style and
+  "That name can't be used" under it.
+- **Any other** has a flat `user-trash-symbolic` button, tooltip "Remove Device" (3),
+  which asks ([Removing a device](#removing-a-device)). The computer that holds the
+  library has none, and neither has this device: leaving a library from the device in
+  hand is [Libraries](#the-main-menu)' (`design-gnome-libraries`).
+- **Add a Device** (4) is the group's last row, with `go-next-symbolic`, and pushes
+  [its page](#add-a-device).
+- A device added or removed anywhere shows at once.
+
+#### Add a Device
+
+A pushed page titled "Add a Device" (5), holding what M2's dialog held in its group of
+that name ([Share With Other Devices](#share-with-other-devices)): "Scan this with
+Hoard on the device. It becomes one of your devices.", the code as a QR code on a
+white rounded square about 250 sp across in a card, "Works once, for the next 10
+minutes" counted down by the minute, "Copy Link" and "New Code", with the same
+spinner, the same "Couldn't make a code" and the same words for a link too long for a
+code. A code is made when the page shows, kept fresh while it shows, and withdrawn
+when it is left. **When a device uses it**, the dialog's toast names it, "“Pixel 9”
+was added", a new code takes its place, and the device is in Your Devices.
+
+**While the library is not shared** (6) the page is an `AdwStatusPage`:
+`phone-symbolic`, "Only This Computer", "The library cannot be reached from the
+network. Turn sharing on to add a phone or another computer.", and a pill button
+"Share on the Network" (suggested), which turns [sharing](#sharing) on and, once it
+is, shows the code. Only the library's owner, on the computer that holds it, ever
+sees this: every other device reaches the library over the network.
+
+#### Removing a device
+
+An `AdwAlertDialog`: "Remove “Pixel 9”?", "It stops working at once, and must be added
+again to reach this library.", Cancel and Remove (destructive); Escape is Cancel and
+Enter does nothing. Then the row goes and a toast says "“Pixel 9” was removed". It has
+no Undo: the device's token is gone
+([auth.md](auth.md#devices-and-tokens)). A device already gone is taken as removed.
+
+### Sharing
+
+([settings-devices](mockups/gnome/settings-devices.png) (7)) For an admin.
+
+- **On the computer that holds the library** it is what M2's dialog held: **Share on
+  the Network**, an `AdwSwitchRow`, "Other devices can reach this library while Hoard
+  is running", off in a new library; while on, a row in the `property` style for each
+  **Address** the library reports, Tailscale's first, with its flat
+  `edit-copy-symbolic` button and the toast "Address copied to clipboard", an
+  `AdwSpinner` in the address's place until the listener is open; and, when the
+  listener could not be opened, the switch back at off and a row "Sharing could not
+  be turned on" with the reason until it is tried again or the dialog closed. Turning
+  it off closes the listener at once, without asking; paired devices stay paired.
+- **On any other device** the group holds the address rows alone, under the
+  description "Sharing is turned on and off on the computer that holds the library."
+  (8). A switch here could only cut this device off.
+- The main window still shows no sign that the library is shared; Background Apps
+  and Preferences say it.
+
+### People
+
+([settings-library](mockups/gnome/settings-library.png) (6)) For an admin: everyone in
+the library, the owner first, then by name, and after them the invites that are
+waiting.
+
+- **The group's header** has, at its end, a flat button "Invite…" with
+  `list-add-symbolic` (8), which pushes [Invite Someone](#invite-someone).
+- **A person's row** is an `AdwActionRow`: an `AdwAvatar` of 32 sp, the name, the role
+  as subtitle, with "Owner" before it for the library's owner and "You" after it for
+  the person looking ("Owner · Admin · You"), and `go-next-symbolic`. It pushes
+  [the person's page](#a-persons-page).
+- **A waiting invite's row** (9) has a dimmed avatar, the name it was made for, the
+  subtitle "Invited as an editor · runs out in 23 hours" (by the hour; "in less than
+  an hour" at the end) and a flat button "Withdraw". Withdraw does not ask: the row
+  goes and a toast says "The invite for Mira was withdrawn". A row whose invite is
+  used becomes the person's; one that runs out goes.
+- Another admin's changes show at once.
+
+### A person's page
+
+([settings-person](mockups/gnome/settings-person.png)) Pushed from People, titled with
+the person's name (1).
+
+- **Name** (2), an `AdwEntryRow` with its apply button. A name another person has is
+  refused: the row takes the `error` style and the toast says "Someone else in the
+  library has that name"; any other refusal says "That name can't be used".
+- **Role** (3), an `AdwComboRow` of "Viewer", "Editor" and "Admin", under the group's
+  description: "A viewer looks and searches. An editor also adds, edits and
+  organises. An admin also manages tags, people and these settings, and empties the
+  Trash." Choosing one changes the role at once; the row is unavailable until the
+  library has answered. For the library's owner it is a row in the `property` style
+  that reads "Admin", with the subtitle "The owner of the library is always an admin"
+  (7).
+- **Giving up one's own admin role** asks first, in an `AdwAlertDialog`: "Stop Being
+  an Admin?", "You won't be able to change these settings any more. Only another
+  admin can make you one again.", Cancel and Change Role (destructive). Then the page
+  pops and the first page loses its admin's groups.
+- **May See Sensitive Items** (4), an `AdwSwitchRow`, "They choose on each of their
+  devices whether to show them". It is the grant of
+  [auth.md](auth.md#sensitive-items); the second switch is the person's own, in
+  [Preferences](#preferences).
+- **Devices** (5), a group of the person's devices, each row as in
+  [Your Devices](#your-devices) with its Remove Device button, the computer that
+  holds the library without one. On one's own page this device has none either. For
+  a person with no device left the group holds one dimmed row: "No devices. To let
+  Mira back in, remove them and invite them again."
+- **Remove From Library…** (6), an `AdwButtonRow` in the `destructive-action` style,
+  in a group of its own at the foot. Absent for the library's owner and on one's own
+  page. It asks, in an `AdwAlertDialog`: "Remove Mira?", "Their 2 devices stop
+  working at once. What they added stays in the library. This can't be undone." (for
+  one device "Their device stops", for none the sentence is left out), Cancel and
+  Remove (destructive). Then the page pops and a toast says "Mira was removed".
+- **A person removed from elsewhere** while their page is open: the page pops with
+  the same toast.
+
+### Invite Someone
+
+([settings-invite](mockups/gnome/settings-invite.png)) A pushed page titled "Invite
+Someone".
+
+- **First** (1) a group of two rows, **Name**, an `AdwEntryRow`, and **Role**, an
+  `AdwComboRow` that starts at "Viewer", under the description "They join under this
+  name with the device they open the invite on.", and a pill button "Create Invite"
+  (suggested), unavailable while the name is blank. Enter in the name does the same.
+  A name a person has is refused in the row, as on a person's page.
+- **Then** the page shows the invite (2), titled "Invite for Mira": "Send this to
+  Mira, or let them scan it with Hoard. It works once, for the next 24 hours.", the
+  code as a QR code in the card of [Add a Device](#add-a-device), "Copy Link" (toast
+  "Link copied to clipboard"), and under it, dimmed, "This is the only time the link
+  is shown." There is no New Code: an invite is made on purpose, one at a time.
+- **Going back** leaves the invite waiting in [People](#people) (3). Its link cannot
+  be shown again: the library keeps only its hash
+  ([decision 0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md)).
+- **When it is used while the page shows** (4), the card gives way to an
+  `AdwStatusPage`: `emblem-ok-symbolic`, "Mira Joined", "With “Pixel 9”." and a
+  button "Done" that goes back. Used after the page was left, the dialog's toast
+  says "Mira joined with “Pixel 9”" to the admin who made it, while the dialog is
+  open.
+- **While the library is not shared** the page is the status page of
+  [Add a Device](#add-a-device), with the same button, and then the form.
+- **If the invite cannot be made** a toast says "Couldn't make the invite" and the
+  form stays as it was.
+
+### Problems
+
+([settings-problems](mockups/gnome/settings-problems.png)) A pushed page titled
+"Problems": the library's jobs that failed for good, newest first
+([interaction.md](interaction.md#library-settings)).
+
+- **A row** (1) is an `AdwExpanderRow`. Its title says what the job was doing:
+
+  | Job | Title |
+  |---|---|
+  | `probe` | Couldn't read a file |
+  | `convert` | Couldn't convert a file |
+  | `thumbnails` | Couldn't make a thumbnail |
+  | `purge` | Couldn't finish deleting from the Trash |
+  | `reconcile` | Couldn't check the library's files |
+  | Any other | "A job failed", with the library's name for the kind after it |
+
+  Its subtitle is the item's title, or its file's name where it has none, and when:
+  "IMG_2041.jpg · 2 days ago". For an item the person does not see it reads "An item
+  you don't see", for one that is gone "An item that is gone", and a job that is of
+  no item has the time alone. A kind added later brings its title with its slice.
+- **At the row's end** (2) are two flat buttons: `view-refresh-symbolic`, tooltip "Try
+  Again", absent where the library says the job cannot be run again (what it was for
+  is gone), and `window-close-symbolic`, tooltip "Dismiss".
+- **Opened** (3), the row shows the error in the library's own words, as selectable
+  text in the `monospace` and `caption` styles, with a flat `edit-copy-symbolic`
+  button, tooltip "Copy", toast "Error copied to clipboard". It is not translated.
+- **Try Again** takes the row away and says "Trying again" in a toast. The job runs
+  as a new one does; if it fails for good again it is a problem again.
+- **Dismiss** takes the row away without a toast. **Dismiss All** (4), a flat button
+  at the end of the group's header, takes every one away and says "5 problems
+  dismissed". Neither asks and neither has an Undo: a dismissed problem is only
+  forgotten, and what it was about is as it was.
+- **Read in pages** of 100 as the list is scrolled. A problem that another admin
+  dismisses or tries again, one the library forgets after 30 days, and a new one
+  show at once.
+- **With none** (5) the page is an `AdwStatusPage`: `emblem-ok-symbolic`, "No
+  Problems", "Nothing the library tried has failed."
+
+#### The sign outside
+
+([settings-problems](mockups/gnome/settings-problems.png) (6);
+[decision 0204](../decisions/0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md))
+While the library holds a problem, an admin sees:
+
+- **A dot on the main menu's button**, 8 sp across in the `warning` colour, at its top
+  end corner, drawn by a `GtkOverlay` over the button's icon. The button's tooltip and
+  accessible name become "Main Menu, the library has problems". In a window under
+  700 sp, where the sidebar is behind its button in the content header, that button
+  carries the dot too.
+- **The count on the menu's item**: Library Settings is followed by the number in a
+  small pill in the `warning` style, a custom child of the `GtkPopoverMenu`.
+- **The Problems row's subtitle**, on the first page.
+
+It is one number for the library, not for the person: when any admin dismisses the
+last problem it goes for all. Nobody who is not an admin sees any of it.
+
+### Library Settings in a narrow window
+
+([settings-narrow](mockups/gnome/settings-narrow.png)) Under 450 sp of width the
+dialog fills the window, as `AdwDialog` does by itself, and scrolls. Rows keep their
+shape; a long name ellipsizes at its end; the QR code's card keeps 250 sp, which a
+window of 360 sp holds. Questions are `AdwAlertDialog`s, which become sheets from the
+bottom ([narrow-dialogs](mockups/gnome/narrow-dialogs.png)).
+
+### Starting copy of Library Settings
+
+| Where | Copy |
+|---|---|
+| A failed change of a role | Couldn't change Mira's role |
+| Of the grant | Couldn't change what Mira may see |
+| Of a name | Couldn't rename Mira; Couldn't rename the library; Couldn't rename this device |
+| Removing | Couldn't remove Mira; Couldn't remove “Pixel 9” |
+| Withdrawing | Couldn't withdraw the invite |
+| A problem | Couldn't try again; Couldn't dismiss the problem |
+| Someone not allowed any more | You can no longer change these settings |
+
 ## Share With Other Devices
+
+What M2 built, and what the app shows until `gnome-settings-devices` is built: the
+switch and the code then live in [Library Settings](#library-settings), as its
+[Sharing](#sharing) group and its [Add a Device](#add-a-device) page, this dialog goes,
+and the menu's item and Preferences' row open Library Settings instead
+([decision 0205](../decisions/0205-sharing-and-adding-a-device-are-in-library-settings.md)).
 
 Pictures: [share](mockups/gnome/share.png). An `AdwDialog` from the main menu, 520 sp
 wide and as tall as its content, scrolling only in a window too short for it (1), a
@@ -5307,7 +5612,11 @@ end of the sidebar's header, F10:
 
 There is no Quit ([Background and quitting](#background-and-quitting)). M3 adds, above
 Preferences, Manage Tags, which shows [the tag manager](#the-tag-manager) for someone
-who may create or manage tags, and Library Settings and Libraries.
+who may create or manage tags, then [Library Settings](#library-settings), for
+everyone, and Libraries. With Library Settings built, Share With Other Devices is
+there for everyone and opens Library Settings at [Add a Device](#add-a-device), and
+for an admin the button and the Library Settings item carry
+[the sign of problems](#the-sign-outside).
 
 ## Preferences
 
@@ -5345,7 +5654,8 @@ one page, without search.
   button, tooltip "Copy", toast "Location copied to clipboard". It cannot be changed
   here.
 - **Share With Other Devices** (5): a row that opens that dialog, with "Off" or the
-  address as its subtitle.
+  address as its subtitle. With [Library Settings](#library-settings) built it opens
+  that, at [Add a Device](#add-a-device).
 
 **Sensitive items** (M3; designed by `design-gnome-selection`, not built;
 [selection-sensitive](mockups/gnome/selection-sensitive.png) (6))
@@ -5359,8 +5669,8 @@ one page, without search.
   counts follow, since they now hold other items. The switch shows what the library
   holds: while it waits it is unavailable, and a change that fails puts it back and
   says "Couldn't change whether sensitive items are shown" in a toast.
-- Granting is an admin's, in Library Settings (`design-gnome-library-settings`). Until
-  that is built nothing in the app grants. The library's owner is granted from the
+- Granting is an admin's, on [a person's page](#a-persons-page) of Library Settings.
+  Until that is built nothing in the app grants. The library's owner is granted from the
   start ([auth.md](auth.md#sensitive-items), [decision
   0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)),
   so the group shows on the computer that holds the library, and on the owner's other
@@ -5472,6 +5782,13 @@ code and without blame. They are written to the pattern of these:
 What is built as this file says and nobody has yet seen with the real widget, on a
 desktop.
 
+- Of [Library Settings](#library-settings), designed and not built, nothing has been
+  seen: whether a `GtkOverlay`'s dot on the main menu's `GtkMenuButton` keeps its
+  place in both header styles; whether a `GtkPopoverMenu` item with a custom child
+  (the count's pill) still activates and reads well to a screen reader;
+  `AdwPreferencesDialog` with five pushed pages and its toasts over a pushed page; an
+  `AdwEntryRow`'s apply button beside the `error` style; an `AdwExpanderRow` with two
+  buttons at its end; and an `AdwBanner` inside a preferences dialog's page.
 - Of [layouts](#layouts), designed and not built, nothing has been seen: whether
   eight `GstPlay` players with `gtk4paintablesink` play at once without stutter on
   the owner's computer, and what to do when they do not; whether a widget's

@@ -2610,6 +2610,140 @@ pub enum SlideshowError {
 **What stays in the app:** the rectangles, the picked view, the dividers' drag
 until it ends, the players and their mixing.
 
+### Library settings
+
+Designed for every app by `design-gnome-library-settings` on 2026-12-30
+([interaction.md](interaction.md#library-settings), decisions
+[0204](../decisions/0204-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
+[0206](../decisions/0206-every-admin-sees-the-invites-that-are-waiting.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#library-settings)). What it asks of the library
+is in [server.md](server.md#library-settings) and [auth.md](auth.md#the-api).
+Everything here is of the active library and follows a switch as the shell does.
+
+```rust
+pub struct DeviceRow {
+    pub id: i64,
+    pub name: String,
+    /// The device this core runs on.
+    pub is_this: bool,
+    /// The computer that holds the library, which is never removed.
+    pub is_local: bool,
+    pub last_seen_at: Option<i64>,
+}
+
+pub struct PersonRow {
+    pub id: i64,
+    pub name: String,
+    pub role: Role,
+    pub is_owner: bool,
+    pub is_me: bool,
+    pub sensitive_granted: bool,
+}
+
+pub struct InviteRow {
+    pub id: i64,
+    pub name: String,
+    pub role: Role,
+    pub expires_at: i64,
+    pub made_by: String,
+}
+
+pub enum ProblemItem {
+    None,
+    Seen { id: i64, title: String },
+    Hidden,
+    Gone,
+}
+
+pub struct ProblemRow {
+    pub id: i64,
+    pub kind: JobKind, // Probe, Convert, Thumbnails, Purge, Reconcile, Other { name }
+    pub item: ProblemItem,
+    pub failed_at: i64,
+    pub error: String,
+    pub can_retry: bool,
+}
+
+pub enum ListState { Reading, Ready, Failed { reason: LoadFailure } }
+
+pub enum SettingsFailure { NoAnswer, NotAllowed, NameTaken, NameRefused, Gone, NotSharing, NotRetryable, Failed }
+
+#[uniffi::export]
+impl ShellModel {
+    /// The asking person's devices, the local one first. Read when made and again
+    /// at `me_changed`, a reconnect and a `reset`.
+    pub fn my_devices(&self, observer: Arc<dyn ListObserver>) -> Arc<DeviceList>;
+    /// For someone who may administer: everyone, the owner first, and the invites
+    /// that are waiting. Read again at `people_changed`; an invite is dropped at
+    /// its `expires_at` by the core's clock.
+    pub fn people(&self, observer: Arc<dyn ListObserver>) -> Arc<PeopleList>;
+    pub fn devices_of(&self, person: i64, observer: Arc<dyn ListObserver>) -> Arc<DeviceList>;
+    /// The library's failed jobs, newest first, a page after another as `more()`
+    /// asks; read again from its start at `problems_changed`.
+    pub fn problems(&self, observer: Arc<dyn ListObserver>) -> Arc<ProblemList>;
+
+    pub async fn rename_library(&self, name: String) -> Result<(), SettingsFailure>;
+    pub async fn rename_person(&self, person: i64, name: String) -> Result<(), SettingsFailure>;
+    pub async fn set_role(&self, person: i64, role: Role) -> Result<(), SettingsFailure>;
+    pub async fn grant_sensitive(&self, person: i64, granted: bool) -> Result<(), SettingsFailure>;
+    pub async fn remove_person(&self, person: i64) -> Result<(), SettingsFailure>;
+    /// `person` is `None` for a device of one's own.
+    pub async fn remove_device(&self, person: Option<i64>, device: i64) -> Result<(), SettingsFailure>;
+    pub async fn make_invite(&self, name: String, role: Role, observer: Arc<dyn InviteObserver>)
+        -> Result<Arc<Invite>, SettingsFailure>;
+    pub async fn withdraw_invite(&self, invite: i64) -> Result<(), SettingsFailure>;
+    pub async fn retry_problem(&self, problem: i64) -> Result<(), SettingsFailure>;
+    pub async fn dismiss_problem(&self, problem: i64) -> Result<(), SettingsFailure>;
+    /// Every problem the list had read when it was called. Answers how many.
+    pub async fn dismiss_problems(&self) -> Result<u64, SettingsFailure>;
+    /// An add-a-device code for the active library, kept as `SharingModel` keeps
+    /// the bundled library's: made while watched, renewed when used or run out,
+    /// withdrawn when the last listener goes.
+    pub fn device_code(&self) -> Arc<DeviceCodeModel>;
+}
+
+#[uniffi::export]
+impl Invite {
+    pub fn link(&self) -> String;
+    pub fn expires_at(&self) -> i64;
+}
+
+#[uniffi::export(with_foreign)]
+pub trait InviteObserver: Send + Sync {
+    /// The invite was used: the new person's device, by its name.
+    fn on_used(&self, device_name: String);
+}
+```
+
+- **`ShellState` gains** `problem_count`, `None` for someone who may not administer
+  and until read: from `GET /api/me` and each `problems_changed`. `Abilities` are as
+  they are: `administer` is what shows the admin's groups.
+- **Renaming this device** is `rename_this_device`, built
+  ([Bindings](#bindings)); `ShellState`'s `name` follows a `library_changed` by reading
+  `server-info` again, and the library's entry keeps the new name.
+- **Each list** has `state()`, `rows()` and `reload()`, as [a tag list](#tags) has, and
+  tells its observer when either changes. `PeopleList` has `people()` and `invites()`;
+  `ProblemList` has `more()` and `total()`. A list is held by the app while it shows
+  it, and holds a share of the active library's event stream meanwhile.
+- **A command's failure** is one of `SettingsFailure`: `NoAnswer` (may pass),
+  `NotAllowed` (a 403: the person is no admin any more), `NameTaken` and
+  `NameRefused`, `Gone` (the person, device, invite or problem is there no more; a
+  removal of something gone succeeds instead), `NotSharing` (a code or an invite
+  while the listener is closed), `NotRetryable`, and `Failed`. A command already
+  sent is carried through whatever the app shows next.
+- **`Invite`** holds the link, which the library gives once. The app keeps it while
+  its page shows; dropped, the invite stays waiting in the library, and the observer
+  is told nothing more. The core does not keep links.
+- **`DeviceCodeModel`** has `SharingModel`'s `code`, `new_code()`, `watch` and
+  `unwatch`, and `can_make`: false while the library answers `not_sharing`. On the
+  computer that holds the library the app shows `SharingModel` for the switch and
+  the addresses, as built, and this for the code; `SharingModel`'s own code goes when
+  `gnome-settings-devices` is built. On another device of an admin the addresses are
+  `GET /api/sharing`'s, read by `sharing_addresses(observer)`, a `ListObserver` list
+  of strings.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

@@ -3842,10 +3842,11 @@ computer), to someone who may `administer`; over the network each is `forbidden`
   one is removed; one that failed, or that the server's stopping cut short, is left
   under that name, and the next start reports it as `failed` with `stopped`.
 - **`people`** adds the people and their devices' enrolments
-  ([Export](#export)). Whoever holds such an export can act as any of them.
+  ([Export](#export)). Whoever holds such an export can act as any of them. How a
+  device is given a moved library's new address is not designed (issue #445).
 - **An import is taken only by an empty library** (owner, 2026-12-30): no item, in
   the Trash either, nobody but the owner, and no device paired. Otherwise
-  `not_empty`. Its other refusals: `not_an_export`; `incomplete` (a folder still
+  `not_empty`; merging into a library that has items is issue #444. Its other refusals: `not_an_export`; `incomplete` (a folder still
   named `.incomplete`, or one whose description does not match its files);
   `update_server` (an export made by a newer Hoard); `no_space`.
 - **The import replaces** the library's name, fields, tags, collections and settings

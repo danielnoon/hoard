@@ -295,7 +295,7 @@ Built from `design-gnome-tags`
   (`own_item_count`, `in_use`, `child_count`) and `taken_by` in `name_taken`
   ([server.md](design/server.md#managing-tags)); the text range measured over 10,000
   tags.
-- [ ] `merge-tags` (large; after `manage-tags`): `POST /api/tags/merge`, measured for
+- [x] `merge-tags` (large; after `manage-tags`): `POST /api/tags/merge`, measured for
   a tag 100,000 items carry. Large for one write that moves pairs, names and children
   and keeps the one namespace of names whole. Issue #67 closed with the design;
   this builds it.

@@ -843,21 +843,32 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   `GridModel::show(first, count)` whenever that range changes, with the core's
   positions (fillers left out), so the core reads their pages first; the thumbnails'
   loader is given the same range.
-- **Selection.** M2 has none: the view is given a `gtk::NoSelection`, rubber-band
-  selection is off, and the grid's CSS draws nothing under the pointer. M3 puts in its
-  own `GtkSelectionModel`, which never asks the model for items and holds no selection
-  itself: it answers GTK from the selection the core's grid holds
-  ([decision 0109](../decisions/0109-the-cores-grid-holds-the-selection.md)), with
-  rubber-band selection on. Not `GtkMultiSelection`, which fetches and keeps every item
-  whose selection changes
-  ([decision 0015](../decisions/0015-grid-own-selection-model.md)).
+- **Selection** (`grid/selection.rs`). The view's model is `GridSelection`, a
+  `GtkSelectionModel` of the app's own over the `GridListModel`, which never asks it for
+  items and holds no selection itself: it answers GTK from the selection the core's grid
+  holds ([decision 0109](../decisions/0109-the-cores-grid-holds-the-selection.md)),
+  positions mapped by `Spaced`. Not `GtkMultiSelection`, which fetches and keeps every
+  item whose selection changes
+  ([decision 0015](../decisions/0015-grid-own-selection-model.md)). GTK changes the
+  selection through it by the rubber band alone, whose sweep is added whatever the
+  modifier: every `GtkListItem` has `selectable` off, and the tile's clicks
+  (`tile::click`) and the page's key handler (`view::selection_key`) call the core's
+  grid themselves. `GridPage::follow_selection` is the one place that shows a change: at
+  each state of the grid, and at once after a call of the page's own. It says
+  `selection-changed` when the selection's version or, while selecting, the tiles' has
+  changed, and sets the class `selecting` on the view, by which the CSS shows the marks.
+  The rubber band (`enable-rubberband`) is on only for someone who may select, where
+  there can be items; a `GtkGestureDrag` on each tile claims a pointer's drag begun on it, so that
+  none begins there. The window's `Content::refresh_selecting` swaps the content header
+  for `selection_header.rs`'s.
 - **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
   columns that keep a tile at or under the chosen size
   ([gnome-screens.md](gnome-screens.md#tiles), `grid/layout.rs`), and `min-columns` is 1.
   The width is read in an idle after the horizontal adjustment's page size changes, so
   the property is not set during an allocation. The grid's margin is CSS padding on the
-  grid view (its margin less the 6 px each tile has around it), 6 px under a 500 px
-  wide content and 12 px otherwise, so the gaps are 12 px everywhere; the breakpoint
+  grid view, 12 px under a 500 px wide content and 18 px otherwise, and the gaps are its
+  `border-spacing`, 12 px everywhere. They are not a margin of the tiles', which a rubber
+  band begun in a gap would touch; the breakpoint
   is 500 × the text scale (`gtk-xft-dpi` / 98304, as libadwaita reads it; the page
   lays out again when it changes: `layout::margin`, `view::text_scale`); the vertical
   adjustment does not count it. GTK keeps
@@ -993,7 +1004,8 @@ names the same items to the library whatever the result has become
 ([search-and-viewing.md](search-and-viewing.md#selection-and-bulk-operations),
 decisions [0108](../decisions/0108-a-selection-is-made-of-items.md) and
 [0109](../decisions/0109-the-cores-grid-holds-the-selection.md); owner, 2026-12-28).
-Designed and not built.
+What selects is built (`gnome-selection-mode`); nothing acts on a selection yet
+([gnome-screens.md](gnome-screens.md#selecting)).
 
 ### Grid: measured on the owner's desktop
 

@@ -194,8 +194,11 @@ What GTK 4.24.1's source says (read 2026-12-31: `gtklistbase.c`, `gtkgridview.c`
   orchestrator and not the implementer (owner, 2026-12-31).
 ## State
 
-Approved by the owner, 2026-12-31.
+Built, 2026-12-31: steps 1 to 10. The crate's tests pass and the mode was seen under a
+nested compositor. Not seen: a long press and touch, the toast of `range_lost`, a role that
+may not select. Departure: the gaps between tiles are the grid's `border-spacing` and no longer
+a margin of the tiles, so that a rubber band begun in a gap selects only what it touches.
 
 ## Next step
 
-Step 1 of the plan.
+The orchestrator checks and reviews the slice (`finish-slice`).

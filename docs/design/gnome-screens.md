@@ -157,7 +157,7 @@ In order ([library](mockups/gnome/library.png) (4 to 6)):
 | Search, as the header's title widget | Custom entry ([Search](#search)); under 500 sp, and in M2 in the Trash at any width, an `AdwWindowTitle` with the place's name | |
 | Search button, only under 500 sp | `GtkToggleButton` | `system-search-symbolic`, "Search" |
 | Play Slideshow, at 500 sp and wider, where there are items to play (M3, [Starting one](#starting-one)) | `GtkButton` | `media-playback-start-symbolic`, "Play Slideshow (F5)" |
-| Select Items, at 500 sp and wider, for someone who may act on a selection; not in the top level of Tags (M3, [Selecting](#selecting)) | `GtkButton` | `selection-mode-symbolic`, "Select Items" |
+| Select Items, at 500 sp and wider, for someone who may act on a selection; not in the top level of Tags; unavailable in a grid with no items ([Selecting](#selecting)) | `GtkButton` | `selection-mode-symbolic`, "Select Items" |
 | View options | `GtkMenuButton` | `view-sort-descending-symbolic`, "View Options" |
 | Window controls | The header bar's own | |
 
@@ -323,9 +323,8 @@ count is at the row's start ([The Trash](#its-grid)).
 
 - The click is the tile's own `GtkGestureClick`, on release. `single-click-activate` is
   not used: it makes the grid select whatever the pointer passes over.
-- Nothing is highlighted under the pointer, and M2 draws no selection. The grid view
-  is given a selection model that selects nothing; M3 puts a model of the app's own in
-  its place, which reads the core's selection ([Selecting](#selecting)).
+- Nothing is highlighted under the pointer. What a click does with Ctrl or Shift, and
+  while items are being selected, is in [Selecting](#selecting).
 - A middle click opens a tile, a folder's or an item's, as a click does (owner,
   2026-12-25); a
   double-click does nothing more than a click. Every new page ignores presses for the
@@ -362,8 +361,8 @@ count is at the row's start ([The Trash](#its-grid)).
 - Coming back from the viewer, focus is on the tile of the item last shown, scrolled
   into view. Coming back to a place through Back, focus and scroll are where they were.
 - A printable key typed in the grid goes to the search entry
-  ([Search](#search)). Space is not one of them and does nothing in M2: in M3 it
-  selects the focused tile ([Selecting](#selecting)).
+  ([Search](#search)). Space is not one of them: it selects the focused tile
+  ([Selecting](#selecting)).
 
 ### The tile's menu
 
@@ -382,7 +381,7 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
 | Mark as Sensitive, or Mark as Not Sensitive (M3) | For someone who may triage, between those two: [Marking sensitive](#marking-sensitive) |
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
-| Select (M3) | In a section of its own, last, for someone who may act on a selection: selects the tile, which begins [selecting](#selecting) |
+| Select | In a section of its own, last, for someone who may act on a selection: selects the tile, which begins [selecting](#selecting) |
 
 In the Trash, Restore and, for an admin, Delete Permanently… (Delete) stand where
 Mark as Triaged, the sensitive entry and Move to Trash do ([The Trash](#the-trash));
@@ -2358,9 +2357,14 @@ search. The rules every app shares are in [interaction.md](interaction.md#a-sele
 (owner, 2026-12-28, decisions
 [0108](../decisions/0108-a-selection-is-made-of-items.md) to
 [0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)).
-**Designed by `design-gnome-selection`, and not built**: nothing here has been seen
-with the real widgets, and [Not confirmed](#not-confirmed) lists what the design leans
-on without a source.
+Designed by `design-gnome-selection`. **Built by `gnome-selection-mode`**: entering and
+leaving, the header, the tiles, and the pointer and keys but Delete, Ctrl+M, F9 and
+Ctrl+T (`grid/selection.rs`, `grid/view.rs`, `grid/tile.rs`, `selection_header.rs`,
+`window.rs`). Nothing acts on a selection yet: until the next slices, Delete and Ctrl+M
+do nothing while items are being selected, F9 does what it does out of the mode, and a
+selected tile's menu is one item's, without Select. **Not built**: the rest of this
+section, of which [Not confirmed](#not-confirmed) lists what the design leans on without
+a source.
 
 The selection is the core's ([core.md](core.md#a-selection)): the grid view's
 `GtkSelectionModel` is the app's own, holds nothing, and answers GTK from the core's
@@ -2468,14 +2472,17 @@ The content header shows these and nothing else
 - **A click toggles and does not open** ([decision
   0113](../decisions/0113-a-plain-click-toggles-a-tile-while-items-are-selected.md)).
   The tile's own `GtkGestureClick` does it, as it opens the item out of the mode. The
-  focus moves to the tile clicked.
+  focus moves to the tile clicked. A double-click toggles the tile once, and does not
+  open it (owner, 2026-12-31).
 - **A range adds.** Shift+click, Shift with a movement key and a rubber band add to
   what is selected and take nothing out. A range runs in the grid's order, over the
   tiles between its ends, loaded or not; folder tiles and the fillers after them are
   passed over.
 - **The rubber band** is the grid view's own (`enable-rubberband`), and scrolls the
   grid when it reaches an edge. It begins only where there is no tile: in a gap, in
-  the margin, or beneath the last row. A drag that begins on a tile does nothing here,
+  the margin, or beneath the last row. The wells of the tiles it touches are tinted as
+  it goes, and they get their marks when it is released (owner, 2026-12-31); one that
+  touched nothing does not begin the mode. A drag that begins on a tile does nothing here,
   and is kept for [dragging](#dragging), which selects the tile and carries the
   selection. A
   touch screen has no rubber band: a drag there scrolls.
@@ -6248,7 +6255,7 @@ one page, without search.
   in code from the strings catalog and opened by the app's `app.shortcuts` action, on
   Ctrl+? and from the menu (owner's choice, 2026-12-10, with `gnome-window`, over the
   `shortcuts-dialog.ui` libadwaita opens by itself, whose titles would be outside the
-  catalog). Its sections are Library, Search, Viewer, Video and Sound, and General,
+  catalog). Its sections are Library, Selection, Search, Viewer, Video and Sound, and General,
   and it lists every key in this file and in
   [interaction.md](interaction.md#gnome-the-m2-flows): the Keyboard table's rows
   (focus, Home and End, Open, Details, the tile's menu on Shift+F10 and Menu, Copy, Back,
@@ -6256,9 +6263,9 @@ one page, without search.
   Search everywhere), the viewer's and the media keys. For someone who may triage the
   Library and Viewer sections each list "Move to Trash" (Delete) and "Mark as Triaged"
   (Ctrl+M); they are not listed for anyone else. For an admin, "Move to Trash" has
-  "In the Trash, Delete Permanently" under it. M3 adds, for someone who may act on a
-  selection, a section Selection: "Select" (Space), "Select a Range" (Shift with an
-  arrow key), "Select All" (Ctrl+A), "Stop Selecting" (Escape), "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own, and so does [a slideshow](#in-keyboard-shortcuts). `AdwShortcutLabel` would
+  "In the Trash, Delete Permanently" under it. The section Selection is there for
+  someone who may act on a selection: "Select" (Space), "Select a Range" (Shift with an
+  arrow key), "Select All" (Ctrl+A) and "Stop Selecting" (Escape). M3 adds to it "Undo" (Ctrl+Z) and, for someone who may edit items, "Details of the Selection" (F9) and "Add Tags to the Selection" (Ctrl+T), and for someone who may reshape, "Combine Into One Item" (Ctrl+J). For [pages](#pages), M3 adds to Viewer "Previous Page" (Left, and Ctrl+Left under it), "Next Page" (Right, and Ctrl+Right) and "All Pages" (Ctrl+G), and a section Pages for [the grid of an item's pages](#an-items-pages): "Show the Page" (Enter) and, for someone who may reshape, "Move Earlier" (Ctrl+Shift+Left), "Move Later" (Ctrl+Shift+Right), "Move to Start" (Ctrl+Shift+Home), "Move to End" (Ctrl+Shift+End) and "Move to Trash" (Delete). Versions and attachments add no keys; [the editor](#editing-a-picture) lists its own, and so does [a slideshow](#in-keyboard-shortcuts). `AdwShortcutLabel` would
   draw Page Up and Page Down as `Page_Up` and `Page_Down`, in whatever spelling they are
   given (seen 2026-12-15, libadwaita 1.10), and an item with no accelerator shows "No
   Shortcut". So a row's subtitle says those two keys (owner, 2026-12-29): "Previous item" is
@@ -6483,19 +6490,22 @@ desktop.
   be the app's to make. The slice
   that builds each confirms it first.
 
-- For [selecting](#selecting), none of which is built or seen: that a
-  `GtkSelectionModel` of the app's own can answer `GtkGridView` for 100,000 positions
-  from the core without a bitset of its own, and that the view redraws the tiles on
-  screen when it says the selection changed; that the view's rubber band can be kept
-  to drags that begin off a tile, and what it asks of the model as it sweeps over
-  positions that are not loaded; that arrow keys can move the focus without selecting
-  while Shift with them selects, given that `GtkGridView` selects as it moves
-  ([Findings](#findings-this-rests-on)); that a tile's `GtkGestureClick` sees Ctrl and
-  Shift; that `selection-mode-symbolic`, `edit-select-all-symbolic`, `list-remove-symbolic`, `sidebar-show-right-symbolic` and
-  `view-conceal-symbolic` are in adwaita-icon-theme 51; a `GtkActionBar` under the
+- For [selecting](#selecting), what `gnome-selection-mode` did not see: a selection in a
+  grid of 100,000 items (it was seen in one of 42, all loaded); a long press opening the
+  menu whose Select begins the mode, and a drag that scrolls, on a touch screen; the
+  toast of a range the library changed under; and the tiles' descriptions as a screen
+  reader says them. Of what is not built: a `GtkActionBar` under the
   grid at 360 sp, and a toast above it; an `AdwToast` with no timeout, and whether
   its close button can be reached from the keyboard; and Ctrl+Z reaching the window
-  while the focus is in the grid. The slice that builds the mode confirms these first.
+  while the focus is in the grid. The slice that builds each confirms it first.
+  Confirmed on 2026-12-31 ([Findings](#findings-this-rests-on)): a `GtkSelectionModel` of
+  the app's own answers `GtkGridView` from the core with no bitset of its own, and the
+  view redraws its tiles when told the selection changed; a `GtkGestureDrag` on the tile
+  keeps the rubber band to drags that begin off one; the arrows move the focus and select
+  nothing, and the page's own key handler selects with Shift; a tile's `GtkGestureClick`
+  sees Ctrl and Shift; and `selection-mode-symbolic`, `edit-select-all-symbolic`,
+  `list-remove-symbolic`, `sidebar-show-right-symbolic` and `view-conceal-symbolic` are
+  in adwaita-icon-theme 51.
 
 - For [pages](#pages), [an item's pages](#an-items-pages) and
   [Add as One Item](#add-as-one-item), none of which is built or seen: a third page
@@ -6693,6 +6703,25 @@ not at a 4.24 tag. Nothing was run.
 - The HIG's keyboard page asks that everything a pointer does can be done from the
   keyboard, and its pointer page that Escape cancels a drag. It names no key for
   moving something along a list.
+
+**Selecting**, read on 2026-12-31 for `gnome-selection-mode` in GTK 4.24.1
+(`gtk/gtklistbase.c`, `gtkgridview.c`, `gtklistfactorywidget.c`, `gtklistitembase.c`,
+`gtklistitemmanager.c`), and seen the same day in the app under a nested compositor:
+
+- The view asks a model `is_selected` for each tile widget it has, when it binds one and
+  when `selection-changed` covers it. It asks for the whole list only at the end of a
+  rubber band.
+- A click, Space and the arrows select through actions that do nothing for a
+  `GtkListItem` whose `selectable` is false. The focus still moves, and a click still
+  focuses the tile it presses, at the press.
+- The rubber band does not look at `selectable`, and asks nothing of the model as it
+  sweeps: it sets `GTK_STATE_FLAG_ACTIVE` on the tiles it touches, and on release calls
+  `set_selection` once. With no modifier what it swept is to replace the selection, with
+  Ctrl or Shift to change it. It then focuses the one selected tile if there is just one.
+- It goes by the tiles' cells, a margin of the tile's own included, and leaves out the
+  view's `border-spacing`. Released in the room after the last tile, it can name
+  positions past the end of the list.
+- A double-click on a tile emits the view's `activate` at the second press, as Enter does.
 
 **Icons**
 

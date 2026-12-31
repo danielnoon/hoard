@@ -281,8 +281,8 @@ slice, which starts from these.
 The rules every app shares for acting on many items (owner, 2026-12-28, decisions
 [0108](../decisions/0108-a-selection-is-made-of-items.md) to
 [0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)). Designed by
-`design-gnome-selection` and not built. GNOME's screens are in
-[gnome-screens.md](gnome-screens.md#selecting); Android's and Windows' are M4's design
+`design-gnome-selection`. On GNOME the mode is built, and no action on a selection yet
+([gnome-screens.md](gnome-screens.md#selecting)); Android's and Windows' are M4's design
 slices, which start from these. What it asks of the library and of the core is in
 [server.md](server.md#many-items-at-once) and [core.md](core.md#a-selection).
 
@@ -1499,11 +1499,10 @@ Purpose: look through a place and open something.
   then items (4), with a count of each at the end of the path bar's row.
 - Back and forward walk the places and searches visited, each restored at its scroll
   position. The viewer is not one of them: going back from the viewer closes it.
-- **A click opens the item.** Selecting is a mode that M3 adds
+- **A click opens the item.** Selecting is a mode
   ([A selection](#a-selection); Ctrl+click, Shift+click, a rubber band, and more in
   [gnome-screens.md](gnome-screens.md#selecting)); the gaps between tiles are wide
-  enough to start a rubber band in. M2 has nothing to do with a selection and draws
-  none.
+  enough to start a rubber band in.
 - **A tile's menu** has Open, Details, Copy, Open in Another App, Open Original in Another
   App where there is one, and what acts on the item's state; a folder's has Open.
 - View options ([gnome/view-options](mockups/gnome/view-options.png)): the sort field,

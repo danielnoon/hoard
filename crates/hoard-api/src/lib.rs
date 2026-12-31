@@ -669,13 +669,14 @@ pub struct UnfileItems {
     pub out_of: CollectionId,
 }
 
-/// Puts items back in one collection and takes items out of one: either part or both, which
-/// name between them at most 100,000 items ([`SELECTION_IDS`]). `take` goes first.
+/// Puts items back in collections and takes items out of one: either part or both, which
+/// name between them at most 100,000 distinct items ([`SELECTION_IDS`]). `take` goes first.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Refile {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub put: Option<PutItems>,
+    /// The collections to put items back in, none of them named twice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub put: Vec<PutItems>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take: Option<TakeItems>,
 }
@@ -777,7 +778,7 @@ pub struct ItemsChanged {
     #[schema(value_type = Option<Vec<ItemId>>)]
     pub added: Option<Option<Vec<ItemId>>>,
     /// The items `unfile`, or `file` with `out_of`, took out of the collection, each with the
-    /// position it had there, to be sent back as `put`; null when `changed` is. Left out of
+    /// position it had there, to be sent back in `put`; null when `changed` is. Left out of
     /// the answer to any other change.
     #[serde(
         default,
@@ -786,6 +787,18 @@ pub struct ItemsChanged {
     )]
     #[schema(value_type = Option<Vec<ItemPosition>>)]
     pub taken: Option<Option<Vec<ItemPosition>>>,
+    /// The items already in `into` that `file` with `before` renumbered to make room, each
+    /// with the position it had, to be sent back in `put`; most often none. They are not in
+    /// `count` or `changed`. Null when they and `changed` are together more than 100,000
+    /// items ([`SELECTION_IDS`]): undone without them, the order is as it was and the
+    /// positions are not. Left out of the answer to any other change.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<Vec<ItemPosition>>)]
+    pub moved: Option<Option<Vec<ItemPosition>>>,
 }
 
 /// What `POST /api/items/summary` asks about.
@@ -2881,6 +2894,7 @@ mod tests {
                 was,
                 added: None,
                 taken: None,
+                moved: None,
             };
             assert_eq!(serde_json::to_value(&answer).unwrap(), json);
             assert_eq!(
@@ -2923,10 +2937,10 @@ mod tests {
             (
                 SelectionChange {
                     refile: Some(Refile {
-                        put: Some(PutItems {
+                        put: vec![PutItems {
                             collection: CollectionId(2),
                             was: vec![at(-1024)],
-                        }),
+                        }],
                         take: Some(TakeItems {
                             collection: CollectionId(1),
                             items: vec![id],
@@ -2934,7 +2948,7 @@ mod tests {
                     }),
                     ..SelectionChange::default()
                 },
-                json!({"refile": {"put": {"collection": 2, "was": [{"item": id, "position": -1024}]},
+                json!({"refile": {"put": [{"collection": 2, "was": [{"item": id, "position": -1024}]}],
                     "take": {"collection": 1, "items": [id]}}}),
             ),
         ] {
@@ -2951,9 +2965,9 @@ mod tests {
             json!({"unfile": {}}),
             json!({"unfile": {"out_of": 1, "x": 1}}),
             json!({"refile": {"x": 1}}),
-            json!({"refile": {"put": {"collection": 1, "was": [], "x": 1}}}),
-            json!({"refile": {"put": {"collection": 1, "was": [{"item": id}]}}}),
-            json!({"refile": {"put": {"collection": 1, "was": [{"item": id, "position": 1.5}]}}}),
+            json!({"refile": {"put": [{"collection": 1, "was": [], "x": 1}]}}),
+            json!({"refile": {"put": [{"collection": 1, "was": [{"item": id}]}]}}),
+            json!({"refile": {"put": [{"collection": 1, "was": [{"item": id, "position": 1.5}]}]}}),
             json!({"refile": {"take": {"collection": 1, "items": [], "x": 1}}}),
         ] {
             assert!(
@@ -2961,15 +2975,25 @@ mod tests {
                 "{bad}"
             );
         }
-        for (added, taken, json) in [
+        for (added, taken, moved, json) in [
             (
                 Some(None),
                 Some(None),
-                json!({"count": 1, "changed": null, "added": null, "taken": null}),
+                Some(None),
+                json!({"count": 1, "changed": null, "added": null, "taken": null,
+                    "moved": null}),
+            ),
+            (
+                Some(None),
+                None,
+                Some(Some(vec![at(7)])),
+                json!({"count": 1, "changed": null, "added": null,
+                    "moved": [{"item": id, "position": 7}]}),
             ),
             (
                 None,
                 Some(Some(vec![at(7)])),
+                None,
                 json!({"count": 1, "changed": null, "taken": [{"item": id, "position": 7}]}),
             ),
         ] {
@@ -2980,6 +3004,7 @@ mod tests {
                 was: None,
                 added,
                 taken,
+                moved,
             };
             assert_eq!(serde_json::to_value(&answer).unwrap(), json);
             assert_eq!(
@@ -3032,6 +3057,7 @@ mod tests {
                 was: None,
                 added: None,
                 taken: None,
+                moved: None,
             };
             assert_eq!(serde_json::to_value(&answer).unwrap(), json);
             assert_eq!(

@@ -308,15 +308,21 @@ async fn a_filing_of_100_000_of_a_million_items() {
                 }
                 let (took, answer) = edit(&server, json!({"of": of, "file": file})).await;
                 filed.push(took);
+                // Those renumbered before the last are, with these, too many to send back.
+                match before {
+                    Some(item) if *item == last => assert_eq!(answer["moved"], Value::Null),
+                    Some(_) => assert_eq!(answer["moved"], json!([])),
+                    None => assert!(answer.get("moved").is_none()),
+                }
                 let undo = json!({"refile": {
                     "take": {"collection": 2, "items": answer["added"]},
-                    "put": {"collection": 1, "was": answer["taken"]},
+                    "put": [{"collection": 1, "was": answer["taken"]}],
                 }});
                 undone.push(edit(&server, undo).await.0);
                 let body = json!({"of": of, "unfile": {"out_of": 1}});
                 let (took, answer) = edit(&server, body).await;
                 unfiled.push(took);
-                let undo = json!({"put": {"collection": 1, "was": answer["taken"]}});
+                let undo = json!({"put": [{"collection": 1, "was": answer["taken"]}]});
                 put.push(edit(&server, json!({"refile": undo})).await.0);
             }
             println!(
@@ -340,7 +346,7 @@ async fn a_filing_of_100_000_of_a_million_items() {
         moved.push(started.elapsed());
         let was = reply.json()["moved"].clone();
         assert_eq!(was.as_array().unwrap().len(), CHANGED);
-        let undo = json!({"refile": {"put": {"collection": 1, "was": was}}});
+        let undo = json!({"refile": {"put": [{"collection": 1, "was": was}]}});
         undone.push(edit(&server, undo).await.0);
     }
     println!("a reorder of all of a collection: {}", shown(moved));
@@ -367,7 +373,7 @@ async fn a_filing_of_100_000_of_a_million_items() {
         let was = reply.json()["moved"].clone();
         let changed = was.as_array().unwrap().len();
         assert!((2..10).contains(&changed), "{changed} changed");
-        let undo = json!({"refile": {"put": {"collection": 2, "was": was}}});
+        let undo = json!({"refile": {"put": [{"collection": 2, "was": was}]}});
         let started = Instant::now();
         let reply = server.send(Method::PATCH, "/api/items", undo).await;
         undone.push(started.elapsed());

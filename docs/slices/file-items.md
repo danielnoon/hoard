@@ -17,7 +17,8 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 
 - [x] `file` with `into` adds every item of the selection that is not there, at the end,
   and answers `count`, `changed` and `added`. With `before` they land before that item, in
-  the same order, also where there is no room and positions are renumbered.
+  the same order, also where there is no room and positions are renumbered; `moved` then
+  names those renumbered that the caller sees, with the positions they had.
 - [x] The order they land in: for `all`, the selection's own grid's, for All in
   `added:desc` and in a field sort, a regular collection in its own order, a smart one with
   no `sort` (its saved sort), and a search. For `items` with `order`, that grid's by its
@@ -29,19 +30,21 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 - [x] `refile` undoes each exactly: after `file`, `file` with `out_of`, `unfile`, and a
   reorder that renumbered, the collections' orders, read by an owner who sees everything,
   are as before. `put` files an item that is not there and moves one that is; `take`
-  passes over one not there; with one collection in both parts, `take` goes first.
+  passes over one not there; with one collection in both parts, `take` goes first. A
+  reorder and a filing that renumbered, undone last first, restore every position.
 - [x] `not_found`, with nothing applied: a collection named that is none, in each of the
   three changes. `invalid_request`, with nothing applied: a smart collection; `into` the same
   as `out_of`; a `before` not in `into`, or that the caller does not see, told apart in
   nothing; `order` with `all`; a `refile` with neither part or with `of`; an item twice in
-  `was`; more than `SELECTION_IDS` distinct items; a position beyond `POSITIONS`. `order` is
+  one `was`; a collection twice in `put`; more than `SELECTION_IDS` distinct items; a position beyond `POSITIONS`. `order` is
   refused as `all` naming that grid is.
 - [x] Passed over: an item already as asked, an ID that is no item, one the caller does not
   see (a trashed one without `triage`). Each change needs `edit_items` and no other.
 - [x] Items added or taken out have their changed date and changed by set; one `put` only
   moves has not, but is in `count` and `changed`, and in the notice.
 - [x] More than `SELECTION_IDS` items changed answers `changed`, `added` and, with `out_of`,
-  `taken` null (unit test with the limit as a parameter).
+  `taken` null (unit test with the limit as a parameter), and so is `moved` when it and
+  `changed` are together more.
 - [x] `PATCH /api/collections/{id}/items` answers 200 with `added`, `removed` and `moved`:
   `moved` has every item whose position the write changed and that the caller sees, with the
   position it had, those renumbered included and those this request added left out; it is

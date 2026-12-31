@@ -2652,9 +2652,9 @@ needing `edit_items`:
 
 | Change | Does | Answers, with `count` and `changed` |
 |---|---|---|
-| `file`, `{"into": id, "out_of": id, "before": item, "order": grid}`, the last three optional (`hoard_api::FileItems`) | Adds every item of the selection that is not in the regular collection `into` to it: at its end, or before its item `before`. They are added in the order a grid has them: for `all` the selection's own, for `items` the grid `order` names (`{"in": …, "sort": …}`, as `all` names one), which is the grid the selection was made in. An item that grid does not hold comes after those it holds, by its ID; a random sort promises no order; `items` with no `order` are added in the order given. With `out_of`, in the same write, takes out of that regular collection every item of the selection that is in it, whether or not it was added | `added`, the IDs it added; with `out_of`, `taken`: `[{"item": …, "position": …}, …]`, the items it took out, each with the position it had there. `changed` is every item of either |
+| `file`, `{"into": id, "out_of": id, "before": item, "order": grid}`, the last three optional (`hoard_api::FileItems`) | Adds every item of the selection that is not in the regular collection `into` to it: at its end, or before its item `before`. They are added in the order a grid has them: for `all` the selection's own, for `items` the grid `order` names (`{"in": …, "sort": …}`, as `all` names one), which is the grid the selection was made in. An item that grid does not hold comes after those it holds, by its ID; a random sort promises no order; `items` with no `order` are added in the order given. With `out_of`, in the same write, takes out of that regular collection every item of the selection that is in it, whether or not it was added | `added`, the IDs it added; with `out_of`, `taken`: `[{"item": …, "position": …}, …]`, the items it took out, each with the position it had there; with `before`, `moved`, in the same form: the items already in `into` that were renumbered to make room, most often none. `changed` is every item added or taken out |
 | `unfile`, `{"out_of": id}` (`UnfileItems`) | Takes every item of the selection that is in the regular collection out of it | `taken`, as above |
-| `refile`, with no `of`: `{"put": {"collection": id, "was": […]}, "take": {"collection": id, "items": [id, …]}}`, either part or both (`Refile`) | The undo of the two above and of a reorder. `put` gives each item of `was` (`[{"item": …, "position": …}, …]`) the position it names in that collection, filing it there when it is not in it; `take` takes the items named out of its own, which may be the same one; `take` goes first. One write. Between them the parts name at most `hoard_api::SELECTION_IDS` distinct items | |
+| `refile`, with no `of`: `{"put": [{"collection": id, "was": […]}, …], "take": {"collection": id, "items": [id, …]}}`, either part or both (`Refile`) | The undo of the two above and of a reorder. `put` gives each item of `was` (`[{"item": …, "position": …}, …]`) the position it names in that collection, filing it there when it is not in it, for each collection listed; `take` takes the items named out of its own, which may be one of those; `take` goes first. One write. Between them the parts name at most `hoard_api::SELECTION_IDS` distinct items, one in the lists of two collections counted once | |
 
 - **The order** is read before anything is written (`selection::edited_in_order`), by the
   statement that makes the grid's range (`items::grid::ids_among`, `search::ids_among`), so
@@ -2675,16 +2675,21 @@ needing `edit_items`:
   An item the caller does not see is left out, so that no answer betrays one (owner's
   choice, 2026-12-30): after a renumbering the undo is then exact for what the caller
   sees, and a hidden item may stand elsewhere among its neighbours.
-- **Undo.** Of `file` without `out_of`: `refile` with `take` of `into` and `added`.
-  Of `file` with `out_of`: the same, and `put` of `out_of` and `taken`, so an item
-  that was already in `into` stays there. Of `unfile`: `refile` with `put`. An item an
-  undo files again is filed by whoever undid it, then (`added_by`, `added_at`): only its
-  position is put back.
+- **What `file` renumbered** (`moved`) is answered by the same rule, hidden items left out
+  (owner's choice, 2026-12-30). Those items are not in `count` or `changed`, keep their
+  changed date and are not announced.
+- **Undo.** Of `file`: `refile` with `take` of `into` and `added`; with `before`, also `put`
+  of `into` and `moved`; with `out_of`, also `put` of `out_of` and `taken`, so an item that
+  was already in `into` stays there. Of `unfile`: `refile` with `put`. Changes undone in
+  turn, the last first, are so undone exactly, in positions and not in order alone, but for
+  hidden items and a `moved` that was null. An item an undo files again is filed by whoever
+  undid it, then (`added_by`, `added_at`): only its position is put back.
 - **Refused:** `into`, `out_of` or a collection of a `refile` that is no collection is
   `not_found`, with nothing applied, so an Undo after a collection was deleted fails
   whole; one that is smart, `into` and `out_of` the same, a `before` that is not in `into`
   or that the caller does not see (one answer for both), `order` with `all`, a `refile` with
-  neither part or with `of`, an item twice in `was`, and more items than the limit, are
+  neither part (an empty `put` is none) or with `of`, an item twice in one `was`, a
+  collection twice in `put`, and more items than the limit, are
   `invalid_request`.
   `order` is refused as `all` naming that grid is, `triage` for the Trash included.
 - **Passed over, and no error**, as for every change of the operation: an item
@@ -2693,7 +2698,9 @@ needing `edit_items`:
   `triage`, as by the single operation.
 - **More than the limit on IDs** answers `changed`, `added` and `taken` as null with
   its `count`, and cannot be undone. A reorder that changed more positions than the
-  limit answers `moved` as null, likewise.
+  limit answers `moved` as null, likewise. A `file` answers `moved` as null when those
+  items and the ones of `changed` are together more than the limit; it is then undone
+  without them, which restores the order and not every position.
 - **Each item added or taken out** has its changed date and changed by set; one that
   `put` only moves has not. The notice is `items_changed` for the items, `many` above
   500. It names no collection (owner's choice, 2026-12-30): `places` holds All, the Inbox

@@ -874,6 +874,7 @@ struct Done {
     was: Option<Option<Vec<FieldWas>>>,
     added: Option<Option<Vec<ItemId>>>,
     taken: Option<Option<Vec<ItemPosition>>>,
+    moved: Option<Option<Vec<ItemPosition>>>,
 }
 
 impl From<Changed> for Done {
@@ -884,6 +885,7 @@ impl From<Changed> for Done {
             was: None,
             added: None,
             taken: None,
+            moved: None,
         }
     }
 }
@@ -893,6 +895,7 @@ impl From<Filed> for Done {
         Done {
             added: filed.added,
             taken: filed.taken,
+            moved: filed.moved,
             ..filed.changed.into()
         }
     }
@@ -911,12 +914,12 @@ impl From<Filed> for Done {
 /// - `restore` (`edit_items`): puts back the values a `field` change answered, whatever the
 ///   items hold now.
 /// - `file` (`edit_items`): adds the items to a regular collection, in the order their grid
-///   has them, and with `out_of` takes them out of another; answers `added`, and `taken`
-///   with the positions they had.
+///   has them, and with `out_of` takes them out of another; answers `added`, `taken` with
+///   the positions they had, and with `before` `moved`, the items renumbered to make room.
 /// - `unfile` (`edit_items`): takes the items out of a regular collection; answers `taken`.
 /// - `refile` (`edit_items`): undoes those, or a reorder of a collection's items, by what
 ///   they answered: takes items out of one collection, and puts items at the positions they
-///   had in one.
+///   had in each of others.
 ///
 /// A collection that is none is `not_found`, with nothing applied.
 ///
@@ -1011,6 +1014,7 @@ pub async fn change_items(
         was: done.was,
         added: done.added,
         taken: done.taken,
+        moved: done.moved,
     }))
 }
 

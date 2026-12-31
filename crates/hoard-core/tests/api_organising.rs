@@ -302,10 +302,10 @@ async fn collections_are_made_filled_changed_and_deleted() {
     let undone = client
         .change_items(SelectionChange {
             refile: Some(Refile {
-                put: Some(PutItems {
+                put: vec![PutItems {
                     collection: alps.id,
                     was: taken.clone(),
-                }),
+                }],
                 take: Some(TakeItems {
                     collection: trips.id,
                     items: vec![item],

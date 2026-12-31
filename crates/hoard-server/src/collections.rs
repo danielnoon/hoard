@@ -280,8 +280,9 @@ fn set_position<K: ToSql>(
 /// The positions are taken between the row before and `at`; when there is no room there,
 /// the rows before `at` are renumbered downward from it, below the room, and answered with
 /// the positions they had. They and the room are half a gap apart, so that rows a gap apart
-/// take up the shift, and it ends at the first row that is low enough already. So no row after `at` is touched and no row ever takes a greater
-/// position (a snapshot's bound is a position).
+/// take up the shift, and it ends at the first row that is low enough already. So no row
+/// after `at` is touched and no row ever takes a greater position (a snapshot's bound is a
+/// position).
 fn room<K>(
     tx: &Connection,
     of: &Ordered,
@@ -998,6 +999,26 @@ fn seen_of(
     Ok(found)
 }
 
+/// Of the rows of [`ITEMS`] a write gave another position, those whose items `actor` sees,
+/// trashed ones only when `may_triage`, as they are answered.
+fn seen_positions(
+    tx: &Connection,
+    had: Had<ItemKey>,
+    actor: Actor,
+    may_triage: bool,
+) -> rusqlite::Result<Vec<ItemPosition>> {
+    let mut had: Vec<ItemPosition> = had
+        .into_iter()
+        .map(|(key, position)| ItemPosition {
+            item: ItemId::from_bytes(key),
+            position,
+        })
+        .collect();
+    let seen = seen_of(tx, had.iter().map(|had| had.item), actor, may_triage)?;
+    had.retain(|had| seen.contains(&had.item));
+    Ok(had)
+}
+
 /// Applies `remove`, then `add`, then `move` to the items of the regular collection `id`,
 /// and answers what that did. Adding and removing set the items' changed date and changed
 /// by; moving does not. Each item named must be one `actor` sees, and a trashed one only
@@ -1096,24 +1117,8 @@ pub fn change_items(
             touched.extend(&items);
         }
         let added: HashSet<&ItemId> = changed.added.iter().collect();
-        let placed: Vec<ItemPosition> = placed
-            .into_iter()
-            .map(|(key, position)| ItemPosition {
-                item: ItemId::from_bytes(key),
-                position,
-            })
-            .filter(|placed| !added.contains(&placed.item))
-            .collect();
-        let seen = seen_of(
-            tx,
-            placed.iter().map(|placed| placed.item),
-            actor,
-            may_triage,
-        )?;
-        changed.moved = placed
-            .into_iter()
-            .filter(|placed| seen.contains(&placed.item))
-            .collect();
+        changed.moved = seen_positions(tx, placed, actor, may_triage)?;
+        changed.moved.retain(|moved| !added.contains(&moved.item));
     }
     changed.touched = unique(&touched)
         .into_iter()
@@ -1262,6 +1267,8 @@ pub struct Filed {
     pub added: Option<Option<Vec<ItemId>>>,
     /// The items taken out, as [`hoard_api::ItemsChanged::taken`] answers them.
     pub taken: Option<Option<Vec<ItemPosition>>>,
+    /// The items renumbered, as [`hoard_api::ItemsChanged::moved`] answers them.
+    pub moved: Option<Option<Vec<ItemPosition>>>,
 }
 
 /// SQL that is true when the row of `items` is in the collection itself.
@@ -1384,13 +1391,15 @@ fn file_over_naming(
     if let Some(out_of) = file.out_of {
         take_edited(tx, out_of)?;
     }
+    let mut renumbered = Vec::new();
     if !added.is_empty() {
         let before = file.before.as_ref().map(ItemId::as_bytes);
         let at = match before {
             Some(before) => Some((position_of(tx, &ITEMS, Some(into.0), before)?, before)),
             None => None,
         };
-        let (positions, _) = room(
+        let positions;
+        (positions, renumbered) = room(
             tx,
             &ITEMS,
             Some(into.0),
@@ -1402,10 +1411,29 @@ fn file_over_naming(
             put_in(tx, into, *item, position, edited.at, actor)?;
         }
     }
+    let moved = match file.before {
+        Some(_) => {
+            let moved = seen_positions(tx, renumbered, actor, may_triage)?;
+            // One in `into` already is changed only by being taken out of the other.
+            let taken: HashSet<ItemId> = taken
+                .iter()
+                .flatten()
+                .flatten()
+                .map(|was| was.item)
+                .collect();
+            let others = moved
+                .iter()
+                .filter(|had| !taken.contains(&had.item))
+                .count();
+            Some((edited.count + others <= limit).then_some(moved))
+        }
+        None => None,
+    };
     Ok(Filed {
         changed: edited.changed(|_| String::new())?,
         added: Some(named.then_some(added)),
         taken,
+        moved,
     })
 }
 
@@ -1441,12 +1469,13 @@ fn unfile_over_naming(
         changed: edited.changed(|_| String::new())?,
         added: None,
         taken: Some(taken),
+        moved: None,
     })
 }
 
 /// Undoes a filing or a reorder: takes the items `refile.take` names out of its collection,
-/// then gives each item `refile.put` names its position in that one's, filing it there when
-/// it is not in it. Items that are not there or that `actor` does not see, trashed ones
+/// then gives each item `refile.put` names its position in each collection there, filing it
+/// where it is not in it. Items that are not there or that `actor` does not see, trashed ones
 /// unless `may_triage`, are passed over, and so are those already as asked.
 pub fn refile(
     tx: &Transaction<'_>,
@@ -1454,20 +1483,28 @@ pub fn refile(
     actor: Actor,
     may_triage: bool,
 ) -> Result<Changed, Error> {
-    if refile.put.is_none() && refile.take.is_none() {
+    if refile.put.is_empty() && refile.take.is_none() {
         return Err(Error::Invalid("`refile` has `put`, `take` or both".into()));
     }
-    let mut named = HashSet::new();
-    for was in refile.put.iter().flat_map(|put| &put.was) {
-        if !named.insert(was.item) {
-            let item = was.item;
-            return Err(Error::Invalid(format!("the item {item} is named twice")));
+    let (mut named, mut places) = (HashSet::new(), HashSet::new());
+    for put in &refile.put {
+        if !places.insert(put.collection.0) {
+            let why = "`put` names a collection twice";
+            return Err(Error::Invalid(why.into()));
         }
-        if !(-POSITIONS..=POSITIONS).contains(&was.position) {
-            return Err(Error::Invalid(format!(
-                "a position is from -{POSITIONS} to {POSITIONS}"
-            )));
+        let mut here = HashSet::new();
+        for was in &put.was {
+            if !here.insert(was.item) {
+                let item = was.item;
+                return Err(Error::Invalid(format!("the item {item} is named twice")));
+            }
+            if !(-POSITIONS..=POSITIONS).contains(&was.position) {
+                return Err(Error::Invalid(format!(
+                    "a position is from -{POSITIONS} to {POSITIONS}"
+                )));
+            }
         }
+        named.extend(here);
     }
     named.extend(refile.take.iter().flat_map(|take| &take.items));
     if named.len() > SELECTION_IDS {
@@ -1475,7 +1512,7 @@ pub fn refile(
             "`refile` names at most {SELECTION_IDS} items"
         )));
     }
-    let put = refile.put.as_ref().map(|put| put.collection);
+    let put = refile.put.iter().map(|put| put.collection);
     let take = refile.take.as_ref().map(|take| take.collection);
     for collection in take.into_iter().chain(put) {
         check_regular(tx, collection)?;
@@ -1492,7 +1529,7 @@ pub fn refile(
             }
         }
     }
-    if let Some(put) = &refile.put {
+    for put in &refile.put {
         for was in put.was.iter().filter(|was| seen.contains(&was.item)) {
             match item_position(tx, put.collection, was.item)? {
                 None => {
@@ -2378,10 +2415,10 @@ mod tests {
                 assert_eq!(told, named, "{what}");
 
                 let undo = Refile {
-                    put: Some(hoard_api::PutItems {
+                    put: vec![hoard_api::PutItems {
                         collection: c,
                         was: changed.moved,
-                    }),
+                    }],
                     take: None,
                 };
                 let tx = db.transaction().unwrap();
@@ -2422,10 +2459,10 @@ mod tests {
             let expected = [&start[count..19_999], named, &[last]].concat();
             assert_eq!(order(&db, c), expected, "{count}");
             let put = Refile {
-                put: Some(hoard_api::PutItems {
+                put: vec![hoard_api::PutItems {
                     collection: c,
                     was: moved,
-                }),
+                }],
                 take: None,
             };
             let tx = db.transaction().unwrap();
@@ -2530,6 +2567,45 @@ mod tests {
         }
     }
 
+    /// What was renumbered is named while it and the items changed can be sent back
+    /// together, an item that is both counted once.
+    #[test]
+    fn a_filing_names_what_it_renumbered_up_to_the_limit() {
+        let mut db = new_database();
+        let (from, to) = (
+            collection(&mut db, "From", None),
+            collection(&mut db, "To", None),
+        );
+        let ids: Vec<ItemId> = (1..=5).map(|seed| item(&mut db, seed)).collect();
+        add(&mut db, to, &ids[..3]);
+        // The first is in both: taken out of one, and renumbered in the other.
+        add(&mut db, from, &[ids[0], ids[3], ids[4]]);
+        db.execute_batch("UPDATE collection_items SET position = position / 1024")
+            .unwrap();
+        let before = positions(&db, to);
+        let of = Selection::Items(vec![ids[0], ids[3], ids[4]]);
+        let file = FileItems {
+            into: to,
+            out_of: Some(from),
+            before: Some(ids[2]),
+            order: None,
+        };
+        for (limit, named) in [(4, true), (3, false)] {
+            let tx = db.transaction().unwrap();
+            let resolved = selection::resolve(&tx, &of, SEES, true).unwrap();
+            let filed = file_over_naming(&tx, &of, resolved, &file, SEES, true, limit).unwrap();
+            assert_eq!(filed.changed.count, 3);
+            assert!(filed.changed.ids.is_some());
+            assert_eq!(filed.added, Some(Some(ids[3..].to_vec())));
+            let moved = filed.moved.expect("it was filed before an item");
+            let moved: Option<HashSet<(ItemId, i64)>> =
+                moved.map(|moved| moved.iter().map(|had| (had.item, had.position)).collect());
+            let expected = before[..2].iter().copied().collect();
+            assert_eq!(moved, named.then_some(expected), "{limit}");
+            tx.rollback().unwrap();
+        }
+    }
+
     /// No role edits without `triage`, so what one who may not triage reaches is checked
     /// here and not through the API.
     #[test]
@@ -2565,7 +2641,7 @@ mod tests {
             assert_eq!(items_of(&moved).contains(&trashed), may_triage);
 
             let take = Refile {
-                put: None,
+                put: vec![],
                 take: Some(hoard_api::TakeItems {
                     collection: c,
                     items: vec![trashed],

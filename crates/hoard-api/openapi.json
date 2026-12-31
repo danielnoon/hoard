@@ -1062,7 +1062,7 @@
           "items"
         ],
         "summary": "Changes one thing for every item of a selection, in one write, all or none. The body has\nexactly one change and, with every change but `restore` and `refile`, `of`.",
-        "description": "- `inbox`, `sensitive`, `trashed` (`triage`): puts the items in the Inbox or takes them\n  out, marks them sensitive or not, moves them to the Trash or restores them.\n- `add_tag`, `remove_tag` (`edit_items`): gives the items a tag, or takes off one they\n  carry themselves. An ID that is no tag is `not_found`; a name no tag has makes a tag\n  at the root, which also needs `create_tags_and_collections`.\n- `field` (`edit_items`): sets one field, built-in or custom, or clears it with null, and\n  answers the values it replaced. `title` and `description` are not taken.\n- `restore` (`edit_items`): puts back the values a `field` change answered, whatever the\n  items hold now.\n- `file` (`edit_items`): adds the items to a regular collection, in the order their grid\n  has them, and with `out_of` takes them out of another; answers `added`, and `taken`\n  with the positions they had.\n- `unfile` (`edit_items`): takes the items out of a regular collection; answers `taken`.\n- `refile` (`edit_items`): undoes those, or a reorder of a collection's items, by what\n  they answered: takes items out of one collection, and puts items at the positions they\n  had in one.\n\nA collection that is none is `not_found`, with nothing applied.\n\nThe selection is resolved in the same write. Passed over, with no error and nothing in\nthe answer that says so: an item already as asked, an ID that is no item, and an item\nthe caller does not see, a trashed one for a caller without `triage` among them.\nEverything in the Trash needs `triage`. Answers what it changed, so that the opposite\nchange over those items undoes it. The change is told to every event stream that may see\nthe items.",
+        "description": "- `inbox`, `sensitive`, `trashed` (`triage`): puts the items in the Inbox or takes them\n  out, marks them sensitive or not, moves them to the Trash or restores them.\n- `add_tag`, `remove_tag` (`edit_items`): gives the items a tag, or takes off one they\n  carry themselves. An ID that is no tag is `not_found`; a name no tag has makes a tag\n  at the root, which also needs `create_tags_and_collections`.\n- `field` (`edit_items`): sets one field, built-in or custom, or clears it with null, and\n  answers the values it replaced. `title` and `description` are not taken.\n- `restore` (`edit_items`): puts back the values a `field` change answered, whatever the\n  items hold now.\n- `file` (`edit_items`): adds the items to a regular collection, in the order their grid\n  has them, and with `out_of` takes them out of another; answers `added`, `taken` with\n  the positions they had, and with `before` `moved`, the items renumbered to make room.\n- `unfile` (`edit_items`): takes the items out of a regular collection; answers `taken`.\n- `refile` (`edit_items`): undoes those, or a reorder of a collection's items, by what\n  they answered: takes items out of one collection, and puts items at the positions they\n  had in each of others.\n\nA collection that is none is `not_found`, with nothing applied.\n\nThe selection is resolved in the same write. Passed over, with no error and nothing in\nthe answer that says so: an item already as asked, an ID that is no item, and an item\nthe caller does not see, a trashed one for a caller without `triage` among them.\nEverything in the Trash needs `triage`. Answers what it changed, so that the opposite\nchange over those items undoes it. The change is told to every event stream that may see\nthe items.",
         "operationId": "change_items",
         "requestBody": {
           "content": {
@@ -4992,6 +4992,16 @@
             "description": "How many items it changed: those that were not already as asked.",
             "minimum": 0
           },
+          "moved": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ItemPosition"
+            },
+            "description": "The items already in `into` that `file` with `before` renumbered to make room, each\nwith the position it had, to be sent back in `put`; most often none. They are not in\n`count` or `changed`. Null when they and `changed` are together more than 100,000\nitems ([`SELECTION_IDS`]): undone without them, the order is as it was and the\npositions are not. Left out of the answer to any other change."
+          },
           "tag": {
             "oneOf": [
               {
@@ -5011,7 +5021,7 @@
             "items": {
               "$ref": "#/components/schemas/ItemPosition"
             },
-            "description": "The items `unfile`, or `file` with `out_of`, took out of the collection, each with the\nposition it had there, to be sent back as `put`; null when `changed` is. Left out of\nthe answer to any other change."
+            "description": "The items `unfile`, or `file` with `out_of`, took out of the collection, each with the\nposition it had there, to be sent back in `put`; null when `changed` is. Left out of\nthe answer to any other change."
           },
           "was": {
             "type": [
@@ -5566,17 +5576,14 @@
       },
       "Refile": {
         "type": "object",
-        "description": "Puts items back in one collection and takes items out of one: either part or both, which\nname between them at most 100,000 items ([`SELECTION_IDS`]). `take` goes first.",
+        "description": "Puts items back in collections and takes items out of one: either part or both, which\nname between them at most 100,000 distinct items ([`SELECTION_IDS`]). `take` goes first.",
         "properties": {
           "put": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PutItems"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PutItems"
+            },
+            "description": "The collections to put items back in, none of them named twice."
           },
           "take": {
             "oneOf": [

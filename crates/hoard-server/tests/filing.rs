@@ -243,19 +243,23 @@ async fn a_selection_is_filed_at_the_end_or_before_an_item() {
             let answer = library
                 .changed(&library.seeing, json!({"of": of, "file": file}))
                 .await;
-            assert_eq!(keys(&answer), ["added", "changed", "count"]);
+            let mut refile = json!({});
+            if before.is_some() {
+                assert_eq!(keys(&answer), ["added", "changed", "count", "moved"]);
+                refile["put"] = json!([{"collection": c, "was": answer["moved"]}]);
+            } else {
+                assert_eq!(keys(&answer), ["added", "changed", "count"]);
+            }
             assert_eq!(set(&answer["changed"]), ids(&new));
             assert_eq!(list(&answer["added"]), new);
             assert_eq!(library.order(c).await, expected, "before {before:?}");
 
-            let take = json!({"collection": c, "items": answer["added"]});
+            refile["take"] = json!({"collection": c, "items": answer["added"]});
             let undone = library
-                .changed(&library.seeing, json!({"refile": {"take": take}}))
+                .changed(&library.seeing, json!({"refile": refile}))
                 .await;
             assert_eq!(keys(&undone), ["changed", "count"]);
-            assert_eq!(set(&undone["changed"]), ids(&new));
-            let order: Vec<ItemId> = start.iter().map(|(item, _)| *item).collect();
-            assert_eq!(library.order(c).await, order);
+            assert_eq!(library.positions(c).await, start, "before {before:?}");
         }
     }
     // Nothing to add.
@@ -450,7 +454,14 @@ async fn a_filing_out_of_another_collection_takes_every_item_out_of_it() {
         }
         let body = json!({"of": of, "file": file});
         let answer = library.changed(&library.blind, body).await;
-        assert_eq!(keys(&answer), ["added", "changed", "count", "taken"]);
+        if before.is_some() {
+            // There was room.
+            assert_eq!(answer["moved"], json!([]));
+            let named = ["added", "changed", "count", "moved", "taken"];
+            assert_eq!(keys(&answer), named);
+        } else {
+            assert_eq!(keys(&answer), ["added", "changed", "count", "taken"]);
+        }
         assert_eq!(list(&answer["added"]), added, "{of}");
         assert_eq!(
             by_item(&answer["taken"]),
@@ -479,7 +490,7 @@ async fn a_filing_out_of_another_collection_takes_every_item_out_of_it() {
 
         let refile = json!({
             "take": {"collection": into, "items": answer["added"]},
-            "put": {"collection": from, "was": answer["taken"]},
+            "put": [{"collection": from, "was": answer["taken"]}],
         });
         let undone = library
             .changed(&library.blind, json!({"refile": refile}))
@@ -513,7 +524,7 @@ async fn an_unfiling_answers_the_positions_and_is_undone() {
 
         let put = json!({"collection": c, "was": answer["taken"]});
         let undone = library
-            .changed(&library.seeing, json!({"refile": {"put": put}}))
+            .changed(&library.seeing, json!({"refile": {"put": [put]}}))
             .await;
         assert_eq!(set(&undone["changed"]), ids(&taken));
         assert_eq!(library.positions(c).await, before);
@@ -532,7 +543,7 @@ async fn a_refiling_puts_and_takes_and_passes_over_what_is_as_asked() {
     let was = json!([at(items[0], 5_000), at(items[3], -7), at(items[1], 2048)]);
     let put = json!({"collection": c, "was": was});
     let answer = library
-        .changed(&library.seeing, json!({"refile": {"put": put}}))
+        .changed(&library.seeing, json!({"refile": {"put": [put]}}))
         .await;
     assert_eq!(keys(&answer), ["changed", "count"]);
     assert_eq!(set(&answer["changed"]), ids(&[items[0], items[3]]));
@@ -550,14 +561,14 @@ async fn a_refiling_puts_and_takes_and_passes_over_what_is_as_asked() {
         BTreeMap::from([(items[3].to_string(), by)])
     );
     let again = library
-        .changed(&library.seeing, json!({"refile": {"put": put}}))
+        .changed(&library.seeing, json!({"refile": {"put": [put]}}))
         .await;
     assert_eq!(again, json!({"count": 0, "changed": []}));
 
     // Taken out first, then put back where it is asked for; one not there is passed over.
     let refile = json!({
         "take": {"collection": c, "items": [items[1], items[4], items[1], items[2]]},
-        "put": {"collection": c, "was": [at(items[1], POSITIONS)]},
+        "put": [{"collection": c, "was": [at(items[1], POSITIONS)]}],
     });
     let answer = library
         .changed(&library.seeing, json!({"refile": refile}))
@@ -584,11 +595,95 @@ async fn a_reorder_that_renumbered_is_undone_exactly() {
     assert_eq!(by_item(&answer["moved"]), with_positions(&before, &moved));
     let put = json!({"collection": c, "was": answer["moved"]});
     let undone = library
-        .changed(&library.seeing, json!({"refile": {"put": put}}))
+        .changed(&library.seeing, json!({"refile": {"put": [put]}}))
         .await;
     assert_eq!(set(&undone["changed"]), ids(&moved));
     assert_eq!(library.positions(c).await, before);
     assert!(library.edited().await.is_empty());
+}
+
+/// A reorder, then a filing where there is no room, undone last first.
+#[tokio::test]
+async fn changes_undone_in_turn_restore_every_position() {
+    let library = Library::start().await;
+    let items = library.items(5).await;
+    let [a, x, b, z, y] = items[..] else {
+        unreachable!()
+    };
+    let c = library.collection("C", &[a, x, b, z]).await;
+    library.squeeze(c).await;
+    // One of its items is in the first collection too.
+    let from = library.collection("From", &[b, y]).await;
+    let (was_c, was_from) = (library.positions(c).await, library.positions(from).await);
+    let seeing = &library.seeing;
+    for (out_of, changed) in [(None, &[y][..]), (Some(from), &[b, y])] {
+        let body = json!({"move": {"items": [x], "before": null}});
+        let reordered = library.reordered(seeing, c, body).await;
+        let between = library.positions(c).await;
+        library.unedited().await;
+
+        let mut file = json!({"into": c, "before": z});
+        if let Some(out_of) = out_of {
+            file["out_of"] = json!(out_of);
+        }
+        let mut stream = library.server.device(seeing).events(None).await;
+        let body = json!({"of": {"items": [y, b]}, "file": file});
+        let filed = library.changed(seeing, body).await;
+        assert_eq!(library.order(c).await, [a, b, y, z, x]);
+        // Those renumbered are answered, and are neither edited nor told of.
+        assert_eq!(by_item(&filed["moved"]), with_positions(&was_c, &[a, b]));
+        assert_eq!(set(&filed["changed"]), ids(changed));
+        let edited: BTreeSet<String> = library.edited().await.into_keys().collect();
+        assert_eq!(edited, ids(changed));
+        assert_eq!(set(&stream.data().await["items"]), ids(changed));
+
+        let mut put = vec![json!({"collection": c, "was": filed["moved"]})];
+        if let Some(out_of) = out_of {
+            put.push(json!({"collection": out_of, "was": filed["taken"]}));
+        }
+        let take = json!({"collection": c, "items": filed["added"]});
+        let undone = library
+            .changed(seeing, json!({"refile": {"put": put, "take": take}}))
+            .await;
+        assert_eq!(set(&undone["changed"]), ids(&[a, b, y]));
+        assert_eq!(library.positions(c).await, between);
+        // The one filed again is edited, also when it was moved in the other.
+        let edited: BTreeSet<String> = library.edited().await.into_keys().collect();
+        assert_eq!(edited, ids(changed));
+
+        let put = json!({"collection": c, "was": reordered["moved"]});
+        library
+            .changed(seeing, json!({"refile": {"put": [put]}}))
+            .await;
+        assert_eq!(library.positions(c).await, was_c);
+        assert_eq!(library.positions(from).await, was_from);
+    }
+}
+
+#[tokio::test]
+async fn a_filing_names_no_hidden_item_that_it_renumbered() {
+    let library = Library::start().await;
+    let items = library.items(3).await;
+    let hidden = library
+        .server
+        .add_item(ItemSpec::default().sensitive())
+        .await;
+    let c = library.collection("C", &[items[0], hidden, items[1]]).await;
+    library.squeeze(c).await;
+    let before = library.positions(c).await;
+    for (by, named) in [
+        (&library.blind, &[items[0]][..]),
+        (&library.seeing, &[items[0], hidden]),
+    ] {
+        library.squeeze(c).await;
+        let of = json!({"items": [items[2]]});
+        let body = json!({"of": of, "file": {"into": c, "before": items[1]}});
+        let filed = library.changed(by, body).await;
+        assert_ne!(library.positions(c).await[1], before[1]);
+        assert_eq!(by_item(&filed["moved"]), with_positions(&before, named));
+        let take = json!({"collection": c, "items": filed["added"]});
+        library.changed(by, json!({"refile": {"take": take}})).await;
+    }
 }
 
 #[tokio::test]
@@ -633,7 +728,7 @@ async fn a_change_of_one_collections_items_answers_what_it_did() {
     was.extend(answer["moved"].as_array().unwrap().iter().cloned());
     let refile = json!({
         "take": {"collection": c, "items": answer["added"]},
-        "put": {"collection": c, "was": was},
+        "put": [{"collection": c, "was": was}],
     });
     library
         .changed(&library.blind, json!({"refile": refile}))
@@ -693,7 +788,7 @@ async fn a_move_that_keeps_the_order_gathers_the_items() {
         );
         let put = json!({"collection": c, "was": answer["moved"]});
         library
-            .changed(&library.seeing, json!({"refile": {"put": put}}))
+            .changed(&library.seeing, json!({"refile": {"put": [put]}}))
             .await;
         assert_eq!(library.positions(c).await, before, "{what}");
     }
@@ -738,7 +833,7 @@ async fn a_move_that_keeps_the_order_makes_room_where_there_is_none() {
         );
         let put = json!({"collection": c, "was": answer["moved"]});
         library
-            .changed(&library.seeing, json!({"refile": {"put": put}}))
+            .changed(&library.seeing, json!({"refile": {"put": [put]}}))
             .await;
         assert_eq!(library.positions(c).await, before, "{to}");
     }
@@ -854,7 +949,8 @@ async fn a_filing_that_is_refused_changes_nothing() {
     let file = |file: Value| json!({"of": of, "file": file});
     let order = |order: Value| json!({"of": of, "file": {"into": c, "order": order}});
     let at = |item: ItemId, position: i64| json!({"item": item, "position": position});
-    let put = |collection: i64, was: Value| json!({"put": {"collection": collection, "was": was}});
+    let put =
+        |collection: i64, was: Value| json!({"put": [{"collection": collection, "was": was}]});
     let one = json!([at(items[3], 1)]);
     let many: Vec<ItemId> = (0..SELECTION_IDS as u64)
         .map(|n| ItemId::new_v7(n, [7; 10]))
@@ -875,7 +971,7 @@ async fn a_filing_that_is_refused_changes_nothing() {
         (
             json!({"refile": {
                 "take": {"collection": c, "items": [items[0]]},
-                "put": {"collection": 999, "was": one},
+                "put": [{"collection": 999, "was": one}],
             }}),
             "not_found",
         ),
@@ -929,6 +1025,22 @@ async fn a_filing_that_is_refused_changes_nothing() {
             invalid,
         ),
         (json!({"refile": {}}), invalid),
+        (json!({"refile": {"put": []}}), invalid),
+        (
+            json!({"refile": {"put": [
+                {"collection": c, "was": one},
+                {"collection": other, "was": []},
+                {"collection": c, "was": []},
+            ]}}),
+            invalid,
+        ),
+        (
+            json!({"refile": {"put": [
+                {"collection": c, "was": one},
+                {"collection": 999, "was": one},
+            ]}}),
+            "not_found",
+        ),
         (json!({"of": of, "refile": put(c, one.clone())}), invalid),
         (
             json!({"refile": put(c, json!([at(items[3], 1), at(items[3], 2)]))}),
@@ -944,7 +1056,7 @@ async fn a_filing_that_is_refused_changes_nothing() {
         ),
         (
             json!({"refile": {
-                "put": {"collection": c, "was": many_at},
+                "put": [{"collection": c, "was": many_at}],
                 "take": {"collection": other, "items": [items[2]]},
             }}),
             invalid,
@@ -991,11 +1103,12 @@ async fn a_filing_that_is_refused_changes_nothing() {
 
     assert!(library.edited().await.is_empty());
 
-    // As many items as may be named, in both parts together, are taken.
+    // As many items as may be named, in both parts together, are taken, one that is in
+    // two lists counted once.
     let mut was = many_at;
     was.pop();
     let refile = json!({
-        "put": {"collection": c, "was": was},
+        "put": [{"collection": c, "was": was}, {"collection": other, "was": was}],
         "take": {"collection": other, "items": [items[2], many[0]]},
     });
     let answer = library
@@ -1090,7 +1203,7 @@ async fn what_the_caller_does_not_see_is_passed_over() {
         .map(|item| json!({"item": item, "position": 1}))
         .collect();
     let refile = json!({
-        "put": {"collection": empty, "was": was},
+        "put": [{"collection": empty, "was": was}],
         "take": {"collection": full, "items": [hidden, gone]},
     });
     let answer = library
@@ -1141,7 +1254,7 @@ async fn a_filing_is_told_once_with_its_hidden_items_apart() {
     assert_eq!(filed["count"], 4);
     let refile = json!({
         "take": {"collection": into, "items": filed["added"]},
-        "put": {"collection": from, "was": filed["taken"]},
+        "put": [{"collection": from, "was": filed["taken"]}],
     });
     library.changed(seeing, json!({"refile": refile})).await;
     let unfiled = library
@@ -1149,7 +1262,7 @@ async fn a_filing_is_told_once_with_its_hidden_items_apart() {
         .await;
     let put = json!({"collection": from, "was": unfiled["taken"]});
     library
-        .changed(seeing, json!({"refile": {"put": put}}))
+        .changed(seeing, json!({"refile": {"put": [put]}}))
         .await;
     // Positions alone, and the collection's own operation, whole and moved.
     let was: Vec<Value> = every
@@ -1158,7 +1271,7 @@ async fn a_filing_is_told_once_with_its_hidden_items_apart() {
         .collect();
     let put = json!({"collection": from, "was": was});
     let answer = library
-        .changed(seeing, json!({"refile": {"put": put}}))
+        .changed(seeing, json!({"refile": {"put": [put]}}))
         .await;
     assert_eq!(answer["count"], 4);
     let body = json!({"add": every});

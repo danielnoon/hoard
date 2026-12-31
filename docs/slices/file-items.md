@@ -150,8 +150,9 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 
 ## State
 
-Approved by the owner, 2026-12-30. Nothing is built yet.
+Built, 2026-12-30: steps 1 to 7, and step 8 but the measurement at 100,000 items.
+`tests/filing.rs` and the unit tests in `collections.rs` pass.
 
 ## Next step
 
-Step 1 of the plan.
+`a_filing_of_100_000_of_a_million_items` in `tests/selection_at_scale.rs`, then step 9.

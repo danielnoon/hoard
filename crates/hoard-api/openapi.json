@@ -574,7 +574,7 @@
         "tags": [
           "collections"
         ],
-        "summary": "Puts items in a regular collection and takes them out, and moves items within it, all\nor none: `remove` first, then `add` at the end in the order given, then `move` before\nanother item or to the end. Adding an item already there or removing one that is not\nchanges nothing. An item the caller does not see is as no item. Adding and removing set\nthe item's changed date; moving does not. A change is told to every event stream that\nmay see the items.",
+        "summary": "Puts items in a regular collection and takes them out, and moves items within it, all\nor none: `remove` first, then `add` at the end in the order given, then `move` before\nanother item or to the end, or with `keep` side by side in the order they have, there or\na step along. Adding an item already there or removing one that is not changes nothing.\nAn item the caller does not see is as no item. Adding and removing set the item's changed\ndate; moving does not. Answers what it did, each item with the position it had, which\n`refile` of `PATCH /items` puts back; an item the caller does not see is not named. A\nchange is told to every event stream that may see the items.",
         "operationId": "change_collection_items",
         "parameters": [
           {
@@ -598,8 +598,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "The items are changed"
+          "200": {
+            "description": "What was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionItemsChanged"
+                }
+              }
+            }
           },
           "default": {
             "description": "The request failed",
@@ -1054,8 +1061,8 @@
         "tags": [
           "items"
         ],
-        "summary": "Changes one thing for every item of a selection, in one write, all or none. The body has\nexactly one change and, with every change but `restore`, `of`.",
-        "description": "- `inbox`, `sensitive`, `trashed` (`triage`): puts the items in the Inbox or takes them\n  out, marks them sensitive or not, moves them to the Trash or restores them.\n- `add_tag`, `remove_tag` (`edit_items`): gives the items a tag, or takes off one they\n  carry themselves. An ID that is no tag is `not_found`; a name no tag has makes a tag\n  at the root, which also needs `create_tags_and_collections`.\n- `field` (`edit_items`): sets one field, built-in or custom, or clears it with null, and\n  answers the values it replaced. `title` and `description` are not taken.\n- `restore` (`edit_items`): puts back the values a `field` change answered, whatever the\n  items hold now.\n\nThe selection is resolved in the same write. Passed over, with no error and nothing in\nthe answer that says so: an item already as asked, an ID that is no item, and an item\nthe caller does not see, a trashed one for a caller without `triage` among them.\nEverything in the Trash needs `triage`. Answers what it changed, so that the opposite\nchange over those items undoes it. The change is told to every event stream that may see\nthe items.",
+        "summary": "Changes one thing for every item of a selection, in one write, all or none. The body has\nexactly one change and, with every change but `restore` and `refile`, `of`.",
+        "description": "- `inbox`, `sensitive`, `trashed` (`triage`): puts the items in the Inbox or takes them\n  out, marks them sensitive or not, moves them to the Trash or restores them.\n- `add_tag`, `remove_tag` (`edit_items`): gives the items a tag, or takes off one they\n  carry themselves. An ID that is no tag is `not_found`; a name no tag has makes a tag\n  at the root, which also needs `create_tags_and_collections`.\n- `field` (`edit_items`): sets one field, built-in or custom, or clears it with null, and\n  answers the values it replaced. `title` and `description` are not taken.\n- `restore` (`edit_items`): puts back the values a `field` change answered, whatever the\n  items hold now.\n- `file` (`edit_items`): adds the items to a regular collection, in the order their grid\n  has them, and with `out_of` takes them out of another; answers `added`, and `taken`\n  with the positions they had.\n- `unfile` (`edit_items`): takes the items out of a regular collection; answers `taken`.\n- `refile` (`edit_items`): undoes those, or a reorder of a collection's items, by what\n  they answered: takes items out of one collection, and puts items at the positions they\n  had in one.\n\nA collection that is none is `not_found`, with nothing applied.\n\nThe selection is resolved in the same write. Passed over, with no error and nothing in\nthe answer that says so: an item already as asked, an ID that is no item, and an item\nthe caller does not see, a trashed one for a caller without `triage` among them.\nEverything in the Trash needs `triage`. Answers what it changed, so that the opposite\nchange over those items undoes it. The change is told to every event stream that may see\nthe items.",
         "operationId": "change_items",
         "requestBody": {
           "content": {
@@ -3784,7 +3791,7 @@
       },
       "CollectionItemsChange": {
         "type": "object",
-        "description": "What `PATCH /api/collections/{id}/items` changes: `remove` is applied, then `add`, then\n`move`, and all or none.",
+        "description": "What `PATCH /api/collections/{id}/items` changes: `remove` is applied, then `add`, then\n`move`, and all or none. Each names at most 100,000 items ([`SELECTION_IDS`]).",
         "properties": {
           "add": {
             "type": "array",
@@ -3813,6 +3820,40 @@
           }
         },
         "additionalProperties": false
+      },
+      "CollectionItemsChanged": {
+        "type": "object",
+        "description": "What a change to a collection's items did.",
+        "required": [
+          "added",
+          "removed"
+        ],
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "The items added, in their order."
+          },
+          "moved": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ItemPosition"
+            },
+            "description": "Every item whose position the move changed, with the position it had: those renumbered\nto make room are among them, those this request added are not. Sent back as `put` of a\n[`Refile`], they undo it. Null when they are more than 100,000 ([`SELECTION_IDS`])."
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemPosition"
+            },
+            "description": "The items taken out, each with the position it had."
+          }
+        }
       },
       "CollectionKind": {
         "type": "string",
@@ -4305,6 +4346,53 @@
         },
         "additionalProperties": false
       },
+      "FileItems": {
+        "type": "object",
+        "description": "Where to file the items of a selection. Those that are in `into` already stay where they\nare.",
+        "required": [
+          "into"
+        ],
+        "properties": {
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemId",
+                "description": "The item of `into` to put them before; at its end when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "into": {
+            "$ref": "#/components/schemas/CollectionId",
+            "description": "The regular collection to add them to."
+          },
+          "order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GridOrder",
+                "description": "For a selection of `items`: the grid whose order they are added in, those it does not\nhold after the others, by ID. Left out, they are added in the order given. `all` takes\nnone: its own grid's order is used."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "out_of": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectionId",
+                "description": "Another regular collection, which every item of the selection is taken out of,\nwhether or not it was added to `into`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "GridAnswer": {
         "oneOf": [
           {
@@ -4423,6 +4511,27 @@
             ]
           }
         }
+      },
+      "GridOrder": {
+        "type": "object",
+        "description": "A grid in a sort, for the order it has items in.",
+        "required": [
+          "in"
+        ],
+        "properties": {
+          "in": {
+            "$ref": "#/components/schemas/Within",
+            "description": "Which grid, as [`Everything`] names one."
+          },
+          "sort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its sort; the grid's default when left out. A random one promises no order."
+          }
+        },
+        "additionalProperties": false
       },
       "GridRange": {
         "type": "object",
@@ -4759,6 +4868,25 @@
         "format": "uuid",
         "description": "An item's ID: a version-7 UUID, time-ordered to the millisecond. Written as the\nlowercase hyphenated UUID."
       },
+      "ItemPosition": {
+        "type": "object",
+        "description": "An item and the position it had in a collection, to be handed back as it was given.",
+        "required": [
+          "item",
+          "position"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The collection's own number; no more than 2^53 from 0 ([`POSITIONS`])."
+          }
+        },
+        "additionalProperties": false
+      },
       "ItemStateChange": {
         "type": "object",
         "description": "What `PATCH /api/items/{id}` changes. Each field present is one change, and all are\napplied or none; the others stay as they are.",
@@ -4838,6 +4966,16 @@
           "count"
         ],
         "properties": {
+          "added": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "The items `file` added to `into`, to be sent back as `take`; null when `changed` is.\nLeft out of the answer to any other change."
+          },
           "changed": {
             "type": [
               "array",
@@ -4864,6 +5002,16 @@
                 "type": "null"
               }
             ]
+          },
+          "taken": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ItemPosition"
+            },
+            "description": "The items `unfile`, or `file` with `out_of`, took out of the collection, each with the\nposition it had there, to be sent back as `put`; null when `changed` is. Left out of\nthe answer to any other change."
           },
           "was": {
             "type": [
@@ -4901,7 +5049,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ItemId",
-                "description": "The item to put them before, which is in the collection and not among `items`;\nnull puts them at the end."
+                "description": "The item of the collection to put them before; null, or left out, puts them at the\nend. It is not among `items`, but with `keep` it may be, and then means the first\nitem after it that is not."
               },
               {
                 "type": "null"
@@ -4913,7 +5061,22 @@
             "items": {
               "$ref": "#/components/schemas/ItemId"
             },
-            "description": "The items, all in the collection; they keep the order given."
+            "description": "The items, at most 100,000 ([`SELECTION_IDS`]). Without `keep` they are all in the\ncollection and take the order given."
+          },
+          "keep": {
+            "type": "boolean",
+            "description": "The items end side by side in the order they have in the collection, whatever order\n`items` names them in, and one that is not in it is passed over."
+          },
+          "to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MoveTo",
+                "description": "Where to, in place of `before`; only with `keep`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -5136,6 +5299,16 @@
           "empty_not_allowed"
         ]
       },
+      "MoveTo": {
+        "type": "string",
+        "description": "Where to move a selection within an order. A step goes past what the caller's grid does\nnot show, and one with nowhere to go changes nothing.",
+        "enum": [
+          "start",
+          "end",
+          "earlier",
+          "later"
+        ]
+      },
       "NewCollection": {
         "type": "object",
         "description": "What `POST /api/collections` makes.",
@@ -5338,6 +5511,28 @@
         },
         "additionalProperties": false
       },
+      "PutItems": {
+        "type": "object",
+        "description": "Items to put at the positions they had in a collection.",
+        "required": [
+          "collection",
+          "was"
+        ],
+        "properties": {
+          "collection": {
+            "$ref": "#/components/schemas/CollectionId",
+            "description": "The regular collection."
+          },
+          "was": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemPosition"
+            },
+            "description": "The items, none of them named twice. One that is in the collection moves to its\nposition; one that is not is filed there."
+          }
+        },
+        "additionalProperties": false
+      },
       "QueryMistake": {
         "type": "object",
         "description": "A mistake in a query, and where it is.",
@@ -5368,6 +5563,33 @@
             "description": "The query is unfinished here rather than wrong: typing on at its end could clear\nthe mistake. An app waits on an unfinished mistake and marks a wrong one. Only a\nsyntax error is ever unfinished."
           }
         }
+      },
+      "Refile": {
+        "type": "object",
+        "description": "Puts items back in one collection and takes items out of one: either part or both, which\nname between them at most 100,000 items ([`SELECTION_IDS`]). `take` goes first.",
+        "properties": {
+          "put": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PutItems"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "take": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TakeItems"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "RefusalReason": {
         "type": "string",
@@ -5468,6 +5690,17 @@
               }
             ]
           },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileItems",
+                "description": "File the items in a collection, and take them out of another in the same write."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "inbox": {
             "type": [
               "boolean",
@@ -5479,7 +5712,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Selection",
-                "description": "The items; required with every change but `restore`, which names its own."
+                "description": "The items; required with every change but `restore` and `refile`, which name their\nown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Refile",
+                "description": "Undo a `file`, an `unfile` or a reorder of a collection's items."
               },
               {
                 "type": "null"
@@ -5521,6 +5765,17 @@
               "null"
             ],
             "description": "Move the items to the Trash, or restore them."
+          },
+          "unfile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UnfileItems",
+                "description": "Take the items out of a collection."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -6214,6 +6469,28 @@
           }
         }
       },
+      "TakeItems": {
+        "type": "object",
+        "description": "Items to take out of a collection.",
+        "required": [
+          "collection",
+          "items"
+        ],
+        "properties": {
+          "collection": {
+            "$ref": "#/components/schemas/CollectionId",
+            "description": "The regular collection."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "description": "The items; one not there is passed over."
+          }
+        },
+        "additionalProperties": false
+      },
       "TrashEmptying": {
         "type": "object",
         "description": "The answer to emptying the Trash and to deleting a selection of it: the `purge` job\nthat does it, whose progress the event stream carries as `job` events.",
@@ -6227,6 +6504,20 @@
             "description": "The job's ID, as its `job` events name it."
           }
         }
+      },
+      "UnfileItems": {
+        "type": "object",
+        "description": "Where to take the items of a selection out of.",
+        "required": [
+          "out_of"
+        ],
+        "properties": {
+          "out_of": {
+            "$ref": "#/components/schemas/CollectionId",
+            "description": "The regular collection."
+          }
+        },
+        "additionalProperties": false
       },
       "UseCode": {
         "type": "object",

@@ -3,10 +3,11 @@
 //! returns, and refusals come back as their `ApiError`.
 
 use hoard_api::{
-    ChoiceRename, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
-    CollectionKind, CollectionsQuery, ErrorCode, FieldChange, FieldType, FieldValue, GridQuery,
-    ItemFieldSet, ItemFieldsChange, ItemTagsChange, MistakeReason, NewCollection, NewField, NewTag,
-    SearchQuery, SearchScope, SmartQuery, TagChange, TagChoice, TagsQuery,
+    ChoiceRename, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsChanged,
+    CollectionItemsQuery, CollectionKind, CollectionsQuery, ErrorCode, FieldChange, FieldType,
+    FieldValue, FileItems, GridQuery, ItemFieldSet, ItemFieldsChange, ItemTagsChange,
+    MistakeReason, NewCollection, NewField, NewTag, PutItems, Refile, SearchQuery, SearchScope,
+    Selection, SelectionChange, SmartQuery, TagChange, TagChoice, TagsQuery, TakeItems,
 };
 use hoard_core::api::{ClientError, GridPlace};
 
@@ -257,21 +258,75 @@ async fn collections_are_made_filled_changed_and_deleted() {
         .unwrap();
     assert_eq!(children.collections[0].id, alps.id);
 
-    client
-        .change_collection_items(
-            alps.id,
-            CollectionItemsChange {
-                add: vec![item],
-                ..CollectionItemsChange::default()
-            },
-        )
-        .await
-        .unwrap();
+    let change = |change| client.change_collection_items(alps.id, change);
+    let adding = CollectionItemsChange {
+        add: vec![item],
+        ..CollectionItemsChange::default()
+    };
+    let nothing = CollectionItemsChanged {
+        added: vec![],
+        removed: vec![],
+        moved: Some(vec![]),
+    };
+    assert_eq!(
+        change(adding.clone()).await.unwrap(),
+        CollectionItemsChanged {
+            added: vec![item],
+            ..nothing.clone()
+        }
+    );
+    assert_eq!(change(adding).await.unwrap(), nothing);
     let items = client
         .collection_items(alps.id, items_query())
         .await
         .unwrap();
     assert_eq!((items.total, items.items[0].id), (1, item));
+
+    // A selection moved to another collection and back, and what a removal answers.
+    let filed = client
+        .change_items(SelectionChange {
+            of: Some(Selection::Items(vec![item])),
+            file: Some(FileItems {
+                into: trips.id,
+                out_of: Some(alps.id),
+                before: None,
+                order: None,
+            }),
+            ..SelectionChange::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!((filed.count, &filed.changed), (1, &Some(vec![item])));
+    assert_eq!(filed.added, Some(Some(vec![item])));
+    let taken = filed.taken.flatten().expect("few enough to send back");
+    let undone = client
+        .change_items(SelectionChange {
+            refile: Some(Refile {
+                put: Some(PutItems {
+                    collection: alps.id,
+                    was: taken.clone(),
+                }),
+                take: Some(TakeItems {
+                    collection: trips.id,
+                    items: vec![item],
+                }),
+            }),
+            ..SelectionChange::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!((undone.count, undone.added, undone.taken), (1, None, None));
+    let removed = change(CollectionItemsChange {
+        remove: vec![item],
+        ..CollectionItemsChange::default()
+    });
+    assert_eq!(
+        removed.await.unwrap(),
+        CollectionItemsChanged {
+            removed: taken,
+            ..nothing
+        }
+    );
 
     let renamed = client
         .change_collection(

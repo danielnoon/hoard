@@ -538,7 +538,7 @@ async fn an_item_names_its_tags_and_collections_with_their_paths_and_its_users()
             json!({"add": [id.to_string()]}),
         )
         .await;
-    assert_eq!(filed.status, 204, "{filed:?}");
+    assert_eq!(filed.status, 200, "{filed:?}");
     let editor = server.pair("Edna", Role::Editor).await;
     server
         .sql(
@@ -880,7 +880,7 @@ async fn a_processing_item_is_in_no_list_or_count_until_it_is_ready() {
                 json!({"add": [item]}),
             )
             .await;
-        assert_eq!(reply.status, 204, "{reply:?}");
+        assert_eq!(reply.status, 200, "{reply:?}");
     }
 
     let listed = |items: &[ItemId], until: i64| json!({"items": items, "total": items.len(), "until": until});

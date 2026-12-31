@@ -311,7 +311,7 @@ async fn organise(server: &TestServer, by: &Paired, tag: i64, collection: i64, i
         .device(by)
         .send(Method::PATCH, &path, Some(json!({"add": [item]})))
         .await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
 }
 
 async fn filled() -> Filled {

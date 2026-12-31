@@ -541,7 +541,8 @@ impl Content {
     /// Lets go of the page shown, for another to take its place. Its selection ends, so
     /// that coming back finds none.
     fn drop_page(&self) {
-        if let Some(page) = self.grid.borrow_mut().take() {
+        let page = self.grid.borrow_mut().take();
+        if let Some(page) = page {
             page.end_selecting();
         }
     }

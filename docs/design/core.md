@@ -377,7 +377,8 @@ Designed for both apps by `design-gnome-trash-inbox`
 built by `vm-item-states` and, for the grids, `vm-viewer-run`: all of it is as the code
 has it. GNOME is its first user
 ([gnome-screens.md](gnome-screens.md#an-items-state)). Android's screens, designed in
-M4, and M3's [selection](#a-selection) are to need nothing changed here, only added. The server is used
+M4, are to need nothing changed here, only added. M3's [selection](#a-selection) made the
+queue of commands the library's (rule 3) and added sensitive items. The server is used
 as it is: `PATCH /api/items/{id}`, `DELETE /api/items/{id}`, `POST /api/trash/empty` and
 the `purge` job's events ([server.md](server.md#trash)).
 
@@ -558,7 +559,8 @@ start one item late for each item that left before it. So:
   (owner, 2026-12-23), and any while a command of each of the two kinds is out, or one
   that takes out while a notice may have told of a return, since the two changes hide
   each other in the total. On a poor connection such a page stays `Waiting`, or as it
-  was, until the command is answered, 30 seconds at most.
+  was, until the command is answered: 30 seconds at most once it is sent, and longer for one
+  that waits behind others, such as a change over a selection whose ranges are being read.
 - **An undo takes the item out of the departed**: `restore` or `return_to_inbox`
   answered well for a departed item of a grid that it would come back into. A departed
   item's state follows every command answered well, and it comes back only when it
@@ -668,7 +670,9 @@ the shell's stream, whichever device asked for the emptying:
   `empty_trash()` answered well leaves it `Running` until the next watch connects.
 - A `reset` and a new connection make it `No`: an emptying still under way says so
   with its next event.
-- The Trash's grid needs nothing for it: each batch's notice carries the device that
+- The Trash's grid follows the batches by their notices, and reads itself again when the
+  job ends ([A selection](#a-selection), "The commands"), since a batch of items this device
+  does not see sends it none. Each notice carries the device that
   asked, whose grid reloads in place, and others' grids read `may_have_changed`.
   Under an open viewer the asking device's grid meets it as another's too, as it
   meets any notice it has not accounted for: the loaded items it names are found gone
@@ -956,7 +960,9 @@ pub enum StateError {
   are more than a request can name.
 - **A grid under an open viewer** meets a change over a selection as another device's:
   the loaded items its notice names that left keep their places, and for the others, or
-  a notice of many, it sets `may_have_changed`. It reads itself again when its last viewer
+  a notice of many, it sets `may_have_changed`. When the answer lists none, being of more
+  items than a request can name, and the change may bring items back, the pages of the
+  departed are read again to find those that are. It reads itself again when its last viewer
   closes, whatever it found. The
   mode cannot be acted in while a viewer covers the grid, so this is met only by an Undo
   or a Try Again pressed from the viewer, and by another grid's selection. Ranges read

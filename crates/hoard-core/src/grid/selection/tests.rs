@@ -2,8 +2,10 @@
 //! command are answered, so that every order of them can be made.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use hoard_api::Place as ApiPlace;
+use tokio::sync::{mpsc, oneshot};
 
 use super::*;
 use crate::grid::Answer;
@@ -12,6 +14,10 @@ use crate::grid::records::{
     ChildKind, GridChild, GridFailure, GridItem, GridOrder, GridSearch, ItemKind,
 };
 use crate::grid::search::SearchOutcome;
+use crate::http::{
+    HttpClient, HttpError, HttpRequest, HttpResponse, HttpResponseHead, OpenResponse,
+    StreamTimeouts,
+};
 use crate::query::TextUnits;
 use crate::shell::{Place, ShellCollectionKind};
 use crate::states::{Change, StateError};
@@ -694,6 +700,96 @@ fn everything_of_a_smart_collection_waits_for_the_query_it_is_read_by() {
     world.data.note_everything();
     let read = everything(&world.data).unwrap();
     assert_eq!(read.query.as_deref(), Some("title:red"));
+}
+
+/// A library whose requests the test sees as they come, and answers one by one.
+struct Asked(mpsc::UnboundedSender<oneshot::Sender<Result<HttpResponse, HttpError>>>);
+
+#[async_trait::async_trait]
+impl HttpClient for Asked {
+    async fn send(&self, _: HttpRequest, _: Duration) -> Result<HttpResponse, HttpError> {
+        let (answer, wait) = oneshot::channel();
+        self.0.send(answer).expect("the test lives");
+        wait.await.expect("the test answers")
+    }
+
+    async fn open(&self, _: HttpRequest, _: StreamTimeouts) -> Result<OpenResponse, HttpError> {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_range_whose_read_fails_while_a_command_waits_for_it_is_read_once_more() {
+    for again in [true, false] {
+        let mut world = World::new(1000);
+        world.select(300, 349, true);
+        let (http, mut asked) = mpsc::unbounded_channel();
+        let reader = RangeReader {
+            client: ApiClient::local(Arc::new(Asked(http))),
+            place: Place::All,
+            utc_offset: 0,
+        };
+        let selected = Selected {
+            names: world.data.selected().unwrap(),
+            library: ("lib".into(), MINE),
+            reader: reader.clone(),
+            grid: Weak::new(),
+        };
+        let fail = |answer: oneshot::Sender<_>| {
+            let detail = "refused".into();
+            let _ = answer.send(Err(HttpError::Connect { detail }));
+        };
+
+        // The grid reads the range, and the command waits for that read.
+        let mut grid = Box::pin(reader.read(&world.ranges[0], || false));
+        assert!(poll_once(&mut grid).await.is_none());
+        let first = asked.try_recv().expect("the grid's read");
+        let mut command = Box::pin(selected.selection());
+        assert!(poll_once(&mut command).await.is_none());
+        assert!(asked.try_recv().is_err(), "it waits");
+
+        fail(first);
+        let end = poll_once(&mut grid).await;
+        assert!(matches!(end, Some(RangeEnd::Failed)), "{end:?}");
+        assert!(poll_once(&mut command).await.is_none());
+        let second = asked.try_recv().expect("it is read once more");
+        if again {
+            let ids: Vec<ItemId> = (300..350).map(id).collect();
+            let body = serde_json::json!({ "total": 1000, "offset": 300, "until": 9, "ids": ids });
+            let _ = second.send(Ok(HttpResponse {
+                head: HttpResponseHead {
+                    status: 200,
+                    headers: Vec::new(),
+                },
+                body: body.to_string().into_bytes(),
+            }));
+            let named = poll_once(&mut command).await.expect("it is answered");
+            let Ok(ApiSelection::Items(named)) = named else {
+                panic!("not the items: {named:?}");
+            };
+            let named: BTreeSet<ItemId> = named.into_iter().collect();
+            assert_eq!(named, ids.into_iter().collect());
+        } else {
+            fail(second);
+            let named = poll_once(&mut command).await.expect("it is answered");
+            assert!(
+                matches!(named, Err(StateError::NoAnswer { .. })),
+                "{named:?}"
+            );
+        }
+        assert!(asked.try_recv().is_err(), "once more alone");
+    }
+}
+
+/// Polls `future` once: what it came to, or `None` while it waits.
+async fn poll_once<T>(future: &mut std::pin::Pin<Box<impl Future<Output = T>>>) -> Option<T> {
+    std::future::poll_fn(|cx| {
+        std::task::Poll::Ready(match future.as_mut().poll(cx) {
+            std::task::Poll::Ready(done) => Some(done),
+            std::task::Poll::Pending => None,
+        })
+    })
+    .await
 }
 
 #[test]

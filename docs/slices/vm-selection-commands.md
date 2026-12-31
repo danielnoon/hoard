@@ -119,25 +119,17 @@ finish-slice, 2026-12-30, on 3aa9294e:
   collection's "everything" named with a query its items were not read by is an issue of its
   own: it needs the library's answer to say more.
 
+What the review found is fixed, 2026-12-30:
+
+1. `the_trash_is_read_again_at_the_end_of_a_purge_that_no_notice_told_of`: an emptying that
+   deletes only a hidden item, with no viewer open and under one. It fails without the arm for
+   `purge`, and without the catch-up.
+2. core.md: "Emptying", the 30 seconds, and what a selection changed in "An item's state".
+3. `Data::selection_answered` has the pages of the departed read again when the answer lists no
+   items and the change may bring some back.
+4. `a_range_whose_read_fails_while_a_command_waits_for_it_is_read_once_more`, and the random
+   sequences take a change over a selection with commands out before it and queued behind it.
+
 ## Next step
 
-The implementer fixes what the review found, and commits:
-
-1. **The reload at a `purge` job's end is not shown through the stream.** In
-   `a_selection_of_the_trash_is_deleted_for_good_and_the_rest_stays` the deleted item's own
-   notice reloads the grid, so the test passes without the arm for `purge` in
-   `follow_events`. Make it fail without that arm (the job deletes only what the device does
-   not see, or its notice is held back), and show the catch-up after a viewer closes.
-2. **core.md contradicts itself**: "Emptying" says the Trash's grid needs nothing at an
-   emptying's end; a page held for a command waits "30 seconds at most", which a command
-   behind one over a selection can pass; and "An item's state" says a selection needs nothing
-   changed there.
-3. **A departed item stays departed** (`Data::selection_answered`) when a change answered with
-   no list brings it back while a command of its own is out: ranges read under that viewer
-   are a place off until it closes. Fix it when that is small, with a test; otherwise say in
-   core.md that it is so until the viewer closes.
-4. **Tests missing**: a range whose read fails while a command waits for it is read once more
-   (rule 3); the random sequences of `grid/departed/tests.rs` also make a change over a
-   selection while a command on one item is out or queued behind it.
-
-Then the orchestrator pushes, reads CI, and closes the slice.
+The orchestrator pushes, reads CI, and closes the slice.

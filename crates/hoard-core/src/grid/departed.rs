@@ -475,7 +475,8 @@ impl Data {
     /// A change over a selection was answered. With no viewer open the grid reloads, as at
     /// the answer to one item's command, if it holds an item the change takes out, or cannot
     /// tell. Under one the change is met at its notice as another device's, and the grid
-    /// catches up once the viewer is closed.
+    /// catches up once the viewer is closed. A change of too many items to name has a notice
+    /// that names none: the departed it may have brought back are looked for at the answer.
     pub(super) fn selection_answered(
         &mut self,
         change: Change,
@@ -496,9 +497,15 @@ impl Data {
         if !self.viewers.is_empty() {
             self.catch_up = true;
             for departed in self.departed.values_mut() {
+                // With no list only its page tells whether it was one of them.
+                departed.found |= changed.items.is_none();
                 if named(&departed.item) {
                     departed.state = departed.state.after(change);
                 }
+            }
+            if changed.items.is_none() && self.gains_by(change) {
+                let departed = self.departed.values().map(|departed| departed.item);
+                self.meet(&departed.collect::<Vec<ItemId>>());
             }
             return;
         }
@@ -734,8 +741,8 @@ impl Data {
     /// device's own is left alone for the items its commands took out, once for each command
     /// and unless what became of one is uncertain, for those that a command out would take
     /// out and for those of a page not read again yet with a command out, whose answer
-    /// accounts for them, and, once, for one not loaded whose command was accounted for: its notice comes after a
-    /// reload that read what it says.
+    /// accounts for them, and, once, for one not loaded whose command was accounted for: its
+    /// notice comes after a reload that read what it says.
     pub(super) fn items_changed(
         &mut self,
         items: &[ItemId],

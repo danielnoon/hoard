@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionId, CollectionItemsChange, DeviceChange, Everything, InviteRequest, ItemId,
-    ItemStateChange, NewCollection, NewTag, Role, Selection, SelectionChange, SmartQuery, TagId,
-    UserChange, Within,
+    CollectionId, CollectionItemsChange, DeviceChange, Everything, FieldValue, InviteRequest,
+    ItemFieldSet, ItemFieldsChange, ItemId, ItemStateChange, NewCollection, NewTag, Role,
+    Selection, SelectionChange, SmartQuery, TagId, UserChange, Within,
 };
 use hoard_core::api::{ApiClient, GridPlace};
 use hoard_core::grid::{
@@ -1255,28 +1255,80 @@ async fn a_selection_of_the_trash_is_deleted_for_good_and_the_rest_stays() {
     let left: Vec<u64> = rows(&harness).await.into_keys().collect();
     let expected: Vec<u64> = (1..=COUNT).filter(|n| !picked.contains(n)).collect();
     assert_eq!(left, expected);
-
-    // An item this device does not see goes, and no notice names it to this device.
-    assert!(trash.state().unseen);
-    take_out_the_hidden(&harness).await;
-    trash.end_selecting();
-    trash.select(0, 0, true);
-    let of = trash.selected().unwrap();
-    assert_eq!(shell.delete_selected_for_good(of).await, Ok(()));
-    until("nothing is hidden", || !trash.state().unseen).await;
     harness.stop().await;
 }
 
-/// Takes the hidden item out of the Trash, as a purge's last batch of items that the
-/// device does not see does, telling nothing.
-async fn take_out_the_hidden(harness: &Harness) {
+/// Hides the item `n` in the Trash from a device that does not see sensitive items. No
+/// notice tells of it.
+async fn hide_in_the_trash(harness: &Harness, n: u64) {
     (harness.state.database)
-        .write(|tx| {
+        .write(move |tx| {
             tx.execute(
-                "UPDATE items SET trashed_at = NULL WHERE id = ?1",
-                [id(1).as_bytes().as_slice()],
+                "UPDATE items SET sensitive = 1, trashed_at = 1 WHERE id = ?1",
+                [id(n).as_bytes().as_slice()],
             )
         })
         .await
-        .expect("it is out");
+        .expect("it is hidden");
+}
+
+#[tokio::test]
+async fn the_trash_is_read_again_at_the_end_of_a_purge_that_no_notice_told_of() {
+    const COUNT: u64 = 5;
+    let harness = filled(Harness::local_only(0).await, COUNT).await;
+    let owner = harness.owner();
+    // Trashed an hour from now, by the clock, so that no emptying here deletes them: it
+    // deletes the hidden alone, of which this device has no notice.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let later = now.unwrap().as_millis() as i64 + 3_600_000;
+    (harness.state.database)
+        .write(move |tx| tx.execute("UPDATE items SET trashed_at = ?1", [later]))
+        .await
+        .expect("they are trashed");
+    hide_in_the_trash(&harness, 1).await;
+    let desktop = desktop(&harness).await;
+    let shell = watched(&desktop).await;
+    let trash = desktop.core.grid(Place::Trash, 0, TextUnits::Utf8).unwrap();
+    let state = ready(&trash).await;
+    assert_eq!((state.item_count, state.unseen), (Some(COUNT - 1), true));
+    assert_eq!(shell.empty_trash().await, Ok(()));
+    until("nothing is hidden", || !trash.state().unseen).await;
+    assert_eq!(trash.state().item_count, Some(COUNT - 1));
+
+    // Under an open viewer, once that closes.
+    hide_in_the_trash(&harness, 2).await;
+    trash.reload();
+    until("one is hidden", || trash.state().unseen).await;
+    shown(&trash, 0).await;
+    let viewer = trash.open(0);
+    assert_eq!(shell.empty_trash().await, Ok(()));
+    until("it is done", || shell.state().emptying == TrashEmptying::No).await;
+    // The notices are met in order, and this one shows.
+    let titled = |tile: &Tile| match tile {
+        Tile::Item { item } => item.title.as_deref() == Some("met"),
+        _ => false,
+    };
+    let Tile::Item { item } = &trash.tiles(0, 1)[0] else {
+        panic!("not an item");
+    };
+    let title = ItemFieldsChange {
+        set: vec![ItemFieldSet {
+            key: "title".into(),
+            value: FieldValue::Text("met".into()),
+        }],
+        clear: Vec::new(),
+    };
+    let shown_first = item.id.parse().unwrap();
+    owner.change_item_fields(shown_first, title).await.unwrap();
+    until("the notices are met", || titled(&trash.tiles(0, 1)[0])).await;
+    let reads = || {
+        let urls = desktop.urls.lock().unwrap();
+        let first = |url: &&String| url.contains("/places/trash/items") && !url.contains("until=");
+        urls.iter().filter(first).count()
+    };
+    let before = reads();
+    drop(viewer);
+    until("the grid is read from its start", || reads() > before).await;
+    until("nothing is hidden", || !trash.state().unseen).await;
+    harness.stop().await;
 }

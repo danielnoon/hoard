@@ -150,8 +150,8 @@ Each is shown through the API in `tests/filing.rs` unless it says otherwise.
 
 ## State
 
-Written; waiting for the owner's approval.
+Approved by the owner, 2026-12-30. Nothing is built yet.
 
 ## Next step
 
-The owner's answers.
+Step 1 of the plan.

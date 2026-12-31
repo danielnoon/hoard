@@ -2682,7 +2682,8 @@ needing `edit_items`:
   of `into` and `moved`; with `out_of`, also `put` of `out_of` and `taken`, so an item that
   was already in `into` stays there. Of `unfile`: `refile` with `put`. Changes undone in
   turn, the last first, are so undone exactly, in positions and not in order alone, but for
-  hidden items and a `moved` that was null. An item an undo files again is filed by whoever
+  hidden items and a `moved` that was null ([decision
+  0204](../decisions/0204-filing-answers-what-it-renumbered.md)). An item an undo files again is filed by whoever
   undid it, then (`added_by`, `added_at`): only its position is put back.
 - **Refused:** `into`, `out_of` or a collection of a `refile` that is no collection is
   `not_found`, with nothing applied, so an Undo after a collection was deleted fails

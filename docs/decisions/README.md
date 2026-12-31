@@ -245,3 +245,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0201](0201-every-view-of-a-layout-may-be-heard.md) | Every view of a layout may be heard | Accepted |
 | [0202](0202-a-layout-is-changed-while-it-plays.md) | A layout is changed while it plays | Accepted |
 | [0203](0203-an-overlays-opacity-is-its-own.md) | An overlay's opacity is its own | Accepted |
+| [0204](0204-filing-answers-what-it-renumbered.md) | Filing answers what it renumbered | Accepted |

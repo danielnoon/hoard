@@ -104,6 +104,18 @@ implementer's machine (`tests/item_order.rs`, the tests of `grid/placing`, one i
 Settled while building: `out_of` given with a selection of this grid is `Refused`, as is a
 selection of another library; core.md says so.
 
+Checked by the orchestrator, 2026-12-31: `tests/item_order.rs` 11 passed and
+`--lib placing` 11 passed, run again here; the diff read against the plan, every changed
+file accounted for; core.md and interaction.md match the code. The one sleep in the tests is
+a poll with a deadline. Pushed as ae3a1c80; its CI run and the independent review are out.
+
+For "Not verified": a search that takes over while a reorder is out has no test; the rules
+under an open viewer and at the app's own reload are shown by pure tests only; no screen
+uses any of it yet.
+
+Open: gnome-screens.md says a step at the start or end "only gathers" the tiles, where
+server.md, core.md and the code change nothing. For the owner.
+
 ## Next step
 
-The orchestrator pushes, reads CI's run and has the slice reviewed.
+Read CI's run on ae3a1c80 and sort the review's findings.

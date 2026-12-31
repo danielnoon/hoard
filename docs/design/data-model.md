@@ -407,6 +407,14 @@ another type was given the first free key of `album_custom`, `album_custom_2`,
 `album_custom_3`, ..., which a smart collection's saved sort by it followed. A stored
 query on the renamed field was not rewritten: it now reads the built-in album.
 
+**Hidden built-in fields and the order of custom ones** (owner's choice, 2026-12-30,
+[decision 0207](../decisions/0207-a-hidden-built-in-field-keeps-its-values.md);
+designed by `design-gnome-fields`, not built): a library keeps which of `rating`,
+`artist`, `album`, `source` and `date` it hides. Hiding is what the apps show
+([interaction.md](interaction.md#fields)); nothing about the values, the probe or a
+query changes. Custom fields have an order the admin sets, a position on each, which
+every list of fields follows; a new field goes last.
+
 **Custom field types** (owner's choice, 2026-12-09): each value may be empty, and there
 are no fields of several values in v1. A field has a key, a name, a type and, for a single
 choice, its choices; keys and names are each unique among fields, compared as tag names

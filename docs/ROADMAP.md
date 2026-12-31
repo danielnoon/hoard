@@ -102,6 +102,7 @@ in its own session; how many run at once is the owner's call.
 | `server-library-settings` | `library-people`, `library-problems` | `design-gnome-library`, `backlog-server` |
 | `core-library-settings` | `vm-settings-people`, `vm-settings-problems`, `vm-device-code` | `server-library-settings`, `core-selection` |
 | `gnome-library-settings` | `gnome-settings-dialog`, `gnome-settings-devices`, `gnome-settings-people`, `gnome-settings-problems` | `core-library-settings`, `gnome-selection` |
+| `fields` | `manage-fields`, `vm-fields`, `gnome-fields` | `gnome-library-settings` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -644,6 +645,23 @@ Built from `design-gnome-library-settings`
   person's page with its questions, Invite Someone and the invites that are waiting.
 - [ ] `gnome-settings-problems` (medium; after `gnome-settings-dialog` and
   `vm-settings-problems`): the Problems page and the sign on the main menu.
+
+Built from `design-gnome-fields`
+([interaction.md](design/interaction.md#fields),
+[gnome-screens.md](design/gnome-screens.md#fields)), approved on 2026-12-30, one track
+through the server, the core and the app:
+
+- [ ] `manage-fields` (medium): the order of fields with `before`, `order_choices`,
+  `GET /api/fields/{id}` with its counts, `items` in `in_use`, and the hidden built-in
+  fields ([server.md](design/server.md#managing-fields)); export and import carry
+  both. Closes issue #49.
+- [ ] `vm-fields` (medium; after `manage-fields`): the list of fields and its
+  commands, `key_for`, and hidden fields left out of the details, the orders and the
+  suggestions ([core.md](design/core.md#fields)); their commands in the developer
+  client.
+- [ ] `gnome-fields` (medium; after `vm-fields` and `gnome-settings-people`): the
+  Fields group and page, a field's page and New Field, reordering fields and
+  choices, Delete Field.
 
 What needs no such design:
 

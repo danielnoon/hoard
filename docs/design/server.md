@@ -2408,6 +2408,33 @@ rules of keys, types and values are in [data-model.md](data-model.md#fields).
   `collections_changed` after it. Searching and filtering by a field are under [Search](#search), sorting by one
   under [Grids](#grids).
 
+#### Managing fields
+
+Designed by `design-gnome-fields` on 2026-12-30 for
+[interaction.md](interaction.md#fields), and **not built**. Everything above this
+heading under Fields is built, and changes only where this says so.
+
+| Operation | Requires | Answers |
+|---|---|---|
+| `GET /api/fields` | `view` | As built, but in the library's order (`position`), not by name |
+| `GET /api/fields/{id}` | `define_fields` | The `Field`, with `value_count`: the items that have a value for it, trashed, processing and hidden ones included; and for a choice field each choice's `value_count` |
+| `PATCH /api/fields/{id}` | `define_fields` | Gains `before` (a field's ID, or null for the end): moves the field in the order; and `order_choices` (every choice's ID, in the new order), applied after choices are removed, renamed and added. A `before` that is the field itself or no field, and an `order_choices` that is not exactly the field's choices, are `invalid_request` |
+| `GET /api/fields/hidden` | `view` | The keys of the built-in fields that are hidden, as a JSON array |
+| `PUT /api/fields/hidden` | `define_fields` | Body `{"keys": […]}`: sets which are hidden; 200 with the array. A key that is not `rating`, `artist`, `album`, `source` or `date` is `invalid_request` |
+
+- **The order** is `fields.position`, integers with gaps as a collection's
+  ([Collections](#collections)); the migration gives the fields that exist their
+  order by name, and a new field goes last.
+- **`in_use` says how many**: from a type's change, `items`, the field's
+  `value_count`; from a choice's removal, `items` for that choice.
+- **Hidden is the clients' to apply.** The library keeps the list (in the `library`
+  row) and changes nothing else: a hidden field is still filled by `probe`, still
+  answered in an item, still searched, sorted and summarised. A client leaves it out
+  of what it shows.
+- **Announced.** `PUT /api/fields/hidden`, a move and a reorder of choices publish
+  `fields_changed`, as every change of a field does.
+- **Export and import** carry the order and the hidden list ([Export](#export)).
+
 ### Tags
 
 Built by `tags`. Names and aliases are one namespace across the library, compared by Unicode

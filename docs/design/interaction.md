@@ -1136,7 +1136,8 @@ which M2 built in a dialog of their own. GNOME's screens are in
 [gnome-screens.md](gnome-screens.md#library-settings); Android's and Windows' are M4's
 design slices, which start from these. What it asks of the library and of the core is
 in [auth.md](auth.md), [server.md](server.md#library-settings) and
-[core.md](core.md#library-settings). The libraries a device is paired with, and
+[core.md](core.md#library-settings). Defining fields is there too, by rules of
+[its own](#fields). The libraries a device is paired with, and
 leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
 
 - **One screen for everyone, cut to the role.** Library settings are of the library
@@ -1203,6 +1204,51 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
   and problems, a device added or removed, the library renamed. Someone who stops
   being an admin while they look loses the admin's parts at once and is told; someone
   whose device is removed, or who is removed, has the screen closed.
+
+### Fields
+
+The rules every app shares for defining fields (owner, 2026-12-30,
+[decision 0207](../decisions/0207-a-hidden-built-in-field-keeps-its-values.md)).
+Designed by `design-gnome-fields` and not built, but for the library's side of
+defining a custom field, which is. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#fields); what it asks of the library and the core
+is in [server.md](server.md#managing-fields) and [core.md](core.md#fields). Giving an
+item its values is [the details'](#editing-in-the-details).
+
+- **Who.** Someone who may define fields, today an admin
+  ([auth.md](auth.md#users-and-roles)), in [library settings](#library-settings). For
+  anyone else none of it shows.
+- **Five built-in fields can be hidden**: rating, artist, album, source and the
+  content date. A library that never rates hides Rating. The title, the description
+  and what the library or the file says of an item (added, changed, kind, size and the
+  rest) are always there.
+- **A hidden field is out of sight on every device**: it has no row in the details of
+  an item or of a selection, is not offered as an order, and is not suggested in
+  search. Nothing is lost by hiding: the values stay, a file that carries one still
+  fills it, and a search or a saved search that names the field by hand still finds
+  by it. A place that is in a hidden field's order stays so, and shows that order
+  until another is chosen. Shown again, it is as it was.
+- **A custom field** has a name, a type and, for a single choice, its choices. The
+  types are text, number, date, web address, single choice and yes or no
+  ([data-model.md](data-model.md#fields)).
+- **Its name in searches**, the key, is made from the name as it is typed (lowercase,
+  with `_` for what a query cannot write) and can be set by hand. Renaming the field
+  later leaves it alone, so searches keep working; changing it rewrites the saved
+  searches and orders that name it.
+- **The type is chosen when the field is made** and changes only while no item has a
+  value for it. Where items have, the type is shown, not offered, with how many.
+- **Choices** are added, renamed, put in order and removed. A rename shows on every
+  item that has the choice. One that items have cannot be removed until they have
+  another or none; the refusal says how many. A choice field keeps at least one.
+- **The order of custom fields is the admin's**: a new field goes last, and any is
+  moved. The details, a selection's details, the orders a place offers and the
+  suggestions all list custom fields in it, after the built-in ones.
+- **Deleting a field** takes its value off every item. It asks first, saying how many
+  items have one, and has no undo. A field no item has a value for is deleted without
+  the question. A saved search that names it says so where it is shown, as one that
+  names a deleted tag does.
+- **Changes show at once** on every device: a form that is open gains, loses or
+  reorders its rows in place.
 
 ### A library that changes
 

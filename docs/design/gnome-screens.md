@@ -1481,8 +1481,8 @@ change is saved as it is made:
   the pick is made and shows it at once.
 - A custom field of a type this version does not know has no row: the core leaves it
   out of both forms.
-- Hiding the built-in fields a library does not use is issue #49's, with M3's Library
-  Settings.
+- Hiding the built-in fields a library does not use, and the order of the custom
+  ones, are [Fields](#fields)' in Library Settings.
 
 ##### A date
 
@@ -5311,7 +5311,8 @@ The first page's groups, in order:
 | People (6) | An admin | [Below](#people) |
 | Problems (7) | An admin | One row, "Problems", with `go-next-symbolic`, subtitle "Nothing has failed", "1 job failed" or "3 jobs failed", which pushes [Problems](#problems) |
 
-`design-gnome-fields` and `design-gnome-moving-in` add their groups after People.
+[Fields](#fields) adds its group after People, for someone who may define fields,
+and `design-gnome-moving-in` its own after that.
 
 - **The name** is trimmed and, as a person's name is, not empty, at most 64 characters
   and without control characters. The apply button is unavailable while the entry is
@@ -5545,6 +5546,104 @@ While the library holds a problem, an admin sees:
 
 It is one number for the library, not for the person: when any admin dismisses the
 last problem it goes for all. Nobody who is not an admin sees any of it.
+
+### Fields
+
+Designed by `design-gnome-fields` on 2026-12-30 from
+[interaction.md](interaction.md#fields), and **not built**. Pictures:
+[fields-page](mockups/gnome/fields-page.png), [fields-one](mockups/gnome/fields-one.png)
+and [fields-narrow](mockups/gnome/fields-narrow.png). What it asks of the library and
+the core is in [server.md](server.md#managing-fields) and [core.md](core.md#fields).
+
+For someone who may define fields, the first page of Library Settings has a group
+**Fields** after People: one row, "Fields", with `go-next-symbolic` and the subtitle
+"3 custom fields" ("1 custom field", "No custom fields"), followed by ", 1 hidden"
+when built-in fields are hidden. It pushes the Fields page.
+
+#### The Fields page
+
+([fields-page](mockups/gnome/fields-page.png)) A pushed page titled "Fields", of two
+groups.
+
+- **Built-in** (1), under the description "Hide the ones this library doesn't use.
+  Their values are kept.": an `AdwSwitchRow` each for Rating, Artist, Album, Source
+  and Created, in that order, on while the field is shown. A switch changes the
+  library at once and is unavailable until it has answered; a change that fails puts
+  it back with the toast "Couldn't change which fields are shown".
+- **Custom** (2), with a flat button "New…" with `list-add-symbolic` at the end of its
+  header (3), which pushes [New Field](#a-fields-page): a row for each custom field in
+  the library's order, an `AdwActionRow` with a `list-drag-handle-symbolic` handle at
+  its start (4), the field's name, its type as subtitle ("Text", "Number", "Date",
+  "Web address", "Single choice", "Yes or no"), and `go-next-symbolic`. A row pushes
+  [the field's page](#a-fields-page). A field of a type this version does not know
+  shows the library's word for the type, and its page offers the name, the key and
+  Delete alone.
+- **With no custom field** the group holds one dimmed row: "No custom fields. A
+  field adds a row to every item's details."
+- **Putting them in order** (5): a row is dragged by its handle, the others parting
+  to show where it would go, as [a collection is reordered](#reordering); and with
+  the focus on a row Ctrl+Shift+Up and Ctrl+Shift+Down move it one place, the keys the
+  [pages of an item](#putting-pages-in-order) use across. Each move is saved as it
+  is made; one that fails puts the row back with "Couldn't move the field".
+- A field made, changed, moved or deleted elsewhere shows at once.
+
+#### A field's page
+
+([fields-one](mockups/gnome/fields-one.png)) Pushed from a field's row, titled with
+the field's name; New Field is the same page, titled "New Field", with a pill button
+"Add Field" (suggested) at its foot (1) and nothing saved until it is used.
+
+- **Name** (2), an `AdwEntryRow`, with its apply button on a field that exists.
+- **Name in Searches** (3), an `AdwEntryRow` holding the key, with the group's
+  description under it: "Find items by it with medium:oil", written with the key as
+  it stands and a sample of the type. On New Field it follows the name as it is
+  typed (lowercase; a run of what a query cannot write becomes one `_`; none at the
+  ends) until it is edited by hand. On a field that exists it changes only by hand,
+  with its apply button.
+- **Type** (4), an `AdwComboRow` of the six types, starting at "Text" on New Field.
+  On a field that exists it is offered while no item has a value; otherwise it is a
+  row in the `property` style with the subtitle "214 items have a value, so the type
+  can't change" (5).
+- **Choices** (6), a group shown for Single choice: a row for each choice in its
+  order, an `AdwEntryRow` with a drag handle at its start and a flat
+  `user-trash-symbolic` button, tooltip "Remove Choice", at its end; and a last row
+  "Add Choice" with `list-add-symbolic`, which adds an empty row with the focus in
+  it. A choice is renamed in its row, applied by Enter or its apply button; reordered
+  by its handle or Ctrl+Shift+Up and Down. On New Field the group starts with one
+  empty row, and Add Field is unavailable until the name, the key and, for a choice
+  field, one choice are filled.
+- **Removing a choice** that no item has takes the row away. One that items have is
+  refused: the dialog's toast says "12 items have “Oil”. Give them another choice
+  first." The last choice has no Remove button.
+- **Refusals** show in the row, with the `error` style, and a toast: "Another field
+  is called Medium"; "Another field is found by medium"; "A search can't write that
+  name" for a key with a space, a quote, a colon or a bracket, or one that is a
+  built-in field's, a word of the query language or a sort's; "Two choices can't have
+  the same name".
+- **Delete Field…** (7), an `AdwButtonRow` in the `destructive-action` style in a
+  group of its own at the foot, on a field that exists. A field no item has a value
+  for is deleted at once. Otherwise an `AdwAlertDialog` asks: "Delete “Medium”?",
+  "214 items lose their value for it. This can't be undone.", Cancel and Delete
+  (destructive) (8). Then the page pops and a toast says "“Medium” was deleted".
+- **A field deleted from elsewhere** while its page is open pops the page with the
+  same toast.
+
+#### Where fields show
+
+- [The details](#details) and [the details of a selection](#the-details-of-a-selection)
+  leave out a hidden built-in field's row and list the custom fields in the
+  library's order. A row leaves while it is being edited only once its edit is saved
+  or thrown away.
+- [View Options](#view-options) leaves a hidden field out of Sort, but for the one
+  the place is in, and lists the custom fields in the library's order. This changes
+  "nothing left out" there for hidden fields alone.
+- [Suggestions](#suggestions) leave a hidden field's key and values out.
+
+#### Fields in a narrow window
+
+([fields-narrow](mockups/gnome/fields-narrow.png)) The pages fill the window with the
+rest of Library Settings. A row's drag handle stays; with no pointer, the keys move
+it.
 
 ### Library Settings in a narrow window
 
@@ -5810,6 +5909,8 @@ desktop.
   `AdwPreferencesDialog` with five pushed pages and its toasts over a pushed page; an
   `AdwEntryRow`'s apply button beside the `error` style; an `AdwExpanderRow` with two
   buttons at its end; and an `AdwBanner` inside a preferences dialog's page.
+- Of [Fields](#fields), designed and not built: a drag to reorder rows inside an
+  `AdwPreferencesGroup` in a dialog, and an `AdwEntryRow` that is also a drag source.
 - Of [layouts](#layouts), designed and not built, nothing has been seen: whether
   eight `GstPlay` players with `gtk4paintablesink` play at once without stutter on
   the owner's computer, and what to do when they do not; whether a widget's

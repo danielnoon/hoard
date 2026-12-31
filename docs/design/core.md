@@ -2760,6 +2760,77 @@ pub trait InviteObserver: Send + Sync {
   `GET /api/sharing`'s, read by `sharing_addresses(observer)`, a `ListObserver` list
   of strings.
 
+### Fields
+
+Designed for every app by `design-gnome-fields` on 2026-12-30
+([interaction.md](interaction.md#fields)), and **not built**. What it asks of the
+library is in [server.md](server.md#managing-fields).
+
+```rust
+pub enum FieldType { Text, Number, Date, Url, Choice, YesNo, Other { name: String } }
+
+pub struct FieldRow {
+    pub id: i64,
+    pub name: String,
+    pub key: String,
+    pub field_type: FieldType,
+}
+
+pub struct ChoiceRow { pub id: i64, pub name: String, pub value_count: u64 }
+
+pub struct FieldDetail {
+    pub row: FieldRow,
+    pub choices: Vec<ChoiceRow>,
+    /// Items with a value: the type changes only at zero.
+    pub value_count: u64,
+}
+
+pub struct NewField { pub name: String, pub key: String, pub field_type: FieldType, pub choices: Vec<String> }
+
+pub enum FieldFailure {
+    NoAnswer, NotAllowed, Gone,
+    NameTaken, KeyTaken, KeyRefused, NameRefused, ChoiceTaken,
+    InUse { items: u64 },
+    Failed,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// The custom fields in the library's order and the hidden built-in keys; read
+    /// again at `fields_changed`.
+    pub fn field_list(&self, observer: Arc<dyn ListObserver>) -> Arc<FieldList>;
+    pub async fn field(&self, id: i64) -> Result<FieldDetail, FieldFailure>;
+    /// The key New Field proposes for a name.
+    pub fn key_for(&self, name: String) -> String;
+    pub async fn add_field(&self, field: NewField) -> Result<FieldRow, FieldFailure>;
+    pub async fn rename_field(&self, id: i64, name: String) -> Result<(), FieldFailure>;
+    pub async fn set_field_key(&self, id: i64, key: String) -> Result<(), FieldFailure>;
+    pub async fn set_field_type(&self, id: i64, field_type: FieldType) -> Result<(), FieldFailure>;
+    /// Before another field, or last.
+    pub async fn move_field(&self, id: i64, before: Option<i64>) -> Result<(), FieldFailure>;
+    pub async fn delete_field(&self, id: i64) -> Result<(), FieldFailure>;
+    pub async fn add_choice(&self, field: i64, name: String) -> Result<(), FieldFailure>;
+    pub async fn rename_choice(&self, field: i64, choice: i64, name: String) -> Result<(), FieldFailure>;
+    pub async fn order_choices(&self, field: i64, choices: Vec<i64>) -> Result<(), FieldFailure>;
+    pub async fn remove_choice(&self, field: i64, choice: i64) -> Result<(), FieldFailure>;
+    pub async fn set_hidden(&self, key: String, hidden: bool) -> Result<(), FieldFailure>;
+}
+```
+
+- `FieldList` has `state()`, `rows()`, `hidden()` and `reload()`.
+- **`key_for`** lowercases the name and turns each run of characters a query cannot
+  write (`hoard_query::is_valid_key`) into one `_`, with none at the ends; a result
+  that is a built-in key, a query keyword or a sort word gets `_field` after it. The
+  library still decides: a key it refuses is `KeyRefused`, one another field has
+  `KeyTaken`.
+- **Hidden fields are left out by the core**, so each app need not: the details'
+  rows ([Editing an item](#editing-an-item)) and a selection's, the orders a grid
+  offers, but for the one in force, and the suggestions of keys and values. A typed
+  query is parsed as before. The details, grids and suggestions already read again
+  at `fields_changed`, and read the hidden list with the fields.
+- **The order** needs nothing new of them: they list custom fields "as `GET
+  /api/fields` orders them".
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.

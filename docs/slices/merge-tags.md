@@ -93,6 +93,14 @@ being built). Built, measured and documented; every acceptance check passes. One
 statement departs from step 2: the pairs are written by item, then `added_at`, then tag
 ID, which keeps the same pairs and took 2.6 s where by date alone took 4.6 s.
 
+Checked by the orchestrator, 2026-12-31: `merging_tags` (6) and the unit test pass;
+`hoard-dev tags-merge` on a scratch server merged two tags, one with a child, and was
+refused for `into` itself (400) and a tag that is gone (404); scope and documents match
+the plan. Open: the full check on `737bb9aa` (run 53051415967) and the review.
+
+For "Not verified": no merge that names 100,000 different tags was run; the orchestrator
+did not repeat the measurements of the merges.
+
 ## Next step
 
-The review.
+The review's findings, then the close-out.

@@ -2704,7 +2704,8 @@ needing `edit_items`:
   it cannot come to differ from what the grid showed, also when the grid is of `into` or
   `out_of`. A smart collection's default is its saved sort. `order` has no `until`: it is
   the grid as it stands.
-- **A stale `order` does not refuse a filing** of `items` (owner, 2026-12-31): the grid it
+- **A stale `order` does not refuse a filing** of `items` ([decision
+  0212](../decisions/0212-items-picked-by-hand-are-filed-though-their-grid-changed.md)): the grid it
   names says only in what order they land. One the library cannot read holds none of
   them, so they are added by their IDs: a tag or a collection that is no more, a smart
   collection whose query is another by now, one of another kind than named, a search that

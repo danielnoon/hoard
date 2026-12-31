@@ -208,22 +208,13 @@ For "Not verified": the four of "Not seen" above, right-to-left, the dark style,
 a grid of more than 42 items, and 2bc80123 in the running app.
 To file: a resize across the sidebar's breakpoint moves the focus out of the grid.
 
+Fix round after the review, 2026-12-31: its three items are done (the drag threshold compared
+as doubles, the second press claimed for the primary button alone, the two passages of
+gnome-screens.md). The crate's tests and clippy pass; not run again in the app.
+
 ## Next step
 
-Fix round after the review, for the implementer, in one commit (not reviewed again):
-
-1. `grid/tile.rs`, the tile's `GtkGestureDrag`: it truncates the offset to whole pixels before
-   `drag_check_threshold`, while the view's rubber band compares doubles, so an offset of 8.4
-   starts a band from a tile. Compare the doubles with `gtk-dnd-drag-threshold`, strictly
-   greater on either axis as GTK does, in a pure function tested at 8.0, 8.4, 9.0 and negatives.
-2. `grid/tile.rs`, `connect_pressed`: claim the second press for the primary button alone, if
-   GTK's own `activate` is the primary button's alone (check `gtklistfactorywidget.c`).
-3. `gnome-screens.md`, "Selecting": who may select is, as built, who may triage, edit or delete
-   for good; reshaping joins when the core has that ability. In "Findings this rests on": a band
-   that starts on the first pixel row under a row of tiles takes that row in (GTK's own `<`),
-   and the drag threshold is compared as doubles.
-
-Then CI on the pushed head, and close.
+CI on the pushed head, then close.
 
 Not fixed here: a selection begun while a search is still being answered ends when the results
 arrive (a choice of behaviour: an issue); a touch drag in a grid too short to scroll may start a

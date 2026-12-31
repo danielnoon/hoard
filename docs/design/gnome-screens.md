@@ -2369,9 +2369,9 @@ a source.
 The selection is the core's ([core.md](core.md#a-selection)): the grid view's
 `GtkSelectionModel` is the app's own, holds nothing, and answers GTK from the core's
 grid ([gnome.md](gnome.md#grid)). Everything below is offered to someone who may act
-on a selection, which as designed here means someone who may triage, may edit items or may reshape
-(an editor or an admin, who may do all three); for a viewer none of it shows and none of
-its keys does anything.
+on a selection: someone who may triage, may edit items or may delete for good, as built
+(`selection::may_select`). Someone who may reshape joins them when the core has that
+ability (not built). For a viewer none of it shows and none of its keys does anything.
 
 ### Entering and leaving
 
@@ -6720,8 +6720,15 @@ not at a 4.24 tag. Nothing was run.
   Ctrl or Shift to change it. It then focuses the one selected tile if there is just one.
 - It goes by the tiles' cells, a margin of the tile's own included, and leaves out the
   view's `border-spacing`. Released in the room after the last tile, it can name
-  positions past the end of the list.
-- A double-click on a tile emits the view's `activate` at the second press, as Enter does.
+  positions past the end of the list. One that starts on the first row of pixels under a
+  row of tiles takes that row in: GTK passes over a row only when it ends before the
+  band's top by `<`, not `<=` (`gtk_grid_view_get_items_in_rect`).
+- It begins once the pointer has moved more than `gtk-dnd-drag-threshold` (8) on either axis,
+  compared as doubles (`gtk_drag_check_threshold_double`, which is not public). The public
+  `gtk_drag_check_threshold` takes whole pixels, so the tile compares by itself
+  (`tile::is_drag`).
+- A double-click of the primary button on a tile emits the view's `activate` at the second
+  press, as Enter does; one of another button does not.
 
 **Icons**
 

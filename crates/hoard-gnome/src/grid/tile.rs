@@ -432,6 +432,14 @@ fn click(
     }
 }
 
+/// Whether a press that has moved by `x` and `y` is a drag, compared as the view's rubber
+/// band does. `gtk_drag_check_threshold` takes whole pixels, so that a band could begin on
+/// a tile in the fraction it leaves out.
+fn is_drag(x: f64, y: f64, threshold: i32) -> bool {
+    let threshold = f64::from(threshold);
+    x.abs() > threshold || y.abs() > threshold
+}
+
 /// What a grid does at its tiles' presses.
 pub struct TileEvents {
     /// The primary or the middle button went down on a tile, before the view has moved
@@ -487,9 +495,10 @@ pub fn factory(
             move |clicks, presses, _, _| {
                 if presses == 1 {
                     (events.pressed)();
-                } else if selecting.allowed.get() {
-                    // The view would activate the tile at a double-click, which does
-                    // nothing more than a click.
+                } else if selecting.allowed.get() && clicks.current_button() == gdk::BUTTON_PRIMARY
+                {
+                    // The view would activate the tile at a double-click, which is the
+                    // primary button's alone and does nothing more than a click.
                     clicks.set_state(gtk::EventSequenceState::Claimed);
                 }
             }
@@ -526,7 +535,7 @@ pub fn factory(
                 if !touch
                     && selecting.allowed.get()
                     && (tile.upgrade())
-                        .is_some_and(|tile| tile.drag_check_threshold(0, 0, x as i32, y as i32))
+                        .is_some_and(|tile| is_drag(x, y, tile.settings().gtk_dnd_drag_threshold()))
                 {
                     drag.set_state(gtk::EventSequenceState::Claimed);
                 }
@@ -656,6 +665,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_drag_begins_past_the_threshold_in_fractions_of_a_pixel() {
+        for (offset, drag) in [(0.0, false), (8.0, false), (8.4, true), (9.0, true)] {
+            for offset in [offset, -offset] {
+                assert_eq!(is_drag(offset, 0.0, 8), drag, "{offset} across");
+                assert_eq!(is_drag(0.0, offset, 8), drag, "{offset} down");
+            }
+        }
+        // Each axis by itself, not the distance.
+        assert!(!is_drag(8.0, 8.0, 8));
     }
 
     #[test]

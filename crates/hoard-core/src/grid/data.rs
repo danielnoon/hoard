@@ -7,6 +7,7 @@ use std::sync::Weak;
 use hoard_api::{ItemId, Place as ApiPlace, Sort};
 
 use super::departed::{Departed, Out};
+use super::placing::Placing;
 use super::records::{
     EmptyKind, GridFailure, GridOrder, GridState, GridStatus, SearchAnswer, Tile,
     sortable as sortable_fields,
@@ -181,9 +182,12 @@ pub(super) struct Data {
     /// The items that left the grid under an open viewer, by their position among the
     /// items, which they keep.
     pub departed: BTreeMap<u64, Departed>,
-    /// Counts the departures, the returns and the moves of the departed: a read of items
-    /// asked for before the latest was asked for at the wrong offset.
+    /// Counts the departures, the returns and the moves of the departed, and the times tiles
+    /// moved by hand were put back: a read of items asked for before the latest was asked
+    /// for at the wrong offset.
     pub departures: u64,
+    /// The reorders by hand not answered yet.
+    pub placing: Placing,
     /// A change over a selection, or the end of a `purge` job, came while a viewer was open:
     /// the grid is read again once the last is closed.
     pub catch_up: bool,
@@ -308,6 +312,7 @@ impl Data {
             after_install: AfterInstall::default(),
             departed: BTreeMap::new(),
             departures: 0,
+            placing: Placing::default(),
             catch_up: false,
             sees_sensitive: false,
             commands: HashMap::new(),
@@ -351,6 +356,7 @@ impl Data {
     /// unless `keep_tiles` is false, which clears the tiles.
     pub(super) fn begin_generation(&mut self, keep_tiles: bool) {
         self.keep_or_forget_departed(keep_tiles);
+        self.placing.overtaken();
         self.generation += 1;
         self.reload_pending = false;
         self.connects_at_read = self.connects;
@@ -582,7 +588,8 @@ impl Data {
                 if list.in_flight.contains(&page)
                     || (!list.learned && !list.in_flight.is_empty())
                     || list.failed.contains_key(&page)
-                    || (kind == ListKind::Items && waiting.contains(&page))
+                    || (kind == ListKind::Items
+                        && (self.placing.waits() || waiting.contains(&page)))
                     || (list.fresh(page) && !refreshing)
                 {
                     continue;

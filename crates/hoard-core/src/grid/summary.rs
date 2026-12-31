@@ -265,7 +265,10 @@ impl Inner {
                 }
             },
         };
-        let summary = match Selected::new(read.names, self).selection().await {
+        let summary = match Selected::new(read.names, self, self.place())
+            .selection()
+            .await
+        {
             Ok(of) => {
                 let answer = self.client.summarise_items(SummaryRequest { of }).await;
                 answer.map_err(GridFailure::from)

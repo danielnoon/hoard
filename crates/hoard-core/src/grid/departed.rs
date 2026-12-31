@@ -135,6 +135,7 @@ impl Data {
                 .values_mut()
                 .map(|departed| &mut departed.tile),
         );
+        let tiles = tiles.chain(self.placing.kept_tiles());
         let mut changed = false;
         for tile in tiles {
             changed |= tile.readdress(client);
@@ -872,6 +873,8 @@ impl Data {
         if self.departed.is_empty() {
             if catch_up {
                 self.apply(Reaction::ReloadNow, None);
+            } else {
+                self.put_back();
             }
             return;
         }

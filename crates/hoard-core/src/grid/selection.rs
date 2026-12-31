@@ -405,9 +405,9 @@ impl Unread {
 
 /// A loaded tile a call names.
 #[derive(Debug, Clone, Copy)]
-struct Picked {
-    at: u64,
-    id: ItemId,
+pub(super) struct Picked {
+    pub at: u64,
+    pub id: ItemId,
     sensitive: bool,
 }
 
@@ -784,11 +784,11 @@ impl Selected {
 }
 
 impl Selected {
-    pub(super) fn new(names: Names, grid: &Arc<Inner>) -> Selected {
+    pub(super) fn new(names: Names, grid: &Arc<Inner>, place: Place) -> Selected {
         Selected {
             names,
             library: (grid.library.clone(), grid.device),
-            reader: grid.reader(),
+            reader: grid.reader(place),
             grid: Arc::downgrade(grid),
         }
     }
@@ -804,6 +804,37 @@ impl Selected {
             r#in: self.reader.within(of),
             sort: of.sort.clone(),
         })
+    }
+
+    /// Whether it was made in a grid of `place` that showed no search.
+    pub(super) fn made_in(&self, place: Place) -> bool {
+        let searched = |of: &EverythingOf| of.search.is_some();
+        self.reader.place == place && !self.names.shown.as_ref().is_some_and(searched)
+    }
+
+    pub(super) fn is_everything(&self) -> bool {
+        self.names.everything.is_some()
+    }
+
+    /// Whether it names the item, as [`Selected::holds`] says.
+    pub(super) fn names(&self, item: ItemId) -> bool {
+        self.names.holds(item)
+    }
+
+    /// How many items it names; `None` while a range of it is not read.
+    pub(super) fn known(&self) -> Option<usize> {
+        let mut unread = self.names.unread.iter();
+        (unread.all(|range| range.answer.get().is_some())).then(|| self.names.listed().len())
+    }
+
+    /// The items named one by one, as [`Selected::selection`] gives them.
+    pub(super) async fn items(&self) -> Result<Vec<ItemId>, StateError> {
+        match self.selection().await? {
+            ApiSelection::Items(items) => Ok(items),
+            ApiSelection::All(_) => Err(StateError::Failed {
+                detail: "everything is selected".into(),
+            }),
+        }
     }
 
     /// Whether it is of more IDs than a request can name.
@@ -968,6 +999,12 @@ impl Data {
             .collect()
     }
 
+    /// Whether everything is selected, less fewer items than there are.
+    pub(super) fn selects_everything(&self) -> bool {
+        let total = self.library_total().unwrap_or(0);
+        (self.selection.as_ref()).is_some_and(|s| s.everything && s.count(total) > 0)
+    }
+
     /// `None` with nothing selected, and for everything until the grid was read once.
     pub(super) fn selected(&self) -> Option<Names> {
         let selection = self.selection.as_ref()?;
@@ -1014,7 +1051,7 @@ impl Data {
     }
 
     /// The items loaded at the positions `span`, in order, without the departed.
-    fn loaded_in(&self, span: Range<u64>) -> impl Iterator<Item = Picked> {
+    pub(super) fn loaded_in(&self, span: Range<u64>) -> impl Iterator<Item = Picked> {
         let last = span.end.saturating_sub(1).max(span.start);
         let pages = (span.start / PAGE) as u32..=(last / PAGE) as u32;
         (self.items.pages.range(pages))

@@ -16,7 +16,7 @@ use std::task::Poll;
 
 use hoard_api::{
     CollectionsQuery, DeviceChange, GridQuery, ItemId, ItemsDeletion, NewCollection,
-    Place as ApiPlace, Selection, SelectionChange, ServerEvent,
+    Place as ApiPlace, Refile, Selection, SelectionChange, ServerEvent,
 };
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Sleep;
@@ -40,6 +40,7 @@ pub use crate::states::{StateChange, StateError};
 use emptying::Emptying;
 pub(crate) use emptying::PURGE;
 pub use filing::{Filed, Filing, FilingError};
+pub(crate) use filing::{MoveItems, file_before, reorder};
 pub use records::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
     ShellCollectionKind, ShellConnection, ShellError, ShellState, TrashEmptying,
@@ -858,7 +859,7 @@ impl ShellModel {
                 Selection::Items(_) => of.order(),
                 Selection::All(_) => None,
             };
-            filing::file(&states, told, client, filing, selection, order).await
+            filing::file(&states, told, client, filing, None, selection, order).await
         });
         Ok(Arc::new(answer_of(wait).await?))
     }
@@ -871,7 +872,7 @@ impl ShellModel {
         let (states, told) = (self.inner.shared.states.clone(), library.clone());
         let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
             let of = Selection::Items(vec![item]);
-            filing::file(&states, told, client, filing, of, None).await
+            filing::file(&states, told, client, filing, None, of, None).await
         });
         Ok(Arc::new(answer_of(wait).await?))
     }
@@ -884,7 +885,7 @@ impl ShellModel {
                 detail: "the library answered nothing to reverse the filing by".into(),
             });
         };
-        if filed.count() == 0 {
+        if refile == Refile::default() {
             return Ok(0);
         }
         let (library, client) = filed.library();

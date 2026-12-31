@@ -8,6 +8,7 @@
 //! new order is dropped. The grid subscribes to the library's shared event stream and
 //! reads again, or says the place may have changed, as [`data::react`] decides.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -24,23 +25,25 @@ use crate::listener::{ListenerError, Listeners};
 use crate::query::{QueryState, TextUnits};
 use crate::route::Passed;
 use crate::runtime::{Core, Task};
-use crate::shell::{PURGE, Place, ShellCollectionKind};
-use crate::states::{self, SelectionChanged, StateError};
+use crate::shell::{self, Filed, FilingError, PURGE, Place, ShellCollectionKind};
+use crate::states::{self, SelectionChanged, StateError, answer_of};
 use crate::viewer::ItemViewer;
 
 mod data;
 mod departed;
+mod placing;
 mod records;
 mod search;
 mod selection;
 mod summary;
 
-use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, Step, react_to_reset, same_tiles};
+use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, react_to_reset, same_tiles};
+use placing::{Ended, refused};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, Held, ItemKind, PathStep, RecentSearch, Run, SearchAnswer, SearchView,
     SelectedSensitive, SelectionSize, SelectionState, SelectionSummary, SelectionSummaryState,
-    SortField, SortKind, SortValue, SummaryField, Thumbnails, Tile,
+    SortField, SortKind, SortValue, Step, SummaryField, Thumbnails, Tile,
 };
 use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
 pub use selection::Selected;
@@ -509,10 +512,10 @@ impl Inner {
     }
 
     /// What reads the items of a range, in this grid's place.
-    fn reader(&self) -> RangeReader {
+    fn reader(&self, place: Place) -> RangeReader {
         RangeReader {
             client: self.client.clone(),
-            place: self.place(),
+            place,
             utc_offset: self.utc_offset.clamp(-1080, 1080),
         }
     }
@@ -520,7 +523,7 @@ impl Inner {
     /// Reads the items of a range of the selection, for as long as something waits for it.
     async fn run_range(self: Arc<Self>, range: Weak<RangeRead>) {
         let stopped = || self.stopped.load(Ordering::SeqCst);
-        let end = self.reader().read(&range, stopped).await;
+        let end = self.reader(self.place()).read(&range, stopped).await;
         if !stopped() {
             self.mutate(|data| data.range_read(&range, end));
         }
@@ -531,6 +534,123 @@ impl Inner {
         if !self.stopped.load(Ordering::SeqCst) {
             self.mutate(|data| data.range_ended(read, end));
         }
+    }
+
+    /// Takes a reorder of the grid's items by hand: the loaded ones at `moved`, in order,
+    /// are shown at `target`, where that is known, and those `items` gives are sent. Called
+    /// with the grid's lock held, so that reorders are sent in the order they are shown.
+    fn reorder(
+        self: &Arc<Self>,
+        data: &mut Data,
+        (moved, target): (&[u64], Option<u64>),
+        (collection, to): (i64, shell::MoveItems),
+        items: impl Future<Output = Result<Vec<ItemId>, StateError>> + Send + 'static,
+    ) -> states::Answer<Filed, FilingError> {
+        data.reorder_taken(moved, target);
+        let mut taken = Reorder {
+            grid: Arc::downgrade(self),
+            end: Ended::Failed,
+        };
+        let library = (self.library.clone(), self.device);
+        let (states, client) = (self.shared.states.clone(), self.client.clone());
+        let told = library.clone();
+        self.shared
+            .states
+            .take_over(&self.core, library, async move {
+                let done = match items.await {
+                    Ok(items) => shell::reorder(&states, told, client, collection, items, to).await,
+                    Err(error) => Err(error.into()),
+                };
+                taken.end = match &done {
+                    Err(FilingError::NoAnswer { .. }) => Ended::NoAnswer,
+                    _ => Ended::Answered,
+                };
+                // Before the call is answered.
+                drop(taken);
+                done
+            })
+    }
+
+    fn place_items(
+        self: &Arc<Self>,
+        of: Arc<Selected>,
+        before: Option<u64>,
+        out_of: Option<i64>,
+    ) -> Result<states::Answer<Filed, FilingError>, FilingError> {
+        let library = (self.library.clone(), self.device);
+        self.mutate(|data| {
+            let into = data.placeable()?;
+            let before = before.map(|at| data.item_at(at)).transpose()?;
+            if of.library().0 != library {
+                return Err(refused("the selection is of another library"));
+            }
+            if of.is_everything() {
+                return Err(refused("everything is selected"));
+            }
+            if out_of == Some(into) {
+                return Err(refused("it is the collection they are put in"));
+            }
+            if of.too_many() {
+                return Err(FilingError::TooMany);
+            }
+            let item = before.map(|(_, item)| item);
+            if of.made_in(data.place()) {
+                if out_of.is_some() {
+                    return Err(refused("the items are of this collection"));
+                }
+                let moved = data.loaded_of(|item| of.names(item));
+                let target = before.map(|(at, _)| at).or(data.items.total);
+                let to = shell::MoveItems::Before(item);
+                let items = async move { of.items().await };
+                return Ok(self.reorder(data, (&moved, target), (into, to), items));
+            }
+            let (states, client) = (self.shared.states.clone(), self.client.clone());
+            let (told, grid) = (library.clone(), Arc::downgrade(self));
+            let taken = self
+                .shared
+                .states
+                .take_over(&self.core, library, async move {
+                    let done = shell::file_before(&states, told, client, &of, into, out_of, item);
+                    let done = done.await;
+                    if matches!(done, Err(FilingError::NoAnswer { .. }))
+                        && let Some(grid) = grid.upgrade()
+                    {
+                        // The library may have made it.
+                        grid.mutate(|data| data.state.may_have_changed = true);
+                    }
+                    done
+                });
+            Ok(taken)
+        })
+    }
+
+    fn step_items(
+        self: &Arc<Self>,
+        position: u64,
+        step: Step,
+    ) -> Result<states::Answer<Filed, FilingError>, FilingError> {
+        let place = self.place();
+        self.mutate(|data| {
+            let collection = data.placeable()?;
+            if data.selects_everything() {
+                return Err(refused("everything is selected"));
+            }
+            let to = (collection, shell::MoveItems::Step(step));
+            let Some(names) = data.selected() else {
+                let (at, item) = data.item_at(position)?;
+                let target = data.step_target(&[at], true, step);
+                let items = std::future::ready(Ok(vec![item]));
+                return Ok(self.reorder(data, (&[at], target), to, items));
+            };
+            let of = Selected::new(names, self, place);
+            if of.too_many() {
+                return Err(FilingError::TooMany);
+            }
+            let moved = data.loaded_of(|item| of.names(item));
+            let target = data.step_target(&moved, of.known() == Some(moved.len()), step);
+            let items = async move { of.items().await };
+            Ok(self.reorder(data, (&moved, target), to, items))
+        })
     }
 
     /// Reads the search set again from its first read, apart from the generation; what
@@ -725,6 +845,23 @@ impl Inner {
     }
 }
 
+/// A reorder by hand that is out, which tells its grid how it ended when it is dropped.
+struct Reorder {
+    grid: Weak<Inner>,
+    end: Ended,
+}
+
+impl Drop for Reorder {
+    fn drop(&mut self) {
+        if let Some(grid) = self.grid.upgrade() {
+            // It may be unwinding already: a second panic would end the app.
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                grid.mutate(|data| data.reorder_ended(self.end));
+            }));
+        }
+    }
+}
+
 impl states::Observer for Inner {
     fn taken(self: Arc<Self>, library: &(String, i64), item: ItemId, change: states::Change) {
         if self.follows(library) {
@@ -799,7 +936,7 @@ impl Data {
     /// Begins the reload that waited for the first reads, once they have answered or
     /// failed, and brings the state up to date: what follows every change.
     fn follow_up(&mut self) {
-        if self.reload_pending && !self.learning() {
+        if self.reload_pending && !self.learning() && !self.placing.waits() {
             self.begin_generation_keeping_failure(true);
         }
         self.derive();
@@ -827,6 +964,8 @@ impl Data {
             Reaction::ReloadNow if !self.viewers.is_empty() => {
                 self.state.may_have_changed = true;
             }
+            // Nor while a reorder by hand is out, whose end reads the grid again.
+            Reaction::ReloadNow if self.placing.waits() => self.reload_pending = true,
             // While the first reads are out, one more reload waits for them.
             Reaction::ReloadNow if self.learning() => self.reload_pending = true,
             Reaction::ReloadNow => self.begin_generation_keeping_failure(true),
@@ -841,7 +980,7 @@ impl Data {
 
     /// Takes the answer of this generation's read of the place.
     fn info_answered(&mut self, info: Result<Info, ClientError>) -> Option<Forget> {
-        self.info = Step::Done;
+        self.info = data::Step::Done;
         match info {
             Ok(info) => {
                 self.state.name = Some(info.name);
@@ -864,7 +1003,7 @@ impl Data {
     /// Takes the answer of this generation's read of the fields. The built-in keys stay
     /// if they could not be read.
     fn fields_answered(&mut self, fields: Result<Vec<Field>, ClientError>) {
-        self.fields = Step::Done;
+        self.fields = data::Step::Done;
         match fields {
             Ok(fields) => self.state.sortable = records::sortable(&fields),
             Err(_) => self.place_stale = true,
@@ -963,6 +1102,13 @@ impl Data {
         // may be where an item that departed is back.
         if kind == ListKind::Items && self.refresh_again.remove(&page) && (loaded || watched) {
             self.refresh.insert(page);
+        }
+        if kind == ListKind::Items && self.placing.waits() {
+            // Asked for before a reorder by hand: read again once that is answered.
+            if refreshing {
+                self.refresh.insert(page);
+            }
+            return None;
         }
         let answer = match answer {
             Ok(answer) => answer,
@@ -1383,7 +1529,32 @@ impl GridModel {
     /// The selection as it stands, to act on. `None` with nothing selected.
     pub fn selected(&self) -> Option<Arc<Selected>> {
         let names = self.inner.data.lock().expect("grid lock").selected()?;
-        Some(Arc::new(Selected::new(names, &self.inner)))
+        let place = self.inner.place();
+        Some(Arc::new(Selected::new(names, &self.inner, place)))
+    }
+
+    /// In a regular collection's grid, in its own order and with no search, puts the items
+    /// of `of` before the item at `before`, or at the end. A selection of this grid is
+    /// moved there, side by side, in the order it has: the loaded tiles show it at the call,
+    /// and go back where the library does not make it. One made elsewhere is filed there,
+    /// with `out_of` taken out of that collection too; those of its items already in this
+    /// collection stay where they are. `Refused` anywhere else, and for "everything".
+    pub async fn place_items(
+        &self,
+        of: Arc<Selected>,
+        before: Option<u64>,
+        out_of: Option<i64>,
+    ) -> Result<Arc<Filed>, FilingError> {
+        let wait = self.inner.place_items(of, before, out_of)?;
+        Ok(Arc::new(answer_of(wait).await?))
+    }
+
+    /// Moves the selected items, or with none selected the item at `position`, one step in
+    /// the collection's own order, as `place_items` does. A step with nowhere to go changes
+    /// nothing.
+    pub async fn step_items(&self, position: u64, step: Step) -> Result<(), FilingError> {
+        let wait = self.inner.step_items(position, step)?;
+        answer_of(wait).await.map(|_| ())
     }
 
     /// Keeps `SelectionState::summary` current while `keep` is true: an app asks while it

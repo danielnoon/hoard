@@ -97,8 +97,9 @@ says otherwise.
 
 ## State
 
-Approved by the owner, 2026-12-31. Not begun.
+In progress, 2026-12-31. Steps 1 to 5 of the plan are in the code, with the pure tests of
+`grid/placing`. The tests against the server and the documents are to come.
 
 ## Next step
 
-The implementer begins at step 1 of the plan, tests first.
+`crates/hoard-core/tests/item_order.rs`, then core.md and interaction.md.

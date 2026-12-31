@@ -1,16 +1,18 @@
 //! Filing into collections: what a filing sends, what it answers and how it is undone
 //! (docs/design/core.md, "Collections").
 
+use std::collections::HashSet;
 use std::fmt;
 
 use hoard_api::{
-    CollectionId, ErrorCode, FileItems, GridOrder, ItemsChanged, PutItems, Refile, Selection,
-    SelectionChange, TakeItems, UnfileItems,
+    CollectionId, CollectionItemsChange, ErrorCode, FileItems, GridOrder, ItemId, ItemsChanged,
+    ItemsMove, PutItems, Refile, Selection, SelectionChange, TakeItems, UnfileItems,
 };
 
 use crate::api::{ApiClient, ClientError};
+use crate::grid::{Selected, Step};
 use crate::http::HttpError;
-use crate::states::{ItemStates, Library, StateError};
+use crate::states::{ItemStates, Library, SelectionChanged, StateError};
 
 /// Where a filing puts items, and takes them from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -46,7 +48,8 @@ pub enum FilingError {
     TooMany,
     /// `result_changed`: "everything" in a smart collection whose query is another now.
     ResultChanged,
-    /// A 400: a collection that takes no filing, or the library refused it.
+    /// A 400: a collection that takes no filing, or the library refused it. For a reorder,
+    /// not where an order can be changed, with nothing sent.
     Refused { detail: String },
     /// Anything else.
     Failed { detail: String },
@@ -126,7 +129,7 @@ pub struct Filed {
 
 #[uniffi::export]
 impl Filed {
-    /// The items added, taken out or moved.
+    /// The items added, taken out or moved, without those renumbered to make room.
     pub fn count(&self) -> u64 {
         self.count
     }
@@ -148,9 +151,14 @@ impl Filed {
     }
 }
 
-/// The request that makes `filing` of the items `of`; `order` is the grid they are added in
-/// the order of.
-fn request(filing: Filing, of: Selection, order: Option<GridOrder>) -> SelectionChange {
+/// The request that makes `filing` of the items `of`, which are added `before` an item, or
+/// at the end; `order` is the grid they are added in the order of.
+fn request(
+    filing: Filing,
+    before: Option<ItemId>,
+    of: Selection,
+    order: Option<GridOrder>,
+) -> SelectionChange {
     let mut request = SelectionChange {
         of: Some(of),
         ..SelectionChange::default()
@@ -159,7 +167,7 @@ fn request(filing: Filing, of: Selection, order: Option<GridOrder>) -> Selection
         Some(FileItems {
             into: CollectionId(into),
             out_of: out_of.map(CollectionId),
-            before: None,
+            before,
             order,
         })
     };
@@ -175,7 +183,9 @@ fn request(filing: Filing, of: Selection, order: Option<GridOrder>) -> Selection
     request
 }
 
-/// What reverses `filing`, which did `done`; `None` where the library answered null.
+/// What reverses `filing`, which did `done`; `None` where the library answered null. Where
+/// it did so of the items renumbered alone, the order is put back and their positions are
+/// not.
 fn reverse(filing: Filing, done: ItemsChanged) -> Option<Refile> {
     if matches!(done.added, Some(None)) || matches!(done.taken, Some(None)) {
         return None;
@@ -187,17 +197,21 @@ fn reverse(filing: Filing, done: ItemsChanged) -> Option<Refile> {
     };
     let added = done.added.flatten().unwrap_or_default();
     let taken = done.taken.flatten().unwrap_or_default();
+    let moved = done.moved.flatten().unwrap_or_default();
+    let put = |collection: Option<i64>, was: Vec<_>| {
+        (collection.filter(|_| !was.is_empty())).map(|collection| PutItems {
+            collection: CollectionId(collection),
+            was,
+        })
+    };
     Some(Refile {
         take: into.filter(|_| !added.is_empty()).map(|into| TakeItems {
             collection: CollectionId(into),
             items: added,
         }),
-        put: (out_of.filter(|_| !taken.is_empty()))
-            .map(|out_of| PutItems {
-                collection: CollectionId(out_of),
-                was: taken,
-            })
+        put: [put(into, moved), put(out_of, taken)]
             .into_iter()
+            .flatten()
             .collect(),
     })
 }
@@ -208,16 +222,104 @@ pub(super) async fn file(
     library: Library,
     client: ApiClient,
     filing: Filing,
+    before: Option<ItemId>,
     of: Selection,
     order: Option<GridOrder>,
 ) -> Result<Filed, FilingError> {
-    let request = request(filing, of, order);
+    let request = request(filing, before, of, order);
     let done = super::selection::change(states, &library, &client, request).await?;
     Ok(Filed {
         library,
         client,
         count: done.count,
         undo: reverse(filing, done),
+    })
+}
+
+/// Files a selection of items made elsewhere into a collection, before one of its items or
+/// at its end, in the order its own grid shows, and out of another.
+pub(crate) async fn file_before(
+    states: &ItemStates,
+    library: Library,
+    client: ApiClient,
+    of: &Selected,
+    into: i64,
+    out_of: Option<i64>,
+    before: Option<ItemId>,
+) -> Result<Filed, FilingError> {
+    let filing = match out_of {
+        None => Filing::Add { into },
+        Some(out_of) => Filing::Move { into, out_of },
+    };
+    let (selection, order) = (of.selection().await?, of.order());
+    file(states, library, client, filing, before, selection, order).await
+}
+
+/// Where a reorder by hand puts items.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum MoveItems {
+    /// Before an item, or at the end.
+    Before(Option<ItemId>),
+    Step(Step),
+}
+
+/// Moves items within a collection, side by side in the order they have there, and tells
+/// the observers.
+pub(crate) async fn reorder(
+    states: &ItemStates,
+    library: Library,
+    client: ApiClient,
+    collection: i64,
+    items: Vec<ItemId>,
+    to: MoveItems,
+) -> Result<Filed, FilingError> {
+    let named: HashSet<ItemId> = items.iter().copied().collect();
+    let (before, to) = match to {
+        MoveItems::Before(before) => (before, None),
+        MoveItems::Step(step) => (None, Some(step.into())),
+    };
+    let change = CollectionItemsChange {
+        move_items: Some(ItemsMove {
+            items,
+            before,
+            keep: true,
+            to,
+        }),
+        ..CollectionItemsChange::default()
+    };
+    let id = CollectionId(collection);
+    let answer = client.change_collection_items(id, change).await;
+    // Every position changed: those of items renumbered to make room are not counted, and
+    // more than a request can name are answered as null.
+    let moved = answer.as_ref().ok().map(|done| match &done.moved {
+        Some(was) => (
+            was.len(),
+            was.iter().filter(|was| named.contains(&was.item)).count(),
+        ),
+        None => (named.len(), named.len()),
+    });
+    let done = moved.map(|(changed, _)| SelectionChanged {
+        count: changed as u64,
+        // No grid but the collection's own shows it.
+        items: Some(HashSet::new()),
+        collections: vec![collection],
+    });
+    states.selection_edited(&library, done.as_ref());
+    let undo = answer?.moved.map(|was| Refile {
+        put: (!was.is_empty())
+            .then_some(PutItems {
+                collection: id,
+                was,
+            })
+            .into_iter()
+            .collect(),
+        take: None,
+    });
+    Ok(Filed {
+        library,
+        client,
+        count: moved.map_or(0, |(_, count)| count as u64),
+        undo,
     })
 }
 

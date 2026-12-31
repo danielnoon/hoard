@@ -4,7 +4,8 @@
 use std::fmt;
 
 use hoard_api::{
-    BUILT_IN_KEYS, CollectionKind, ErrorCode, Field, FieldType, FieldValue, ItemId, Kind, Sort,
+    BUILT_IN_KEYS, CollectionKind, ErrorCode, Field, FieldType, FieldValue, ItemId, Kind, MoveTo,
+    Sort,
 };
 
 use crate::api::{ApiClient, ClientError, ThumbnailSize};
@@ -45,6 +46,28 @@ impl From<GridOrder> for Sort {
             GridOrder::Random { seed } => Sort::Random { seed },
             GridOrder::Collection => Sort::Collection,
             GridOrder::Trashed { descending } => Sort::Trashed { descending },
+        }
+    }
+}
+
+/// Where a step takes items in an order changed by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Step {
+    /// Before the item that precedes the first of them.
+    Earlier,
+    /// After the item that follows the last of them.
+    Later,
+    ToStart,
+    ToEnd,
+}
+
+impl From<Step> for MoveTo {
+    fn from(step: Step) -> MoveTo {
+        match step {
+            Step::Earlier => MoveTo::Earlier,
+            Step::Later => MoveTo::Later,
+            Step::ToStart => MoveTo::Start,
+            Step::ToEnd => MoveTo::End,
         }
     }
 }

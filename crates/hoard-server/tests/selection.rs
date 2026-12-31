@@ -1626,9 +1626,13 @@ async fn a_summary_says_what_a_selection_has_in_common() {
     let values: BTreeMap<_, _> = fields().into_iter().collect();
     let same = with(&|key| json!({"held": "same", "value": values[key][0]}));
 
+    let animal = made(&server, "/api/tags", json!({"name": "animal"})).await;
+    let insect = json!({"name": "insect", "parent": animal});
+    let insect = made(&server, "/api/tags", insect).await;
+    let ant = json!({"name": "ant", "parent": insect});
     let (zebra, ant, some) = (
         made(&server, "/api/tags", json!({"name": "Zebra"})).await,
-        made(&server, "/api/tags", json!({"name": "ant"})).await,
+        made(&server, "/api/tags", ant).await,
         made(&server, "/api/tags", json!({"name": "some"})).await,
     );
     let mut items = Vec::new();
@@ -1654,8 +1658,11 @@ async fn a_summary_says_what_a_selection_has_in_common() {
         let body = json!({"of": {"items": on}, "add_tag": tag});
         edited(&server, &seeing, body).await;
     }
-    let both = json!([{"id": ant, "name": "ant"}, {"id": zebra, "name": "Zebra"}]);
-    let three = json!([{"id": ant, "name": "ant"}, {"id": some, "name": "some"}, {"id": zebra, "name": "Zebra"}]);
+    let path = json!([{"id": animal, "name": "animal"}, {"id": insect, "name": "insect"}]);
+    let ant = json!({"id": ant, "name": "ant", "path": path});
+    let some = json!({"id": some, "name": "some", "path": []});
+    let zebra = json!({"id": zebra, "name": "Zebra", "path": []});
+    let (both, three) = (json!([ant, zebra]), json!([ant, some, zebra]));
     let gone = ItemId::from_bytes([9; 16]);
     let everything = json!({"all": {"in": {"place": "all"}, "until": 10}});
     let search = json!({"all": {"in": {"search": {"q": "zebra"}}, "until": 10}});

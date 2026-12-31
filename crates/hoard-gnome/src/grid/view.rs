@@ -1900,6 +1900,8 @@ mod tests {
             searchable: true,
             scoped_search: false,
             search: None,
+            selection: None,
+            unseen: false,
         };
         assert_eq!(PageKind::of(&state), collection(true));
         state.collection_kind = Some(ShellCollectionKind::Regular);

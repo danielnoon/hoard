@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use hoard_api::{AttachmentRole, Field, FieldType, FieldValue, Item};
+use hoard_api::{AttachmentRole, Field, FieldType, FieldValue, Item, TagId};
 
 use super::edit::link_of;
 
@@ -57,6 +57,8 @@ pub struct ViewerItem {
     pub in_inbox: Option<bool>,
     /// Whether the item is in the Trash; `None` until it is read.
     pub trashed: Option<bool>,
+    /// Whether the item is sensitive; `None` until it is read.
+    pub sensitive: Option<bool>,
 }
 
 impl ViewerItem {
@@ -149,6 +151,16 @@ pub struct DetailsTag {
     pub name: String,
     /// The ancestors from the root, nearest last.
     pub path: Vec<crate::grid::PathStep>,
+}
+
+impl DetailsTag {
+    pub(crate) fn new(id: TagId, name: &str, path: &[hoard_api::TagRef]) -> DetailsTag {
+        DetailsTag {
+            id: id.0,
+            name: name.to_owned(),
+            path: path.iter().map(path_step_tag).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -444,11 +456,7 @@ pub(super) fn read(item: &Item, client: &ApiClient, fields: &[Field]) -> Read {
         tags: item
             .tags
             .iter()
-            .map(|tag| DetailsTag {
-                id: tag.id.0,
-                name: tag.name.clone(),
-                path: tag.path.iter().map(path_step_tag).collect(),
-            })
+            .map(|tag| DetailsTag::new(tag.id, &tag.name, &tag.path))
             .collect(),
         collections: item
             .collections
@@ -510,78 +518,17 @@ fn path_step_collection(step: &hoard_api::CollectionRef) -> crate::grid::PathSte
 /// custom fields could not be read: each value is then typed from its JSON and cannot
 /// be edited.
 pub fn details_fields(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
-    let built_in =
-        |key: &str, kind: FieldKind, value: Option<DetailsValue>, editable| DetailsField {
-            key: key.to_owned(),
-            name: None,
-            kind,
-            link: None,
-            value,
-            editable,
-            choices: Vec::new(),
-        };
-    let mut out = vec![
-        built_in(
-            "rating",
-            FieldKind::Rating,
-            item.rating.map(|value| DetailsValue::Rating { value }),
-            true,
-        ),
-        built_in(
-            "artist",
-            FieldKind::Text,
-            item.artist
-                .clone()
-                .map(|value| DetailsValue::Text { value }),
-            true,
-        ),
-        built_in(
-            "album",
-            FieldKind::Text,
-            item.album.clone().map(|value| DetailsValue::Text { value }),
-            true,
-        ),
-        DetailsField {
-            link: item.source.as_deref().and_then(link_of),
-            ..built_in(
-                "source",
-                FieldKind::Text,
-                item.source
-                    .clone()
-                    .map(|value| DetailsValue::Text { value }),
-                true,
-            )
-        },
-        built_in(
-            "date",
-            FieldKind::Date,
-            item.content_at.map(|ms| DetailsValue::Date { ms }),
-            true,
-        ),
-    ];
-    for field in fields {
-        // A field of a type this build does not know is left out.
-        let Some(kind) = FieldKind::of(field.r#type) else {
-            continue;
-        };
-        let value = item
-            .fields
-            .iter()
-            .find(|value| value.key.eq_ignore_ascii_case(&field.key))
-            .and_then(|value| typed(field.r#type, &value.value));
-        out.push(DetailsField {
-            key: field.key.clone(),
-            name: Some(field.name.clone()),
-            kind,
-            link: match (&value, kind) {
-                (Some(value), FieldKind::Url) => link_of_value(value),
-                _ => None,
-            },
-            value,
-            editable: true,
-            choices: field.choices.iter().map(|c| c.name.clone()).collect(),
-        });
-    }
+    let text = |value: &Option<String>| value.clone().map(FieldValue::Text);
+    let mut out = settable_fields(fields, |key| match key {
+        "rating" => item.rating.map(|value| FieldValue::Integer(value.into())),
+        "artist" => text(&item.artist),
+        "album" => text(&item.album),
+        "source" => text(&item.source),
+        "date" => item.content_at.map(FieldValue::Integer),
+        custom => (item.fields.iter())
+            .find(|value| value.key.eq_ignore_ascii_case(custom))
+            .map(|value| value.value.clone()),
+    });
     // A value of a field not known, because the fields could not be read, is typed by
     // its JSON.
     for value in &item.fields {
@@ -611,14 +558,53 @@ pub fn details_fields(item: &Item, fields: &[Field]) -> Vec<DetailsField> {
         ("added", item.added_at, &item.added_by_name),
         ("changed", item.changed_at, &item.changed_by_name),
     ] {
-        out.push(built_in(
-            key,
-            FieldKind::Moment,
-            Some(DetailsValue::Moment { ms, by: by.clone() }),
-            false,
-        ));
+        out.push(DetailsField {
+            key: key.to_owned(),
+            name: None,
+            kind: FieldKind::Moment,
+            value: Some(DetailsValue::Moment { ms, by: by.clone() }),
+            editable: false,
+            choices: Vec::new(),
+            link: None,
+        });
     }
     out
+}
+
+/// The fields a person sets, but for the title and the description, in the order of the
+/// details: the built-in ones, then `fields`, the custom ones. `value` gives what is held
+/// for a key. A field of a type this build does not know is left out.
+pub(crate) fn settable_fields(
+    fields: &[Field],
+    value: impl Fn(&str) -> Option<FieldValue>,
+) -> Vec<DetailsField> {
+    let built_in = [
+        ("rating", FieldKind::Rating),
+        ("artist", FieldKind::Text),
+        ("album", FieldKind::Text),
+        ("source", FieldKind::Text),
+        ("date", FieldKind::Date),
+    ];
+    let built_in = built_in.map(|(key, kind)| (key, kind, None));
+    let custom = (fields.iter())
+        .filter_map(|field| Some((&*field.key, FieldKind::of(field.r#type)?, Some(field))));
+    (built_in.into_iter().chain(custom))
+        .map(|(key, kind, field)| {
+            let value = value(key).and_then(|value| typed(kind, &value));
+            let opens = key == "source" || kind == FieldKind::Url;
+            DetailsField {
+                key: key.to_owned(),
+                name: field.map(|field| field.name.clone()),
+                kind,
+                link: (value.as_ref().filter(|_| opens)).and_then(link_of_value),
+                value,
+                editable: true,
+                choices: (field.iter().flat_map(|field| &field.choices))
+                    .map(|choice| choice.name.clone())
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 /// The address a value opens: a text's or a web address's, by the rule of `link_of`.
@@ -643,22 +629,25 @@ fn untyped(value: &FieldValue) -> DetailsValue {
     }
 }
 
-/// A custom field's value as its type says; `None` for a value that is not of it.
-fn typed(r#type: FieldType, value: &FieldValue) -> Option<DetailsValue> {
-    Some(match (r#type, value) {
-        (FieldType::Text, FieldValue::Text(value)) => DetailsValue::Text {
+/// A field's value as its kind says; `None` for a value that is not of it.
+fn typed(kind: FieldKind, value: &FieldValue) -> Option<DetailsValue> {
+    Some(match (kind, value) {
+        (FieldKind::Text, FieldValue::Text(value)) => DetailsValue::Text {
             value: value.clone(),
         },
-        (FieldType::Url, FieldValue::Text(value)) => DetailsValue::Url {
+        (FieldKind::Url, FieldValue::Text(value)) => DetailsValue::Url {
             value: value.clone(),
         },
-        (FieldType::Number, FieldValue::Number(value)) => DetailsValue::Number { value: *value },
-        (FieldType::Number, FieldValue::Integer(value)) => DetailsValue::Number {
+        (FieldKind::Number, FieldValue::Number(value)) => DetailsValue::Number { value: *value },
+        (FieldKind::Number, FieldValue::Integer(value)) => DetailsValue::Number {
             value: *value as f64,
         },
-        (FieldType::Date, FieldValue::Integer(ms)) => DetailsValue::Date { ms: *ms },
-        (FieldType::YesNo, FieldValue::Bool(value)) => DetailsValue::YesNo { value: *value },
-        (FieldType::Choice, FieldValue::Text(name)) => DetailsValue::Choice { name: name.clone() },
+        (FieldKind::Rating, FieldValue::Integer(value)) => DetailsValue::Rating {
+            value: u8::try_from(*value).ok()?,
+        },
+        (FieldKind::Date, FieldValue::Integer(ms)) => DetailsValue::Date { ms: *ms },
+        (FieldKind::YesNo, FieldValue::Bool(value)) => DetailsValue::YesNo { value: *value },
+        (FieldKind::Choice, FieldValue::Text(name)) => DetailsValue::Choice { name: name.clone() },
         _ => return None,
     })
 }

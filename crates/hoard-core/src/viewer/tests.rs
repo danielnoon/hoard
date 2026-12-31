@@ -875,6 +875,11 @@ mod requests {
             format!("/api/items/{}", id())
         }
 
+        /// The path its edits are sent to.
+        fn fields() -> String {
+            format!("{}/fields", Fixture::path())
+        }
+
         fn reads(&self) -> usize {
             let read = format!("GET {}", Fixture::path());
             self.gate.log().iter().filter(|r| **r == read).count()
@@ -927,8 +932,10 @@ mod requests {
         let library = Fixture::new("panic").await;
         let (viewer, mut seen) = library.viewer();
         until(&mut seen, |s| s.status == ViewerStatus::Ready).await;
-        let path = format!("{}/fields", Fixture::path());
-        let edits = library.gate.hold(HttpMethod::Patch, &path, At::Send);
+        // It counts the reads made from here on.
+        let reads = (library.gate).hold(HttpMethod::Get, &Fixture::path(), At::Send);
+        reads.open();
+        let edits = (library.gate).hold(HttpMethod::Patch, &Fixture::fields(), At::Send);
         library.library.edit_panics.store(true, Ordering::SeqCst);
         // The second waits for its turn when the first panics.
         let both = async { tokio::join!(edit(&viewer, "First"), edit(&viewer, "Second")) };
@@ -949,7 +956,92 @@ mod requests {
         assert_eq!(edit(&viewer, "Later").await, Ok(()));
         assert_eq!(*library.library.title.lock().unwrap(), "Later");
         assert_eq!(title(&viewer.state()), Some("Later"));
+        // The read that follows the edits is begun by a task of its own.
+        reads.reached(1).await;
         assert!(library.reads() > 1, "read again");
+    }
+
+    #[tokio::test]
+    async fn an_edit_waits_for_a_command_over_a_selection_and_is_put_back_if_that_panics() {
+        let library = Fixture::new("over").await;
+        let (viewer, mut seen) = library.viewer();
+        until(&mut seen, |s| s.status == ViewerStatus::Ready).await;
+        let edits = library
+            .gate
+            .hold(HttpMethod::Patch, &Fixture::fields(), At::Send);
+        edits.open();
+        for (text, panics) in [("First", true), ("Second", false)] {
+            let before = library.library.title.lock().unwrap().clone();
+            let (go, wait) = oneshot::channel::<()>();
+            let inner = &viewer.inner;
+            let over = inner
+                .shared
+                .states
+                .take_over(&inner.core, inner.key.clone(), async move {
+                    wait.await.expect("the command is let go");
+                    Ok::<(), EditError>(())
+                });
+            let edited = edit(&viewer, text);
+            let released = async {
+                until(&mut seen, |s| title(s) == Some(text)).await;
+                // Another library's place, whose turn comes by a task started after the
+                // one that would have sent the edit.
+                let other = ("other".to_owned(), 1);
+                let mut later = inner.shared.states.take_place(&inner.core, other);
+                assert!(later.turn().await);
+                assert_eq!(*library.library.title.lock().unwrap(), before, "it waits");
+                if panics {
+                    drop(go);
+                } else {
+                    go.send(()).unwrap();
+                }
+            };
+            let (edited, ()) = tokio::join!(edited, released);
+            drop(over);
+            let now = library.library.title.lock().unwrap().clone();
+            if panics {
+                assert!(
+                    matches!(edited, Err(EditError::Failed { .. })),
+                    "{edited:?}"
+                );
+                assert_eq!(now, before, "it was not sent");
+                assert_eq!(title(&viewer.state()), Some(&*before), "put back");
+            } else {
+                assert_eq!((edited, &*now), (Ok(()), text));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edit_of_a_viewer_whose_lock_is_poisoned_leaves_its_place() {
+        let library = Fixture::new("poisoned").await;
+        let (viewer, mut seen) = library.viewer();
+        until(&mut seen, |s| s.status == ViewerStatus::Ready).await;
+        let edits = (library.gate).hold(HttpMethod::Patch, &Fixture::fields(), At::Send);
+        let inner = viewer.inner.clone();
+        let over = async {
+            edits.reached(1).await;
+            let poisons = inner.clone();
+            let poisoned = std::thread::spawn(move || {
+                let _data = poisons.data.lock();
+                panic!("with the lock held");
+            });
+            assert!(poisoned.join().is_err());
+            edits.open();
+            let states = &inner.shared.states;
+            let over = states.take_over(&inner.core, inner.key.clone(), async {
+                Ok::<(), EditError>(())
+            });
+            crate::states::answer_of(over).await
+        };
+        let both = async { tokio::join!(edit(&viewer, "Mine"), over) };
+        let both = tokio::time::timeout(HANG, both).await;
+        let (edited, over) = both.expect("the edit left its place");
+        assert!(
+            matches!(edited, Err(EditError::Failed { .. })),
+            "{edited:?}"
+        );
+        assert_eq!(over, Ok(()));
     }
 
     #[tokio::test]

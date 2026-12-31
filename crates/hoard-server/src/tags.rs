@@ -778,8 +778,14 @@ pub fn of_item_with_paths(
     connection: &Connection,
     item: ItemId,
 ) -> rusqlite::Result<Vec<hoard_api::ItemTag>> {
-    of_item(connection, item)?
-        .into_iter()
+    with_paths(connection, of_item(connection, item)?)
+}
+
+fn with_paths(
+    connection: &Connection,
+    tags: Vec<TagRef>,
+) -> rusqlite::Result<Vec<hoard_api::ItemTag>> {
+    tags.into_iter()
         .map(|tag| {
             Ok(hoard_api::ItemTag {
                 path: path_of(connection, tag.id)?,
@@ -866,19 +872,20 @@ fn carried_itself(id: TagId, parameters: &mut Vec<Value>) -> String {
     )
 }
 
-/// The tags every one of the `count` items of `selected` carries itself, by lowercase
-/// name. `selected` is a `WITH` clause that makes the table of that name, binding
-/// `parameters`, and `first` one of its items, whose tags are the only ones it can be.
+/// The tags every one of the `count` items of `selected` carries itself, each with its
+/// path, by lowercase name. `selected` is a `WITH` clause that makes the table of that
+/// name, binding `parameters`, and `first` one of its items, whose tags are the only ones it
+/// can be.
 pub(crate) fn on_all(
     connection: &Connection,
     selected: &str,
     parameters: &[Value],
     count: i64,
     first: ItemId,
-) -> rusqlite::Result<Vec<TagRef>> {
-    let candidates = of_item(connection, first)?;
-    if candidates.is_empty() {
-        return Ok(candidates);
+) -> rusqlite::Result<Vec<hoard_api::ItemTag>> {
+    let mut tags = of_item(connection, first)?;
+    if tags.is_empty() {
+        return Ok(vec![]);
     }
     let mut parameters = parameters.to_vec();
     let first = bind(&mut parameters, Value::Blob(first.as_bytes().to_vec()));
@@ -892,10 +899,8 @@ pub(crate) fn on_all(
         ))?
         .query_map(params_from_iter(&parameters), |row| row.get(0))?
         .collect::<Result<_, _>>()?;
-    Ok(candidates
-        .into_iter()
-        .filter(|tag| on_all.contains(&tag.id.0))
-        .collect())
+    tags.retain(|tag| on_all.contains(&tag.id.0));
+    with_paths(connection, tags)
 }
 
 /// Applies `add` then `remove` to the item's tags, making tags for unknown names when

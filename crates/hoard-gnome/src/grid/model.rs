@@ -699,6 +699,8 @@ mod tests {
             searchable: true,
             scoped_search: false,
             search: None,
+            selection: None,
+            unseen: false,
         }
     }
 

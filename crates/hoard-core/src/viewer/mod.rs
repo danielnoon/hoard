@@ -12,7 +12,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use hoard_api::{Field, Item, ItemId, ServerEvent};
 use tokio::sync::{Notify, oneshot};
@@ -24,7 +24,7 @@ use crate::libraries::Shared;
 use crate::listener::{ListenerError, Listeners};
 use crate::route::Passed;
 use crate::runtime::{Core, Task};
-use crate::states::{self, StateError};
+use crate::states::{self, Place, SelectionChanged, StateError, not_sent};
 use crate::upload_queue::TagToAdd;
 
 mod edit;
@@ -34,9 +34,10 @@ mod tests;
 
 use edit::{Change, Effect};
 pub use edit::{
-    EditError, ValueProblem, add_tag_change, change_for, check_tag_name, field_kind, link_of,
-    remove_tag_change,
+    EditError, SelectionEdit, ValueProblem, add_tag_change, change_for, check_tag_name, field_kind,
+    link_of, remove_tag_change,
 };
+pub(crate) use records::settable_fields;
 pub use records::{
     Details, DetailsCollection, DetailsField, DetailsFiles, DetailsOriginal, DetailsTag,
     DetailsValue, FieldKind, ViewerAttachment, ViewerError, ViewerFile, ViewerItem, ViewerOriginal,
@@ -120,6 +121,8 @@ struct Data {
 struct Pending {
     effect: Effect,
     change: Change,
+    /// Among the library's commands: those over a selection taken before it are sent first.
+    place: Place,
     answer: Option<oneshot::Sender<Result<(), EditError>>>,
 }
 
@@ -389,6 +392,7 @@ impl Inner {
                         original: read.original,
                         in_inbox: Some(item.inbox),
                         trashed: Some(item.trashed_at.is_some()),
+                        sensitive: Some(item.sensitive),
                     };
                     if item.trashed_at.is_some() && !trash_ok {
                         let title = data.title_held(item.id, read.details.title);
@@ -484,6 +488,16 @@ impl Inner {
         });
     }
 
+    /// A change over a selection was answered, `None` where it failed: the item shown is read
+    /// again unless the library named the items it changed, and not this one.
+    fn selection_changed(self: &Arc<Self>, done: Option<&SelectionChanged>) {
+        let named = done.and_then(|done| done.items.as_ref());
+        self.update(|data| {
+            data.reread |= (data.shown())
+                .is_some_and(|shown| named.is_none_or(|items| items.contains(&shown)));
+        });
+    }
+
     /// The active library's client, when it is the library this viewer reads.
     fn active_client(&self) -> Option<ApiClient> {
         let active = self.shared.active()?;
@@ -514,6 +528,8 @@ impl Inner {
         let (answer, wait) = oneshot::channel();
         let mut start = false;
         self.update(|data| {
+            // With the lock held, so that the item's edits have their places in their order.
+            let place = (self.shared.states).take_place(&self.core, self.key.clone());
             let queue = data.pending.entry(id).or_insert_with(|| {
                 start = true;
                 VecDeque::new()
@@ -521,6 +537,7 @@ impl Inner {
             queue.push_back(Pending {
                 effect: effect.clone(),
                 change,
+                place,
                 answer: Some(answer),
             });
             // Over the details shown, which hold the earlier edits already.
@@ -593,6 +610,25 @@ impl states::Observer for Inner {
             self.items_changed(&[item]);
         }
     }
+
+    /// So it is where the change may have been of it: unless the library named the items it
+    /// changed, and not this one.
+    fn selection_answered(
+        self: Arc<Self>,
+        library: &(String, i64),
+        _: states::Change,
+        result: &Result<SelectionChanged, StateError>,
+    ) {
+        if *library == self.key {
+            self.selection_changed(result.as_ref().ok());
+        }
+    }
+
+    fn selection_edited(self: Arc<Self>, library: &(String, i64), done: Option<&SelectionChanged>) {
+        if *library == self.key {
+            self.selection_changed(done);
+        }
+    }
 }
 
 /// A read of the item that is out. Its end, by a panic too, gives its place to the read
@@ -624,17 +660,26 @@ struct Sending {
 
 impl Drop for Sending {
     fn drop(&mut self) {
-        // A poisoned lock is left: a panic that leaves this drop would end the app.
-        if self.ended || self.inner.data.is_poisoned() {
+        if self.ended {
             return;
         }
         let mut left = None;
-        let _ = catch_unwind(AssertUnwindSafe(|| {
-            self.inner.update(|data| {
-                left = data.pending.remove(&self.id);
-                data.show_again(self.id);
-            });
-        }));
+        // With a poisoned lock nothing is put back: a panic that leaves this drop would end
+        // the app.
+        if !self.inner.data.is_poisoned() {
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                self.inner.update(|data| {
+                    left = data.pending.remove(&self.id);
+                    data.show_again(self.id);
+                });
+            }));
+        }
+        if left.is_none() {
+            // Their places in the library's queue go all the same.
+            let data = self.inner.data.lock();
+            let mut data = data.unwrap_or_else(PoisonError::into_inner);
+            left = data.pending.remove(&self.id);
+        }
         // With the lock released: this wakes the futures that wait.
         drop(left);
     }
@@ -645,10 +690,10 @@ impl Drop for Sending {
 async fn send_edits(mut sending: Sending) {
     let (inner, client, id) = (sending.inner.clone(), sending.client.clone(), sending.id);
     loop {
-        let change = {
+        let (turn, change) = {
             let mut data = inner.data.lock().expect("viewer lock");
-            match data.pending.get(&id).and_then(VecDeque::front) {
-                Some(next) => next.change.clone(),
+            match data.pending.get_mut(&id).and_then(VecDeque::front_mut) {
+                Some(next) => (next.place.turn(), next.change.clone()),
                 None => {
                     data.pending.remove(&id);
                     sending.ended = true;
@@ -656,10 +701,15 @@ async fn send_edits(mut sending: Sending) {
                 }
             }
         };
+        if !turn.await {
+            inner.answered(id, Err(not_sent().into()));
+            continue;
+        }
         let result = match change {
             Change::Tags(change) => client.change_item_tags(id, change).await.map(|_| ()),
             Change::Fields(change) => client.change_item_fields(id, change).await,
         };
+        inner.shared.states.item_edited(&inner.key);
         inner.answered(id, result.map_err(EditError::from));
     }
 }
@@ -677,6 +727,7 @@ fn from_tile(item: &GridItem) -> ViewerItem {
         original: None,
         in_inbox: None,
         trashed: None,
+        sensitive: None,
     }
 }
 
@@ -712,6 +763,10 @@ async fn follow_events(
 ) {
     while let Some(update) = updates.next().await {
         match update {
+            // Of more items than are named, any may be the one shown.
+            Update::Event(ServerEvent::ItemsChanged { many: true, .. }) => {
+                inner.update(|data| data.reread = true)
+            }
             Update::Event(ServerEvent::ItemsChanged { items, .. }) => inner.items_changed(&items),
             // Events were missed, or the custom fields changed: they are read again with
             // the item.
@@ -925,7 +980,7 @@ impl ItemViewer {
         let wait = self.inner.take_edit(&item, |_| {
             Ok((Effect::Nothing, Change::Tags(add_tag_change(&tag)?)))
         })?;
-        answer_of(wait).await
+        states::answer_of(wait).await
     }
 
     /// Removes the tag `tag` from the item `item`. Answers once the library has.
@@ -933,7 +988,7 @@ impl ItemViewer {
         let wait = self.inner.take_edit(&item, |_| {
             Ok((Effect::RemoveTag(tag), Change::Tags(remove_tag_change(tag))))
         })?;
-        answer_of(wait).await
+        states::answer_of(wait).await
     }
 
     /// Sets a field of the item `item` by its key: `title`, `description`, a built-in
@@ -950,7 +1005,7 @@ impl ItemViewer {
             let checked = edit::checked(&key, Some(value), fields)?;
             Ok((checked.effect, Change::Fields(checked.change)))
         })?;
-        answer_of(wait).await
+        states::answer_of(wait).await
     }
 
     /// Clears a field of the item `item` by its key, as `set_field` names it. Answers
@@ -960,16 +1015,6 @@ impl ItemViewer {
             let checked = edit::checked(&key, None, fields)?;
             Ok((checked.effect, Change::Fields(checked.change)))
         })?;
-        answer_of(wait).await
+        states::answer_of(wait).await
     }
-}
-
-/// The answer to an edit; the wait ends unanswered only when the task that sends it
-/// panicked or the core stopped.
-async fn answer_of(wait: oneshot::Receiver<Result<(), EditError>>) -> Result<(), EditError> {
-    wait.await.unwrap_or_else(|_| {
-        Err(EditError::Failed {
-            detail: "the task that sent it panicked, or the core stopped".into(),
-        })
-    })
 }

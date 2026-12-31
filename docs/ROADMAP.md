@@ -193,13 +193,13 @@ Built from `design-gnome-selection`
   many rows, and for the sensitive filter, which decides what a caller may change.
 - [x] `delete-items` (medium; after `change-items`): `POST /api/trash/delete`, the `purge`
   job deleting a selection of the Trash.
-- [ ] `vm-selection` (large; after `change-items`): the selection in the core's grid
+- [x] `vm-selection` (large; after `change-items`): the selection in the core's grid
   ([core.md](design/core.md#a-selection)): held as items, ranges over tiles that are not
   loaded, and what a reload, a new order and this device's own commands do to it; with
   it what the grid now answers (`GridItem::sensitive`, `GridState::unseen`,
   `ViewerItem::sensitive`) and how a grid and a viewer meet a notice of many. Large
   for the state it shares with the grid's reads and its departed items.
-- [ ] `vm-selection-commands` (large; after `vm-selection` and `delete-items`): the
+- [x] `vm-selection-commands` (large; after `vm-selection` and `delete-items`): the
   commands over a selection and their undo, in order with one item's commands; marking
   one item sensitive, which can take it out of a run; the device's switch; the Trash's
   grid reloading when a `purge` job ends; their commands in the developer client. Large
@@ -226,7 +226,7 @@ slice of its track above:
   /api/items` with what each answers, `restore`, and `POST /api/items/summary`
   ([server.md](design/server.md#many-items-at-once)), each measured at 100,000 items.
   Large for the values a field's change must answer and put back exactly.
-- [ ] `vm-selection-edits` (large; after `vm-selection-commands` and `edit-items`): the
+- [x] `vm-selection-edits` (large; after `vm-selection-commands` and `edit-items`): the
   selection's summary in the grid's state, read again as the selection and the library
   change, and the edits over a selection with their undo
   ([core.md](design/core.md#a-selection)). Large for a read that must not answer for a

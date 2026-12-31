@@ -2895,6 +2895,7 @@ mod tests {
             original: None,
             in_inbox: None,
             trashed: None,
+            sensitive: None,
         };
         assert_eq!(on(None), [false, false, false]);
         assert_eq!(on(Some(&item)), [true, true, false]);

@@ -41,7 +41,7 @@ class GridLogicTest {
         mayHaveChanged: Boolean = false,
     ) = GridState(
         Place.All, null, emptyList(), null, 0uL, itemCount, status, null, null, emptyList(),
-        false, false, mayHaveChanged, refreshing, 0uL, true, false, null,
+        false, false, mayHaveChanged, refreshing, 0uL, true, false, null, null, false,
     )
 
     private val loading = state(GridStatus.Loading)
@@ -92,7 +92,7 @@ class GridLogicTest {
         items: ULong? = 0uL,
     ) = GridState(
         place, name, emptyList(), kind, children, items, status, null, null, emptyList(),
-        false, false, false, false, 0uL, true, false, null,
+        false, false, false, false, 0uL, true, false, null, null, false,
     )
 
     private val nothing = GridStatus.Empty(EmptyKind.Place)

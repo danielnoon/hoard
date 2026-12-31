@@ -2,7 +2,7 @@
 //! the first view-model, and the bindings' entry point, [`HoardCore`]
 //! (docs/design/interaction.md, "Libraries and pairing"; docs/design/core.md).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
@@ -159,6 +159,9 @@ pub(crate) struct Shared {
     pub(crate) streams: Streams,
     /// The commands on items' states not yet answered, which its view-models share.
     pub(crate) states: Arc<ItemStates>,
+    /// The libraries that show this device sensitive items, as the last read of `GET
+    /// /api/me` said.
+    sees_sensitive: Mutex<HashSet<Key>>,
     /// Not held during a save, so a reader never waits for one.
     state: Mutex<State>,
     /// Held through a change of the state and its save, so that each is made to what the
@@ -400,6 +403,24 @@ impl Shared {
             }
             (changed, ())
         });
+    }
+
+    /// Keeps whether the library `key` names shows this device sensitive items, as it just
+    /// said.
+    pub(crate) fn note_sees_sensitive(&self, key: &Key, sees: bool) {
+        let mut seeing = self.sees_sensitive.lock().expect("sensitive lock");
+        if sees {
+            seeing.insert(key.clone());
+        } else {
+            seeing.remove(key);
+        }
+    }
+
+    /// Whether the library shows this device sensitive items; not, until it has said.
+    pub(crate) fn sees_sensitive(&self, library: &str, device: i64) -> bool {
+        let seeing = self.sees_sensitive.lock().expect("sensitive lock");
+        let mut seeing = seeing.iter();
+        seeing.any(|(id, as_device)| id == library && *as_device == device)
     }
 
     /// Merges the addresses the library the entry `key` names just gave into those kept:
@@ -738,6 +759,7 @@ impl HoardCore {
         })?;
 
         let mut entries = Vec::new();
+        let mut sees_sensitive = HashSet::new();
         if let Some(local) = &bundled {
             let client = ApiClient::local(local.clone());
             // Blocking on the runtime panics on a thread that is running async tasks;
@@ -756,6 +778,9 @@ impl HoardCore {
             let (info, me) = read?.map_err(|error| LibraryError::NoAnswer {
                 detail: error.to_string(),
             })?;
+            if me.sees_sensitive {
+                sees_sensitive.insert((BUNDLED_ID.to_owned(), me.device.id));
+            }
             entries.push(Entry {
                 record: LibraryEntry {
                     id: BUNDLED_ID.to_owned(),
@@ -774,7 +799,7 @@ impl HoardCore {
         }
         // The secret store is asked here, with no lock held. A store that fails now may
         // answer later, so only a store that answers "nothing" says pairing is needed.
-        let mut listed = std::collections::HashSet::new();
+        let mut listed = HashSet::new();
         for library in stored.libraries {
             // A library listed twice is kept once, the first.
             let id = library.id().to_owned();
@@ -820,6 +845,7 @@ impl HoardCore {
             routes: Mutex::default(),
             streams: Streams::default(),
             states: Arc::default(),
+            sees_sensitive: Mutex::new(sees_sensitive),
             active_key: watch::channel(state.active_key()).0,
             state: Mutex::new(state),
             writing: Mutex::new(()),

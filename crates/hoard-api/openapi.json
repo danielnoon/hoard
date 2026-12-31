@@ -5149,7 +5149,7 @@
       },
       "ItemTag": {
         "type": "object",
-        "description": "A tag an item carries, with where it is in the tree.",
+        "description": "A tag an item carries, or every item of a selection, with where it is in the tree.",
         "required": [
           "id",
           "name"
@@ -6044,7 +6044,7 @@
           "tags": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TagRef"
+              "$ref": "#/components/schemas/ItemTag"
             },
             "description": "The tags every one of them carries itself, by lowercase name."
           }

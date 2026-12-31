@@ -103,10 +103,9 @@ Each is shown through the API in `tests/arranging.rs` unless it says otherwise.
 
 ## State
 
-Approved by the owner, 2026-12-30 (ahead, while file-items was being built). Steps 1 to 5
-and 7 of the plan are built: `tests/arranging.rs` and the unit tests pass.
+Approved by the owner, 2026-12-30 (ahead, while file-items was being built). Built as
+planned, steps 1 to 8, with the tests of what changed passing locally; CI has not run.
 
 ## Next step
 
-Step 6 (the core's client and `hoard-dev`), then step 8 (server.md, auth.md, the OpenAPI
-document).
+The orchestrator's check and review (`finish-slice`).

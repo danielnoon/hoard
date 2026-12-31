@@ -1776,8 +1776,8 @@ resolves it), is one of:
   `invalid_request`.
 - **The limit on IDs.** `items` and `except` each take at most `hoard_api::SELECTION_IDS`
   IDs, 100,000; more is `invalid_request`. The routes of `PATCH /api/items`,
-  `POST /api/items/summary`, `POST /api/trash/delete` and
-  `PATCH /api/collections/{id}/items` alone take a body larger than axum's default of
+  `POST /api/items/summary`, `POST /api/trash/delete`,
+  `PATCH /api/collections/{id}/items` and `PATCH /api/collections` alone take a body larger than axum's default of
   2 MB, which every other JSON body keeps: `hoard_api::SELECTION_BODY`,
   twice what [replaced values](#many-items-at-once) may weigh (`SELECTION_WAS`) and 64 KiB
   beside, 32 MiB in all. `all` has no limit on how many items it names. A client
@@ -2550,7 +2550,7 @@ levels of a path in a query's `in:`; a smart collection has no children
 |---|---|---|
 | `GET /api/collections` | `view` | A range of the top-level collections, or with `?parent={id}` of that collection's children, in their manual order, by `offset` and `limit` (1 to 500, default 100): `total`, `offset`, `until` and the `collections`, each with its kind and item count. `not_found` for a parent that is no collection; a smart one has no children, so an empty range |
 | `POST /api/collections` | `create_tags_and_collections` | 201 with the `Collection` made at the end of those at the top level, or in `parent`; with `smart` (`query`, and `sort`, default when left out) a smart one. `name_taken` for a name a sibling has; `invalid_request` for an empty, over-long or control-character name, a parent that is no collection or is smart, a `sort` that does not parse, names a key no field has, or is `collection` or `trashed`, and a body that does not parse |
-| `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, and a smart one's query and sort |
+| `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, the number of collections beneath it at every depth (`collection_count`), and a smart one's query and sort |
 | `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. Smart collections' queries follow a new name and a move. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
 | `GET /api/collections/{id}/items` | `view` | A grid as `GridRange` (with `only=ids`, [`GridIds`](#many-items-at-once)): of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
@@ -2632,7 +2632,8 @@ levels of a path in a query's `in:`; a smart collection has no children
   ones apart, `many` above 500, a processing item in none. An item only renumbered kept
   its place among the others and is not announced. A request that changes nothing sets and
   publishes nothing. A collection's own changes (made, renamed,
-  moved, reordered, deleted) publish `collections_changed` with the device, once the
+  moved, reordered, deleted, [several at once](#several-collections-at-once) too) publish
+  `collections_changed` with the device, once the
   write commits; a refused one publishes nothing.
 - **Matching.** `collections::holds_sql` gives the condition that an item is in a
   collection or any collection beneath it, which [a search](#search) compiles a scope
@@ -2643,8 +2644,8 @@ levels of a path in a query's `in:`; a smart collection has no children
 
 Designed by `design-gnome-collections` on 2026-12-28 for
 [interaction.md](interaction.md#collections). Filing a selection and one collection's
-items are built by `file-items`; [several collections at once](#several-collections-at-once)
-is not.
+items are built by `file-items`, and [several collections at once](#several-collections-at-once)
+by `arrange-collections`.
 
 **Filing a selection** is three more changes of `PATCH /api/items`
 ([Many items at once](#many-items-at-once)), one to a request like the others, each
@@ -2760,22 +2761,47 @@ each name at most `hoard_api::SELECTION_IDS` items.
 
 ##### Several collections at once
 
-**Not built**: `arrange-collections` builds it, and writes the exact schemas here.
+`collections::arrange` and `delete_many`, on the two operations below; each is one write,
+all of it or none, and needs `arrange_collections`.
 
-| Operation | Requires | Answers |
+| Operation | Body | Answers |
 |---|---|---|
-| `PATCH /api/collections` (`move_collections`) | `arrange_collections` | Body `{"collections": [id, …], "parent": id or null, "before": id or null}`: moves them into `parent`, or to the top level, in the order given, before the sibling `before` or at the end, all or none; or, with `"keep": true`, in the order they have among their siblings (those of several parents stay together by parent, the parents in the order the request first names one of theirs), and then `"to"` (`"start"`, `"end"`, `"earlier"`, `"later"`, as for [one collection's items](#arranging-and-filing-many)) may stand in place of `before` for collections that are siblings already. 200 with `was`: `[{"id": …, "parent": …, "position": …}, …]`, where each collection was whose parent or position the write changed, those renumbered to make room included. Or body `{"restore": was}`, which puts each back under the parent and at the position named. At most `hoard_api::SELECTION_IDS` collections, and more is `invalid_request`. A parent that is one of them, beneath one of them or smart, and a `before` that is not a sibling after the move, are `invalid_request`; a name a sibling has in the parent it ends up in is `name_taken`, with the collection's ID; a collection named that is none, the parent included, is `not_found`, for `restore` too |
-| `POST /api/collections/delete` (`delete_collections`) | `arrange_collections` | Body `{"collections": [id, …]}`: deletes each with every collection beneath it, as `DELETE /api/collections/{id}` deletes one, in one write. 204. An ID that is no collection is passed over, one beneath another that is named included. The same limit |
+| `PATCH /api/collections` (`move_collections`) | A `CollectionsMove`, in one of two forms. A move: `{"collections": [id, …], "parent": id or null, "before": id or null, "keep": bool, "to": "start" \| "end" \| "earlier" \| "later"}`, with `parent` required and the last three optional. A restore: `{"restore": [{"id": …, "parent": id or null, "position": …}, …]}`, alone, `parent` present in each. An unknown field, in the body or in a place of a `restore`, is refused | 200 `CollectionsMoved`, `{"was": [{"id": …, "parent": id or null, "position": …}, …]}`: every collection whose parent or position the write changed, those renumbered to make room included, with the parent and position it had; empty when nothing changed |
+| `POST /api/collections/delete` (`delete_collections`) | A `CollectionsDelete`, `{"collections": [id, …]}` | 204. Each named is deleted with every collection beneath it, as `DELETE /api/collections/{id}` deletes one; an ID that is no collection is passed over, one beneath another named and one named twice included. The items stay, and so do their changed dates |
 
-- A `Collection` also answers `collection_count`: how many collections are beneath
-  it, at every depth, for the question an app asks before deleting it. A smart one's
-  is 0.
-- Each publishes `collections_changed` once, with the device, when its write
-  commits, and nothing when it is refused or changes nothing.
-- A position of a collection is `collections.position`, handed back as it was given.
-  A `restore` whose parent is gone since is `not_found` with nothing applied.
+- **A move** puts the collections inside `parent`, or at the top level with null, in the
+  order given (one named twice is moved once), before the sibling `before` or at the end.
+  With `keep` they take the order they have: those of one parent in their order there, the
+  parents in the order the request first names one of theirs. With `keep`, a `before`
+  among them means the first sibling after it that is not, and it must be in `parent`
+  already. `to`, in place of `before`, only with `keep` and only for collections that are
+  in `parent` already, steps them among their siblings as it does [one collection's
+  items](#arranging-and-filing-many); every collection is seen, so a step goes past none,
+  and one with nowhere to go changes nothing.
+- **A restore** puts each collection under the parent and at the position named, which is
+  `collections.position` handed back as it was given (no more than `hoard_api::POSITIONS`
+  from 0). Sent the `was` of a move, it puts the tree back exactly, after a renumbering
+  and after a step too, and answers `was` in turn. A `restore` whose collection or parent
+  is gone since is `not_found`.
+- **Refused:** a collection named, a `parent`, or a parent in a `restore` that is no
+  collection is `not_found`. `invalid_request`: a smart parent; a parent that is one of
+  them or beneath one, by the tree as the whole request would leave it; a `before` that is
+  not a sibling after the move; a collection named twice in a `restore`; more than
+  `hoard_api::SELECTION_IDS` (for either operation); a position out of range; a body that
+  is neither form. A name another collection has in the parent both would end up in is
+  `name_taken`, with `collection`, the ID of one the request moved there. Two that swap
+  parents and share a name are both moved, so it is how the request leaves them that
+  counts.
+- **The write** takes the names of the collections whose parent changes out of the way
+  first (`folded` becomes `/` and the ID, which no name can be), so that the index of one
+  name per parent never meets a state between. Positions follow the
+  [order's rule](#collections). Smart collections' queries follow a move and a restore.
+- Each publishes `collections_changed` once, with the device, when its write commits, and
+  nothing when it is refused or changes nothing.
+- A `Collection` also answers `collection_count`: how many collections are beneath it,
+  at every depth, for the question an app asks before deleting it. A smart one's is 0.
 - Renaming one collection, and stepping one among its siblings, are `PATCH
-  /api/collections/{id}` as built.
+  /api/collections/{id}`.
 
 ### Slideshows
 
@@ -3085,6 +3111,9 @@ Every response whose status is not a success has a JSON body of one shape,
 - `message` is English for developers and logs. It is not stable and never shown to
   users: clients choose what to show from the code, through the
   [strings catalog](strings.md).
+- `invalid_query` also carries `mistakes`, and `name_taken` from a move of [several
+  collections](#several-collections-at-once) carries `collection`, the ID of one the
+  request moved to where the name is taken. Both are left out otherwise.
 - Each code has exactly one status, set in one place (`ApiFailure::status` in
   `hoard-server`). The codes so far:
 
@@ -3339,7 +3368,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   of `PATCH /api/items` below; a client showing a collection's items reads every
   `items_changed` as maybe changing them too; a
   collection's own changes publish `collections_changed` (`POST`, `PATCH` and `DELETE
-  /api/collections/{id}`), as does a `PATCH` of a tag or field that rewrote a smart
+  /api/collections/{id}`, `PATCH /api/collections` and `POST /api/collections/delete`
+  when they changed something), as does a `PATCH` of a tag or field that rewrote a smart
   collection's query, after its own notice, and a field definition's `fields_changed`, each with the
   device and each only once its write commits (a refused write publishes nothing, a
   `PATCH` that changes nothing may). `PATCH /api/items` publishes at most two, made by

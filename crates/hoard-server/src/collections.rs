@@ -13,9 +13,9 @@ use std::hash::Hash;
 
 use hoard_api::{
     Collection, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsChanged,
-    CollectionKind, CollectionRange, CollectionRef, CollectionSummary, ErrorCode, FileItems,
-    ItemId, ItemPosition, ItemsMove, MoveTo, NewCollection, POSITIONS, QueryMistake, Refile,
-    SELECTION_IDS, Selection,
+    CollectionKind, CollectionPlace, CollectionRange, CollectionRef, CollectionSummary,
+    CollectionsMove, ErrorCode, FileItems, ItemId, ItemPosition, ItemsMove, MoveTo, NewCollection,
+    POSITIONS, QueryMistake, Refile, SELECTION_IDS, Selection,
 };
 use rusqlite::types::{FromSql, Value};
 use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params};
@@ -43,6 +43,9 @@ pub enum Error {
     Invalid(String),
     /// Another collection in the same parent has the name, ignoring case.
     NameTaken,
+    /// The name of this collection, one of those a move of several moved, is taken in
+    /// the parent it was moved to.
+    Taken(CollectionId),
     /// A smart collection's query has these mistakes.
     Mistakes(Vec<QueryMistake>),
     Database(rusqlite::Error),
@@ -65,7 +68,9 @@ impl fmt::Display for Error {
         match self {
             Error::NotFound => f.write_str("no such collection"),
             Error::Invalid(why) => f.write_str(why),
-            Error::NameTaken => f.write_str("another collection in that place has that name"),
+            Error::NameTaken | Error::Taken(_) => {
+                f.write_str("another collection in that place has that name")
+            }
             Error::Mistakes(_) => f.write_str("the query has mistakes"),
             Error::Database(error) => error.fmt(f),
         }
@@ -80,6 +85,9 @@ impl From<Error> for ApiFailure {
             Error::NotFound => ApiFailure::new(ErrorCode::NotFound, error.to_string()),
             Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, error.to_string()),
             Error::NameTaken => ApiFailure::new(ErrorCode::NameTaken, error.to_string()),
+            Error::Taken(collection) => {
+                ApiFailure::new(ErrorCode::NameTaken, error.to_string()).with_collection(collection)
+            }
             Error::Mistakes(mistakes) => ApiFailure::invalid_query(mistakes),
             Error::Database(error) => error.into(),
         }
@@ -551,6 +559,8 @@ pub fn find(
             Some(query) => search::count(connection, query, actor)?,
             None => Some(item_count(connection, id, actor)?),
         },
+        // The subtree holds the collection itself; a smart one has no children.
+        collection_count: subtree(connection, id)?.len().saturating_sub(1) as u64,
         query,
         sort,
     }))
@@ -795,6 +805,348 @@ pub fn delete(tx: &Transaction<'_>, id: CollectionId) -> Result<(), Error> {
         tx.execute("DELETE FROM collections WHERE id = ?1", [collection])?;
     }
     Ok(())
+}
+
+// Several collections at once.
+
+/// A collection as [`arrange`] reads it, before it writes.
+struct Node {
+    parent: Option<i64>,
+    position: i64,
+    smart: bool,
+}
+
+/// Every collection, by ID.
+type Tree = HashMap<i64, Node>;
+
+/// The collections whose parent a write changes, each with the new one.
+type Reparented = Vec<(i64, Option<i64>)>;
+
+fn tree(tx: &Connection) -> rusqlite::Result<Tree> {
+    tx.prepare("SELECT id, parent_id, position, smart FROM collections")?
+        .query_map([], |row| {
+            let node = Node {
+                parent: row.get(1)?,
+                position: row.get(2)?,
+                smart: row.get(3)?,
+            };
+            Ok((row.get(0)?, node))
+        })?
+        .collect()
+}
+
+fn invalid(why: &str) -> Error {
+    Error::Invalid(why.into())
+}
+
+/// Carries out a move of several collections, or the `restore` of one, all or none;
+/// answers where each collection was whose parent or position changed. The caller's
+/// transaction makes it all or none.
+pub fn arrange(
+    tx: &Transaction<'_>,
+    request: &CollectionsMove,
+) -> Result<Vec<CollectionPlace>, Error> {
+    match request {
+        CollectionsMove {
+            collections: Some(collections),
+            parent: Some(parent),
+            before,
+            keep,
+            to,
+            restore: None,
+        } => move_many(tx, collections, *parent, *before, *keep, *to),
+        CollectionsMove {
+            collections: None,
+            parent: None,
+            before: None,
+            keep: false,
+            to: None,
+            restore: Some(places),
+        } => restore(tx, places),
+        _ => Err(invalid(
+            "either `collections` and `parent`, or `restore` alone",
+        )),
+    }
+}
+
+fn check_count(count: usize) -> Result<(), Error> {
+    if count > SELECTION_IDS {
+        return Err(Error::Invalid(format!(
+            "at most {SELECTION_IDS} collections"
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses a parent that is no collection or is smart.
+fn check_new_parent(tree: &Tree, parent: Option<i64>) -> Result<(), Error> {
+    let Some(parent) = parent else {
+        return Ok(());
+    };
+    let node = tree.get(&parent).ok_or(Error::NotFound)?;
+    if node.smart {
+        return Err(invalid("a smart collection holds no collections"));
+    }
+    Ok(())
+}
+
+/// Refuses a tree, as `reparented` leaves it, that has a collection beneath itself or two
+/// names in one parent. Answers the folded name of each of `reparented`, in its order.
+fn check_outcome(
+    tx: &Connection,
+    tree: &Tree,
+    reparented: &Reparented,
+) -> Result<Vec<String>, Error> {
+    let new: HashMap<i64, Option<i64>> = reparented.iter().copied().collect();
+    // Only a changed parent can close a circle. Those found to reach the top level are
+    // not walked again.
+    let mut clear = HashSet::new();
+    for (id, _) in reparented {
+        let mut walked = HashSet::new();
+        let mut next = Some(*id);
+        while let Some(at) = next.filter(|at| !clear.contains(at)) {
+            if !walked.insert(at) {
+                return Err(invalid(
+                    "a collection cannot be moved into itself or a collection beneath it",
+                ));
+            }
+            next = new.get(&at).copied().unwrap_or_else(|| tree[&at].parent);
+        }
+        clear.extend(walked);
+    }
+
+    let mut name_of = tx.prepare("SELECT folded FROM collections WHERE id = ?1")?;
+    let mut holder =
+        tx.prepare("SELECT id FROM collections WHERE coalesce(parent_id, 0) = ?1 AND folded = ?2")?;
+    let mut arriving = HashSet::new();
+    let mut names = Vec::with_capacity(reparented.len());
+    for (id, parent) in reparented {
+        let folded: String = name_of.query_row([id], |row| row.get(0))?;
+        let parent = parent.unwrap_or(0);
+        let holder: Option<i64> = holder
+            .query_row(params![parent, folded], |row| row.get(0))
+            .optional()?;
+        let stays = holder.is_some_and(|holder| !new.contains_key(&holder));
+        if stays || !arriving.insert((parent, folded.clone())) {
+            return Err(Error::Taken(CollectionId(*id)));
+        }
+        names.push(folded);
+    }
+    Ok(names)
+}
+
+/// Gives each of `reparented` its new parent; `names` are their folded names.
+fn reparent(tx: &Connection, reparented: &Reparented, names: &[String]) -> rusqlite::Result<()> {
+    // The names are out of the way first, as `/`, which no name holds, and the ID, so
+    // that the index of one name per parent never meets a state between.
+    let mut aside = tx.prepare("UPDATE collections SET folded = '/' || id WHERE id = ?1")?;
+    for (id, _) in reparented {
+        aside.execute([id])?;
+    }
+    let mut put = tx.prepare("UPDATE collections SET parent_id = ?2, folded = ?3 WHERE id = ?1")?;
+    for ((id, parent), folded) in reparented.iter().zip(names) {
+        put.execute(params![id, parent, folded])?;
+    }
+    Ok(())
+}
+
+fn move_many(
+    tx: &Transaction<'_>,
+    collections: &[CollectionId],
+    parent: Option<CollectionId>,
+    before: Option<CollectionId>,
+    keep: bool,
+    to: Option<MoveTo>,
+) -> Result<Vec<CollectionPlace>, Error> {
+    check_count(collections.len())?;
+    if to.is_some() && (!keep || before.is_some()) {
+        return Err(invalid("`to` goes with `keep`, in place of `before`"));
+    }
+    let parent = parent.map(|parent| parent.0);
+    let before = before.map(|before| before.0);
+    let tree = tree(tx)?;
+    let mut moving = HashSet::new();
+    let mut ordered: Vec<i64> = collections
+        .iter()
+        .map(|collection| collection.0)
+        .filter(|id| moving.insert(*id))
+        .collect();
+    if ordered.iter().any(|id| !tree.contains_key(id)) {
+        return Err(Error::NotFound);
+    }
+    check_new_parent(&tree, parent)?;
+    if to.is_some() && ordered.iter().any(|id| tree[id].parent != parent) {
+        return Err(invalid("`to` moves collections that are in `parent`"));
+    }
+    let reparented: Reparented = ordered
+        .iter()
+        .filter(|id| tree[id].parent != parent)
+        .map(|id| (*id, parent))
+        .collect();
+    let folded = check_outcome(tx, &tree, &reparented)?;
+    if keep {
+        // Those of one parent in their order there, the parents as they are first named.
+        let mut parents = HashMap::new();
+        for id in &ordered {
+            let next = parents.len();
+            parents.entry(tree[id].parent).or_insert(next);
+        }
+        ordered.sort_by_key(|id| (parents[&tree[id].parent], tree[id].position, *id));
+    }
+
+    // The collections in `parent` now, in their order.
+    let mut siblings: Vec<i64> = tree
+        .iter()
+        .filter(|(_, node)| node.parent == parent)
+        .map(|(id, _)| *id)
+        .collect();
+    siblings.sort_unstable_by_key(|id| (tree[id].position, *id));
+    let stays = |id: &&i64| !moving.contains(*id);
+    let at = |id: i64| siblings.iter().position(|sibling| *sibling == id);
+    let after = |id: i64| {
+        let at = at(id).map_or(siblings.len(), |at| at + 1);
+        siblings[at..].iter().find(stays).copied()
+    };
+    let mut target = before;
+    if let Some(before) = before {
+        // One that is moved says where only when it is there to begin with.
+        let sibling = tree.get(&before).is_some_and(|node| node.parent == parent);
+        if !sibling || (!keep && moving.contains(&before)) {
+            return Err(invalid(
+                "the collection to go before is not among its siblings",
+            ));
+        }
+        if moving.contains(&before) {
+            target = after(before);
+        }
+    }
+    if let (Some(to), Some(&first), Some(&last)) = (to, ordered.first(), ordered.last()) {
+        let found = match to {
+            MoveTo::Start => siblings
+                .iter()
+                .find(stays)
+                .filter(|other| at(**other) < at(last))
+                .map(|other| Some(*other)),
+            MoveTo::End => siblings
+                .iter()
+                .rfind(stays)
+                .filter(|other| at(**other) > at(first))
+                .map(|_| None),
+            MoveTo::Earlier => siblings[..at(first).unwrap_or(0)]
+                .iter()
+                .rfind(stays)
+                .map(|other| Some(*other)),
+            MoveTo::Later => after(last).map(after),
+        };
+        let Some(found) = found else {
+            return Ok(vec![]);
+        };
+        target = found;
+    }
+
+    let named = if reparented.is_empty() {
+        Vec::new()
+    } else {
+        names::named(tx)?
+    };
+    let end = end_position(tx, &COLLECTIONS, parent)?;
+    reparent(tx, &reparented, &folded)?;
+    let arrived = ordered.iter().filter(|id| tree[id].parent != parent);
+    for (id, position) in arrived.zip((0..).map(|n| end + GAP * n)) {
+        set_position(tx, &COLLECTIONS, parent, id, position)?;
+    }
+    let placed = place(tx, &COLLECTIONS, parent, &ordered, target.as_ref())?;
+    let mut was = Vec::new();
+    for id in &ordered {
+        let had = &tree[id];
+        if had.parent != parent || had.position != position_of(tx, &COLLECTIONS, parent, id)? {
+            was.push(had_place(*id, had.parent, had.position));
+        }
+    }
+    // The siblings renumbered to make room, which `place` alone moved.
+    for (id, position) in placed {
+        if !moving.contains(&id) {
+            was.push(had_place(id, parent, position));
+        }
+    }
+    names::follow(tx, named)?;
+    Ok(was)
+}
+
+fn had_place(id: i64, parent: Option<i64>, position: i64) -> CollectionPlace {
+    CollectionPlace {
+        id: CollectionId(id),
+        parent: parent.map(CollectionId),
+        position,
+    }
+}
+
+/// Puts each collection under the parent and at the position named.
+fn restore(
+    tx: &Transaction<'_>,
+    places: &[CollectionPlace],
+) -> Result<Vec<CollectionPlace>, Error> {
+    check_count(places.len())?;
+    let mut named_once = HashSet::new();
+    for place in places {
+        if !named_once.insert(place.id) {
+            return Err(invalid("a collection is named twice in `restore`"));
+        }
+        if !(-POSITIONS..=POSITIONS).contains(&place.position) {
+            return Err(invalid("a position is out of range"));
+        }
+    }
+    let tree = tree(tx)?;
+    for place in places {
+        if !tree.contains_key(&place.id.0) {
+            return Err(Error::NotFound);
+        }
+        check_new_parent(&tree, place.parent.map(|parent| parent.0))?;
+    }
+    let mut reparented = Reparented::new();
+    let mut changed = Vec::new();
+    for place in places {
+        let had = &tree[&place.id.0];
+        let parent = place.parent.map(|parent| parent.0);
+        if had.parent != parent {
+            reparented.push((place.id.0, parent));
+        }
+        if had.parent != parent || had.position != place.position {
+            changed.push(place);
+        }
+    }
+    let folded = check_outcome(tx, &tree, &reparented)?;
+
+    let named = if reparented.is_empty() {
+        Vec::new()
+    } else {
+        names::named(tx)?
+    };
+    reparent(tx, &reparented, &folded)?;
+    let mut was = Vec::with_capacity(changed.len());
+    for place in changed {
+        let id = place.id.0;
+        let parent = place.parent.map(|parent| parent.0);
+        set_position(tx, &COLLECTIONS, parent, &id, place.position)?;
+        was.push(had_place(id, tree[&id].parent, tree[&id].position));
+    }
+    names::follow(tx, named)?;
+    Ok(was)
+}
+
+/// Deletes each of `collections` as [`delete`] does; one that is no collection, gone with
+/// one named before it included, is passed over. Answers whether any was deleted.
+pub fn delete_many(tx: &Transaction<'_>, collections: &[CollectionId]) -> Result<bool, Error> {
+    check_count(collections.len())?;
+    let mut deleted = false;
+    for collection in collections {
+        match delete(tx, *collection) {
+            Ok(()) => deleted = true,
+            Err(Error::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(deleted)
 }
 
 /// The collection's ancestors from the top level, nearest last; empty at the top level.
@@ -2007,6 +2359,83 @@ mod tests {
         )
         .unwrap();
         assert_eq!(children_of(&db, Some(a)), ["B", "B2"]);
+    }
+
+    /// Carries out a move of several, or a restore.
+    fn arranged(
+        connection: &mut Connection,
+        request: &CollectionsMove,
+    ) -> Result<Vec<CollectionPlace>, Error> {
+        let tx = connection.transaction().unwrap();
+        let was = arrange(&tx, request)?;
+        tx.commit().unwrap();
+        Ok(was)
+    }
+
+    fn restoring(places: Vec<CollectionPlace>) -> CollectionsMove {
+        CollectionsMove {
+            restore: Some(places),
+            ..CollectionsMove::default()
+        }
+    }
+
+    #[test]
+    fn a_restore_that_would_close_a_circle_between_two_is_refused() {
+        let mut db = new_database();
+        let a = collection(&mut db, "a", None);
+        let b = collection(&mut db, "b", None);
+        let places = vec![had_place(a.0, Some(b.0), 1), had_place(b.0, Some(a.0), 1)];
+        let result = arranged(&mut db, &restoring(places));
+        assert!(matches!(result, Err(Error::Invalid(_))), "{result:?}");
+    }
+
+    #[test]
+    fn two_that_share_a_name_swap_parents() {
+        let mut db = new_database();
+        let one = collection(&mut db, "one", None);
+        let two = collection(&mut db, "two", None);
+        let first = collection(&mut db, "Same", Some(one));
+        let second = collection(&mut db, "same", Some(two));
+        let places = vec![
+            had_place(first.0, Some(two.0), GAP),
+            had_place(second.0, Some(one.0), GAP),
+        ];
+        arranged(&mut db, &restoring(places)).unwrap();
+        assert_eq!(children_of(&db, Some(one)), ["same"]);
+        assert_eq!(children_of(&db, Some(two)), ["Same"]);
+    }
+
+    #[test]
+    fn a_move_that_renumbers_is_put_back_exactly() {
+        let mut db = new_database();
+        let ids: Vec<CollectionId> = ["a", "b", "c"]
+            .iter()
+            .map(|name| collection(&mut db, name, None))
+            .collect();
+        for (position, id) in ids.iter().enumerate() {
+            db.execute(
+                "UPDATE collections SET position = ?2 WHERE id = ?1",
+                params![id.0, position as i64],
+            )
+            .unwrap();
+        }
+        let request = CollectionsMove {
+            collections: Some(vec![ids[2]]),
+            parent: Some(None),
+            before: Some(ids[1]),
+            ..CollectionsMove::default()
+        };
+        let was = arranged(&mut db, &request).unwrap();
+        assert_eq!(children_of(&db, None), ["a", "c", "b"]);
+        assert_eq!(was.len(), 2, "`a` is renumbered to make room: {was:?}");
+        arranged(&mut db, &restoring(was)).unwrap();
+        assert_eq!(children_of(&db, None), ["a", "b", "c"]);
+        for (position, id) in ids.iter().enumerate() {
+            assert_eq!(
+                position_of(&db, &COLLECTIONS, None, &id.0).unwrap(),
+                position as i64
+            );
+        }
     }
 
     fn smart_sorted(db: &mut Connection, name: &str, sort: &str) -> CollectionId {

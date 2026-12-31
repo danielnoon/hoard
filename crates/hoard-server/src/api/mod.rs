@@ -218,6 +218,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(tags::items))
         .routes(routes!(search::search))
         .routes(routes!(collections::list, collections::make))
+        .routes(routes!(collections::move_collections).layer(DefaultBodyLimit::max(SELECTION_BODY)))
+        .routes(routes!(collections::delete_collections))
         .routes(routes!(
             collections::get,
             collections::change,

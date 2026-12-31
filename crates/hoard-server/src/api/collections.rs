@@ -5,8 +5,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, Collection, CollectionChange, CollectionId, CollectionItemsChange,
-    CollectionItemsChanged, CollectionItemsQuery, CollectionRange, CollectionsQuery, GridAnswer,
-    NewCollection, SELECTION_IDS, SearchScope,
+    CollectionItemsChanged, CollectionItemsQuery, CollectionRange, CollectionsDelete,
+    CollectionsMove, CollectionsMoved, CollectionsQuery, GridAnswer, NewCollection, SELECTION_IDS,
+    SearchScope,
 };
 
 use super::extract::{Body, Params, Query};
@@ -86,6 +87,78 @@ pub async fn make(
         )
         .await?;
     Ok((StatusCode::CREATED, Json(collection)))
+}
+
+/// Moves several collections into `parent`, or to the top level with null, in the order
+/// given, before the sibling `before` or at the end; with `keep` in the order they have, and
+/// then `to` may step them among their siblings. Or with `restore` alone puts collections
+/// back where an earlier answer says they were. All or none. Answers `was`: where each
+/// collection whose parent or position changed was.
+#[utoipa::path(
+    patch,
+    path = "/collections",
+    operation_id = "move_collections",
+    tag = "collections",
+    security(("device" = ["arrange_collections"])),
+    request_body = CollectionsMove,
+    responses(
+        (status = 200, description = "Where the changed collections were", body = CollectionsMoved),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn move_collections(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<CollectionsMove>,
+) -> Result<Json<CollectionsMoved>, ApiFailure> {
+    let device = Some(principal.device.id);
+    let moved = state
+        .write_and_publish(
+            move |tx| collections::arrange(tx, &request).map(|was| CollectionsMoved { was }),
+            move |events, moved: &CollectionsMoved| {
+                if !moved.was.is_empty() {
+                    events.collections_changed(device);
+                }
+            },
+        )
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(Json(moved))
+}
+
+/// Deletes several collections, each with every collection beneath it, in one write. Their
+/// items stay in the library and in any other collection. An ID that is no collection is
+/// passed over.
+#[utoipa::path(
+    post,
+    path = "/collections/delete",
+    operation_id = "delete_collections",
+    tag = "collections",
+    security(("device" = ["arrange_collections"])),
+    request_body = CollectionsDelete,
+    responses(
+        (status = 204, description = "The collections are deleted"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn delete_collections(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<CollectionsDelete>,
+) -> Result<StatusCode, ApiFailure> {
+    let device = Some(principal.device.id);
+    state
+        .write_and_publish(
+            move |tx| collections::delete_many(tx, &request.collections),
+            move |events, deleted| {
+                if *deleted {
+                    events.collections_changed(device);
+                }
+            },
+        )
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// One collection with its kind, parent, path from the top level and item count, and for a

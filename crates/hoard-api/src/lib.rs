@@ -1155,6 +1155,8 @@ pub struct Collection {
     /// beneath it, each counted once; for a smart collection, how many its query matches
     /// (dates read in UTC), null while the query has mistakes.
     pub item_count: Option<u64>,
+    /// How many collections are beneath it, at every depth; 0 for a smart one.
+    pub collection_count: u64,
     /// A smart collection's query, as it was given; null for a regular one.
     pub query: Option<String>,
     /// A smart collection's sort, in the library's spelling; null for the default and for a
@@ -1273,6 +1275,75 @@ pub struct CollectionChange {
     )]
     #[schema(value_type = Option<String>)]
     pub sort: Option<Option<String>>,
+}
+
+/// What `PATCH /api/collections` does: it moves several collections, with `collections`
+/// and `parent`, or puts them back where they were, with `restore` alone. All or none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionsMove {
+    /// The collections to move, at most 100,000 ([`SELECTION_IDS`]); one named twice is
+    /// moved once. Without `keep` they take the order given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collections: Option<Vec<CollectionId>>,
+    /// The regular collection to put them in; null for the top level. Required with
+    /// `collections`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schema(value_type = Option<CollectionId>)]
+    pub parent: Option<Option<CollectionId>>,
+    /// The sibling to put them before, as the move leaves the siblings; null, or left out,
+    /// puts them at the end. It is not among `collections`, but with `keep` it may be, when
+    /// it is in `parent` already, and then means the first sibling after it that is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<CollectionId>,
+    /// They take the order they have: those of one parent in their order there, the
+    /// parents in the order `collections` first names one of theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
+    /// Where to, in place of `before`; only with `keep`, for collections that are in
+    /// `parent` already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<MoveTo>,
+    /// The `was` of an earlier move: each collection goes back under its parent, at its
+    /// position. Alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<Vec<CollectionPlace>>,
+}
+
+/// Where a collection is in the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionPlace {
+    pub id: CollectionId,
+    /// The collection it is in; null at the top level.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub parent: Option<CollectionId>,
+    /// Its place among its siblings: a number handed back as it was given, no more than
+    /// 2^53 from 0 ([`POSITIONS`]).
+    pub position: i64,
+}
+
+/// What a move of several collections did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct CollectionsMoved {
+    /// Every collection whose parent or position the write changed, those renumbered to
+    /// make room included, with the parent and position it had. Sent back as `restore` of
+    /// a [`CollectionsMove`], they undo it.
+    pub was: Vec<CollectionPlace>,
+}
+
+/// What `POST /api/collections/delete` deletes: each collection named, with every
+/// collection beneath it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionsDelete {
+    /// At most 100,000 ([`SELECTION_IDS`]). One that is no collection is passed over.
+    pub collections: Vec<CollectionId>,
 }
 
 /// Items to move within a regular collection.
@@ -1844,6 +1915,10 @@ pub struct ApiError {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mistakes: Vec<QueryMistake>,
+    /// For `name_taken` from a move of several collections, one of those the request moved
+    /// to where the name is taken; left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<CollectionId>,
 }
 
 /// A mistake in a query, and where it is.
@@ -2384,6 +2459,7 @@ mod tests {
             code: ErrorCode::MethodNotAllowed,
             message: "no".to_owned(),
             mistakes: vec![],
+            collection: None,
         };
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
@@ -2402,6 +2478,7 @@ mod tests {
                 reason: MistakeReason::NoSuchTag,
                 unfinished: false,
             }],
+            collection: None,
         };
         let json = json!({
             "code": "invalid_query",

@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use hoard_api::{ApiError, ErrorCode, QueryMistake};
+use hoard_api::{ApiError, CollectionId, ErrorCode, QueryMistake};
 
 /// A failed request. A handler returns `Result<_, ApiFailure>`; the response is the
 /// status for its code and an [`ApiError`] body.
@@ -12,6 +12,7 @@ pub struct ApiFailure {
     code: ErrorCode,
     message: String,
     mistakes: Vec<QueryMistake>,
+    collection: Option<CollectionId>,
     /// Headers the response carries besides those its status brings.
     headers: Vec<(HeaderName, HeaderValue)>,
 }
@@ -30,8 +31,15 @@ impl ApiFailure {
             code,
             message: message.into(),
             mistakes: Vec::new(),
+            collection: None,
             headers: Vec::new(),
         }
+    }
+
+    /// The error names this collection, one a move of several was refused for.
+    pub fn with_collection(mut self, collection: CollectionId) -> ApiFailure {
+        self.collection = Some(collection);
+        self
     }
 
     /// The response also carries this header.
@@ -46,6 +54,7 @@ impl ApiFailure {
             code: ErrorCode::InvalidQuery,
             message: "the query has mistakes".into(),
             mistakes,
+            collection: None,
             headers: Vec::new(),
         }
     }
@@ -120,6 +129,7 @@ impl IntoResponse for ApiFailure {
             code: self.code,
             message: self.message,
             mistakes: self.mistakes,
+            collection: self.collection,
         };
         let mut response = (status, Json(body)).into_response();
         response.headers_mut().extend(self.headers);

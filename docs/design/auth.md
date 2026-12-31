@@ -381,6 +381,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` for an item that has none, and for a processing item until it is made |
 | `GET /api/tags?text=` | `view` | The tags anywhere in the tree with a name or alias that matches the text ([server.md](server.md#managing-tags)) |
 | `PATCH /api/tags` | `manage_tags` | Moves several tags under a parent, or puts them back where they were |
+| `POST /api/tags/merge` | `manage_tags` | Merges tags into another, over every item that carries one, those the caller does not see included ([server.md](server.md#managing-tags)) |
 | `POST /api/tags/delete` | `manage_tags` | Deletes several tags, with `if_unused` only when none is in use (`tags_in_use`) |
 | `PATCH /api/collections` | `arrange_collections` | Moves several collections into a parent, or puts them back where they were ([server.md](server.md#several-collections-at-once)). Every collection is seen by whoever may view them |
 | `POST /api/collections/delete` | `arrange_collections` | Deletes several collections with everything beneath them; their items stay |

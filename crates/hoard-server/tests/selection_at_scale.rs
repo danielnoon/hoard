@@ -537,7 +537,8 @@ async fn the_tag_lists_of_100_000_items() {
     server.stop().await;
 }
 
-/// Makes the tag `tag` and has the [`CHANGED`] items for which `holds` is true carry it.
+/// Makes the tag `tag` and has the [`CHANGED`] items for which `holds` is true carry it,
+/// added in no order of theirs.
 async fn carried(server: &TestServer, tag: i64, holds: &str) {
     server
         .sql(
@@ -556,7 +557,7 @@ async fn carried(server: &TestServer, tag: i64, holds: &str) {
         .sql(
             &format!(
                 "INSERT INTO item_tags (item_id, tag_id, added_at) \
-                 SELECT id, ?1, 0 FROM items WHERE {holds}"
+                 SELECT id, ?1, abs(random() % 1000000) FROM items WHERE {holds}"
             ),
             vec![tag.into()],
         )

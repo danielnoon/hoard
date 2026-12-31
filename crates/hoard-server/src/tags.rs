@@ -1102,12 +1102,13 @@ pub fn merge(
         parameters: vec![list.clone().into()],
     };
     let edited = Edited::of(tx, carrying, actor, 0, |_| "TRUE".into())?;
-    // The first pair written for an item is the one it keeps.
+    // The first pair written for an item is the one it keeps. They go item by item, as the
+    // index of pairs by item has them: by date alone, 100,000 took 2 s longer.
     tx.execute(
         "INSERT INTO item_tags (tag_id, item_id, added_at, added_by) \
          SELECT ?2, item_id, added_at, added_by FROM item_tags \
          WHERE tag_id IN (SELECT value FROM json_each(?1)) \
-         ORDER BY added_at, tag_id \
+         ORDER BY item_id, added_at, tag_id \
          ON CONFLICT DO NOTHING",
         params![list, into],
     )?;

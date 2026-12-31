@@ -13,30 +13,30 @@
 
 Each is shown through the API in `tests/merging_tags.rs` unless it says otherwise.
 
-- [ ] Every item that carried a merged tag carries `into`, trashed, processing and hidden
+- [x] Every item that carried a merged tag carries `into`, trashed, processing and hidden
   ones included. A pair the item had with `into` stays as it is. Any other keeps who added
   it and when; where an item carried several of the merged tags, the earliest.
-- [ ] Each merged tag's name and aliases are aliases of `into`, spelled as they were; its
+- [x] Each merged tag's name and aliases are aliases of `into`, spelled as they were; its
   children that are not merged themselves are children of `into`; the merged tag is gone.
   `into` keeps its name, its parent and its own aliases.
-- [ ] Tags beneath one another, and tags beneath `into`, merge in one request. A tag named
+- [x] Tags beneath one another, and tags beneath `into`, merge in one request. A tag named
   twice is merged once.
-- [ ] Every item whose pairs changed has its changed date and changed by set, one that
+- [x] Every item whose pairs changed has its changed date and changed by set, one that
   carried `into` already included; no other item has.
-- [ ] A smart collection whose query names a merged tag, by name or alias, has no mistake
+- [x] A smart collection whose query names a merged tag, by name or alias, has no mistake
   and finds what a query for `into` finds. No query's text is changed.
-- [ ] 200 with the `Tag` merged into, as the caller sees it. No tags named is 200 too,
+- [x] 200 with the `Tag` merged into, as the caller sees it. No tags named is 200 too,
   and changes nothing.
-- [ ] Refused with nothing applied: `invalid_request` for `into` among `tags`, `into`
+- [x] Refused with nothing applied: `invalid_request` for `into` among `tags`, `into`
   beneath one of them, more than `SELECTION_IDS`, an unknown field; `not_found` for a tag,
   or an `into`, that is none.
-- [ ] It needs `manage_tags`. It publishes one `tags_changed` with the device, and
+- [x] It needs `manage_tags`. It publishes one `tags_changed` with the device, and
   `items_changed` by `Changed::notices` for the items whose pairs changed; nothing when
   refused or when nothing changed.
-- [ ] Measured by hand in release mode, medians of five, in 1,000,000 items, and written
+- [x] Measured by hand in release mode, medians of five, in 1,000,000 items, and written
   into server.md: a merge of a tag 100,000 items carry into one that none carries, and
   into one that 100,000 carry, half of them the same (budget 5 s each).
-- [ ] The core's client has the call and `hoard-dev` a command `tags-merge`.
+- [x] The core's client has the call and `hoard-dev` a command `tags-merge`.
 
 ## Out of scope
 
@@ -89,9 +89,10 @@ Each is shown through the API in `tests/merging_tags.rs` unless it says otherwis
 ## State
 
 Goal, checks and scope approved by the owner, 2026-12-31 (ahead, while manage-tags was
-being built). Steps 1 to 5 are built, with their tests passing; the measurement of step 6
-is written (`the_tag_lists_a_deletion_and_merges_of_a_million_items`) and not run.
+being built). Built, measured and documented; every acceptance check passes. One
+statement departs from step 2: the pairs are written by item, then `added_at`, then tag
+ID, which keeps the same pairs and took 2.6 s where by date alone took 4.6 s.
 
 ## Next step
 
-Run step 6, then step 7.
+The review.

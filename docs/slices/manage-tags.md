@@ -14,49 +14,49 @@ several with a guard for those in use, and says of a tag what a tag manager asks
 
 Each is shown through the API in `tests/managing_tags.rs` unless it says otherwise.
 
-- [ ] `GET /api/tags?text=` answers a `TagRange` of the tags, anywhere in the tree, with a
+- [x] `GET /api/tags?text=` answers a `TagRange` of the tags, anywhere in the tree, with a
   name or alias that matches as suggestions match, by folded name and then ID, each with
   its `path`. A tag whose name matches has no `alias`, also when an alias matches better;
   one matched by aliases alone has the best of them. `total`, `offset`, `limit` and
   `until` work as for children: a tag made after the first range is left out of the later
   ones and of the total. Blank text, and text of marks alone, is an empty range. `text` with
   `parent`, and a text over 128 characters after trimming, are `invalid_request`.
-- [ ] `PATCH /api/tags` with `tags` and `parent` moves them there, or to the root, and
+- [x] `PATCH /api/tags` with `tags` and `parent` moves them there, or to the root, and
   answers `was`: each tag whose parent changed, with the one it had. A tag beneath another
   named moves with it and is not in `was`; one named twice is moved once; one already
   there is not in `was`.
-- [ ] `PATCH /api/tags` with `restore` puts each back exactly, and answers `was` in turn.
-- [ ] Refused with nothing applied. `not_found`: a tag named, a parent, or a parent in a
+- [x] `PATCH /api/tags` with `restore` puts each back exactly, and answers `was` in turn.
+- [x] Refused with nothing applied. `not_found`: a tag named, a parent, or a parent in a
   `restore`, that is no tag. `invalid_request`: a parent that is one of them or beneath
   one; a `restore` whose whole outcome has a tag beneath itself; a tag twice in a
   `restore`; more than `SELECTION_IDS`; `tags` with no `parent`; `restore` beside another
   member; neither form; an unknown field.
-- [ ] `POST /api/tags/delete` deletes each named and answers 204. The children of a
+- [x] `POST /api/tags/delete` deletes each named and answers 204. The children of a
   deleted tag go to its nearest ancestor that is not deleted, or the root. An ID that is no
   tag, and one named twice, are passed over. The items keep their changed dates. More than
   `SELECTION_IDS` is `invalid_request`.
-- [ ] With `if_unused`, when a named tag is carried by any item or holds a tag not named,
+- [x] With `if_unused`, when a named tag is carried by any item or holds a tag not named,
   nothing is deleted and the answer is 409 `tags_in_use` with `in_use`: `items` (distinct,
   untrashed, ready and seen by the caller, carrying one itself), `more` (any other item
   carries one: trashed, processing or hidden) and `children` (tags directly beneath them,
   not named). A chain of unused tags all named is deleted.
-- [ ] A `Tag` answers `own_item_count`, `in_use` and `child_count` wherever one is
+- [x] A `Tag` answers `own_item_count`, `in_use` and `child_count` wherever one is
   answered, and a tag of a list `child_count`. A client reads an older server's answer
   without them (a unit test in `hoard-api`).
-- [ ] `name_taken` from `POST /api/tags` and `PATCH /api/tags/{id}` (its name and its
+- [x] `name_taken` from `POST /api/tags` and `PATCH /api/tags/{id}` (its name and its
   added aliases) carries `taken_by` (`id`, `name`, `alias` or null, `path`) and `refused`,
   the text the request gave. Other `name_taken` errors carry neither.
-- [ ] The move and the deletion need `manage_tags`, the text range `view`. Each write that
+- [x] The move and the deletion need `manage_tags`, the text range `view`. Each write that
   changed something publishes one `tags_changed` with the device; one refused or that
   changed nothing publishes nothing. A deletion that took a tag off ready items publishes
   `items_changed` too, `DELETE /api/tags/{id}` included, by `Changed::notices`: hidden items
   apart, processing ones in none, `many` above 500.
-- [ ] Measured by hand in release mode, medians of five, and written into server.md:
+- [x] Measured by hand in release mode, medians of five, and written into server.md:
   in 100,000 items, 10,000 top-level tags read whole in ranges of 500 (budget 1 s) and a
   `?text=` range of 100 over 10,000 tags (budget 100 ms), a text that matches most and one
   that matches few; the same in 1,000,000, for the record; in 1,000,000, a deletion of a
   tag 100,000 items carry (budget 5 s).
-- [ ] The core's client has both new calls and `hoard-dev` a command for each and
+- [x] The core's client has both new calls and `hoard-dev` a command for each and
   `tags --text`.
 
 ## Out of scope
@@ -139,9 +139,29 @@ Each is shown through the API in `tests/managing_tags.rs` unless it says otherwi
 
 ## State
 
-All steps built and measured (2026-12-31); the figures are in server.md, "Managing
-tags", all within budget.
+Approved by the owner, 2026-12-31. Built (`aac92a89`, `a5222134`). The orchestrator ran the
+tests of `managing_tags`, `tags` and `tags::`, read the diff against the plan and repeated
+the measurements; every check holds and every changed file is the plan's. Reviewed once,
+on the large model: no wrong behaviour; what it found is under Next step, all of it to be
+fixed now. The owner kept `in_use` for everyone who may view, 2026-12-31. The fixes are not
+reviewed again (for "Not verified").
 
 ## Next step
 
-The orchestrator's: check, review and close the slice.
+The review's findings, for the implementer:
+
+1. auth.md, the accepted channels of a hidden item: add `GET /api/tags/{id}`'s `in_use`,
+   which counts trashed, processing and hidden items for whoever may view (owner's choice,
+   2026-12-31), and `more` of `tags_in_use`, an admin's.
+2. server.md, "The limit on IDs": `PATCH /api/tags` takes `SELECTION_BODY` too.
+3. server.md, "Events", "Publishing a change": `PATCH /api/tags` and `POST /api/tags/delete`
+   publish `tags_changed`, and both deletions of tags `items_changed`, `many` included; the
+   sentence that says who alone sends `many`, there and in the table, follows.
+4. `hoard-api`: the comment "A date is an integer…" goes back to
+   `a_field_values_schema_is_any_of_its_branches`, which it was split from.
+5. core.md, the developer client's commands with a JSON body: add `tags-move`.
+6. Tests in `managing_tags.rs`: the text range's `item_count`, as a caller who does and one
+   who does not see sensitive items; an item on `held`, so that `items` is shown to count
+   only what a named tag carries itself; a restore that moves something publishes one
+   `tags_changed`; `DELETE /api/tags/{id}` with a sensitive and a processing item sends the
+   notices apart and names no processing one.

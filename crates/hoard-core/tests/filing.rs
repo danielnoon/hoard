@@ -512,11 +512,20 @@ async fn a_filing_that_cannot_be_made_says_why_and_changes_nothing() {
         Err(FilingError::CollectionGone)
     );
 
-    let refused = file(Filing::Add { into: red.0 }).await.err();
-    assert!(
-        matches!(refused, Some(FilingError::Refused { .. })),
-        "{refused:?}"
-    );
+    for filing in [
+        Filing::Add { into: red.0 },
+        Filing::Move {
+            into: into.0,
+            out_of: red.0,
+        },
+        Filing::Remove { out_of: red.0 },
+    ] {
+        let refused = file(filing).await.err();
+        assert!(
+            matches!(refused, Some(FilingError::Refused { .. })),
+            "{filing:?}: {refused:?}"
+        );
+    }
 
     *desktop.fail_once.lock().unwrap() = Some("/api/items".into());
     let lost = file(Filing::Add { into: into.0 }).await.err();
@@ -636,5 +645,137 @@ async fn a_filing_is_sent_after_the_commands_taken_before_it_and_in_order() {
         .collect();
     assert_eq!(kinds, [Some("inbox"), Some("file"), Some("refile")]);
     assert_eq!(ids_of(&harness, into).await, [3].map(id));
+    harness.stop().await;
+}
+
+/// Files the items 1 and 3, picked in the grid of `place`, into a new collection once
+/// `stale` has left that grid unreadable, and undoes it.
+async fn filed_though_the_grid_is_stale(
+    harness: &Harness,
+    desktop: &Desktop,
+    place: Place,
+    stale: impl Future<Output = ()>,
+) {
+    let owner = harness.owner();
+    let into = collection(&owner, "Into", &[2]).await;
+    let before = members(harness, into).await;
+    let shell = desktop.core.shell();
+    let grid = grid_of(desktop, place).await;
+    let of = selected(&grid, &[3, 1]);
+    stale.await;
+    let done = shell.file_selected(of, Filing::Add { into: into.0 }).await;
+    let done = done.expect("it is filed");
+    assert_eq!(done.count(), 2);
+    assert_eq!(ids_of(harness, into).await, [2, 1, 3].map(id));
+    assert_eq!(shell.undo_filing(done).await, Ok(2));
+    assert_eq!(members(harness, into).await, before);
+}
+
+#[tokio::test]
+async fn a_selection_picked_in_a_tag_deleted_since_is_filed() {
+    let harness = filled(Harness::local_only(0).await, 3).await;
+    let owner = harness.owner();
+    let tag = owner
+        .make_tag(NewTag {
+            name: "sketch".into(),
+            parent: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let tagged = SelectionChange {
+        of: Some(Selection::Items((1..=3).map(id).collect())),
+        add_tag: Some(TagChoice::Id(tag)),
+        ..Default::default()
+    };
+    owner.change_items(tagged).await.unwrap();
+    let desktop = desktop(&harness).await;
+    let stale = async { owner.delete_tag(tag).await.unwrap() };
+    let place = Place::Tag { id: tag.0 };
+    filed_though_the_grid_is_stale(&harness, &desktop, place, stale).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_selection_picked_in_a_smart_collection_of_another_query_since_is_filed() {
+    let harness = filled(Harness::local_only(0).await, 3).await;
+    let owner = harness.owner();
+    let red = smart(&owner, "Red", "title:desc").await;
+    let desktop = desktop(&harness).await;
+    let stale = async {
+        let other = CollectionChange {
+            query: Some("title:blue".into()),
+            ..Default::default()
+        };
+        owner.change_collection(red, other).await.unwrap();
+    };
+    let place = Place::Collection { id: red.0 };
+    filed_though_the_grid_is_stale(&harness, &desktop, place, stale).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn the_grid_of_a_collection_filed_into_or_put_back_in_reloads_at_the_answer() {
+    let harness = filled(Harness::local_only(0).await, 4).await;
+    let owner = harness.owner();
+    let from = collection(&owner, "From", &[1, 2]).await;
+    let into = collection(&owner, "Into", &[3]).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    // No notice comes.
+    let _opens = desktop.gate.hold_opens();
+    let into_grid = grid_of(&desktop, Place::Collection { id: into.0 }).await;
+    let add = Filing::Add { into: into.0 };
+    let done = shell.file_item(id(4).to_string(), add).await.unwrap();
+    assert_eq!(done.count(), 1);
+    until("the collection filed into has it", || {
+        into_grid.state().item_count == Some(2)
+    })
+    .await;
+
+    let remove = Filing::Remove { out_of: from.0 };
+    let done = shell.file_item(id(1).to_string(), remove).await.unwrap();
+    // Opened after, so that it holds none of the items the undo names.
+    let from_grid = grid_of(&desktop, Place::Collection { id: from.0 }).await;
+    assert_eq!(from_grid.state().item_count, Some(1));
+    assert_eq!(shell.undo_filing(done).await, Ok(1));
+    until("the collection put back in has it", || {
+        from_grid.state().item_count == Some(2)
+    })
+    .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_filing_waits_for_a_range_that_is_still_being_read() {
+    let harness = filled(Harness::local_only(0).await, 600).await;
+    let owner = harness.owner();
+    let into = collection(&owner, "Into", &[]).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    ready(&grid).await;
+    grid.show(0, 20);
+    until("the first tiles are loaded", || {
+        !grid.tiles(0, 20).contains(&Tile::Waiting)
+    })
+    .await;
+    let held = desktop
+        .gate
+        .hold(HttpMethod::Get, "/api/places/all/items", At::Send);
+    grid.select(300, 349, true);
+    held.reached(1).await;
+    let of = grid.selected().unwrap();
+    let filing = taken({
+        let shell = shell.clone();
+        async move { shell.file_selected(of, Filing::Add { into: into.0 }).await }
+    })
+    .await;
+    // By the answer to a request made now, one sent without the range would have been.
+    desktop.core.active_client().unwrap().me().await.unwrap();
+    assert_eq!(changes_sent(&desktop), 0);
+    held.open();
+    assert_eq!(summary(filing.await), (50, true));
+    assert_eq!(ids_of(&harness, into).await.len(), 50);
     harness.stop().await;
 }

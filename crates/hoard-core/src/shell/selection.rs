@@ -207,8 +207,29 @@ pub(super) async fn change(
     client: &ApiClient,
     request: SelectionChange,
 ) -> Result<ItemsChanged, ClientError> {
+    let collections = named(&request);
     let answer = client.change_items(request).await;
-    let done = answer.as_ref().ok().map(SelectionChanged::of);
+    let done = answer.as_ref().ok().map(|done| SelectionChanged {
+        collections,
+        ..SelectionChanged::of(done)
+    });
     states.selection_edited(library, done.as_ref());
     answer
+}
+
+/// The collections a filing, or the undo of one, names.
+fn named(request: &SelectionChange) -> Vec<i64> {
+    let file = request.file.iter();
+    let file = file
+        .flat_map(|file| [Some(file.into), file.out_of])
+        .flatten();
+    let unfile = request.unfile.iter().map(|unfile| unfile.out_of);
+    let refile = request.refile.iter().flat_map(|refile| {
+        let put = refile.put.iter().map(|put| put.collection);
+        put.chain(refile.take.iter().map(|take| take.collection))
+    });
+    file.chain(unfile)
+        .chain(refile)
+        .map(|collection| collection.0)
+        .collect()
 }

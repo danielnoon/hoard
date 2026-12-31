@@ -529,10 +529,11 @@ impl Data {
         }
     }
 
-    /// An edit over a selection was answered: `done` is what it changed, `None` where it
-    /// failed. Which of the items that takes out of the grid only the library can tell, so
-    /// the grid is read again, under an open viewer once that is closed, and none leaves the
-    /// selection.
+    /// An edit or a filing over a selection was answered: `done` is what it changed, `None`
+    /// where it failed. Which of the items that takes out of the grid only the library can
+    /// tell, so the grid is read again, under an open viewer once that is closed, and none
+    /// leaves the selection. The grid of a collection a filing names is read again though it
+    /// holds none of the items: it may gain them.
     pub(super) fn selection_edited(&mut self, done: Option<&SelectionChanged>) {
         self.summary_edited();
         let Some(changed) = done.filter(|changed| changed.count > 0) else {
@@ -541,11 +542,22 @@ impl Data {
         if self.search_out {
             self.after_install.reload = true;
         }
-        if self.viewers.is_empty() {
-            self.read_again_if(changed, true);
-        } else {
+        if !self.viewers.is_empty() {
             self.catch_up = true;
+        } else if self.shows_collection_of(changed) {
+            self.apply(Reaction::ReloadNow, None);
+        } else {
+            self.read_again_if(changed, true);
         }
+    }
+
+    /// Whether the grid shows the items of a collection `changed` names, or a search of
+    /// them alone.
+    fn shows_collection_of(&self, changed: &SelectionChanged) -> bool {
+        let Place::Collection { id } = self.place() else {
+            return false;
+        };
+        changed.collections.contains(&id) && self.reading.as_ref().is_none_or(|read| read.scoped)
     }
 
     /// A `purge` job ended, whose last batch may have been of items this device does not

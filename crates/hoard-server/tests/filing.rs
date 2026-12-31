@@ -995,34 +995,15 @@ async fn a_filing_that_is_refused_changes_nothing() {
             json!({"of": all, "file": {"into": c, "order": {"in": {"place": "all"}}}}),
             invalid,
         ),
-        // As everything in the grid would be refused.
-        (order(json!({"in": {"place": "somewhere"}})), invalid),
+        // A sort that is no sort's text; and `into` is checked as ever beside an `order`
+        // of a grid that is gone.
         (
-            order(json!({"in": {"place": "all"}, "sort": "collection"})),
+            order(json!({"in": {"place": "all"}, "sort": "nonsense"})),
             invalid,
         ),
         (
-            order(json!({"in": {"place": "all"}, "sort": "nokey:asc"})),
-            invalid,
-        ),
-        (order(json!({"in": {"tag": 999}})), "not_found"),
-        (order(json!({"in": {"collection": 999}})), "not_found"),
-        (order(json!({"in": {"collection": smart}})), invalid),
-        (
-            order(json!({"in": {"collection": smart, "query": "dog"}})),
-            "result_changed",
-        ),
-        (
-            order(json!({"in": {"collection": other, "query": "dog"}})),
-            invalid,
-        ),
-        (
-            order(json!({"in": {"search": {"q": "nokey:1"}}})),
-            "invalid_query",
-        ),
-        (
-            order(json!({"in": {"search": {}}, "sort": "trashed:asc"})),
-            invalid,
+            file(json!({"into": 999, "order": {"in": {"tag": 999}}})),
+            "not_found",
         ),
         (json!({"refile": {}}), invalid),
         (json!({"refile": {"put": []}}), invalid),
@@ -1115,6 +1096,54 @@ async fn a_filing_that_is_refused_changes_nothing() {
         .changed(&library.blind, json!({"refile": refile}))
         .await;
     assert_eq!(set(&answer["changed"]), ids(&items[2..3]));
+}
+
+/// An `order` whose grid the library cannot read holds none of the items named one by one,
+/// which are filed by their IDs, as those a grid does not hold are.
+#[tokio::test]
+async fn an_order_of_a_grid_that_cannot_be_read_files_the_items_by_their_ids() {
+    let library = Library::start().await;
+    let items = library.items(5).await;
+    let other = library.collection("Other", &[items[2]]).await;
+    let smart = json!({"name": "Smart", "smart": {"query": "title:item"}});
+    let smart = library.made("/api/collections", smart).await;
+    // Given in an order that is not their IDs'.
+    let named = [items[3], items[0], items[4], items[1]];
+    let mut by_id = named.to_vec();
+    by_id.sort_unstable();
+    let all = json!({"place": "all"});
+    let tag = library.made("/api/tags", json!({"name": "cat"})).await;
+    for (n, grid) in [
+        // No more.
+        json!({"in": {"tag": 999}}),
+        json!({"in": {"collection": 999}}),
+        json!({"in": {"collection": 999, "query": "title:item"}}),
+        // Of another query by now.
+        json!({"in": {"collection": smart, "query": "dog"}}),
+        // Of another kind than named.
+        json!({"in": {"collection": smart}}),
+        json!({"in": {"collection": other, "query": "dog"}}),
+        // A search that is no longer valid.
+        json!({"in": {"search": {"q": "nokey:1"}}}),
+        // A sort by a field that is no more.
+        json!({"in": all, "sort": "nokey:asc"}),
+        json!({"in": {"tag": tag}, "sort": "nokey:asc"}),
+        json!({"in": {"search": {}}, "sort": "nokey:asc"}),
+        // Nor anything else the library cannot read.
+        json!({"in": {"place": "somewhere"}}),
+        json!({"in": all, "sort": "collection"}),
+        json!({"in": {"search": {}}, "sort": "trashed:asc"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let into = library.collection(&format!("into {n}"), &[]).await;
+        let file = json!({"into": into, "order": grid});
+        let body = json!({"of": {"items": named}, "file": file});
+        let answer = library.changed(&library.blind, body).await;
+        assert_eq!(list(&answer["added"]), by_id, "{grid}");
+        assert_eq!(library.order(into).await, by_id, "{grid}");
+    }
 }
 
 #[tokio::test]

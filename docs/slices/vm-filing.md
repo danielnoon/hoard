@@ -116,6 +116,8 @@ Approved by the owner, 2026-12-31. Built (c199cd5c, a380f8c6).
 
 ## Next step
 
+Points 1, 2 and 4 are built; point 3 is next.
+
 One round of fixes by the implementer, tests first, then the checks above again and CI:
 
 1. **A stale `order` does not refuse a filing** (owner, 2026-12-31). Server,

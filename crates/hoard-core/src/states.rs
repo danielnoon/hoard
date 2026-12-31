@@ -167,12 +167,15 @@ impl From<StateChange> for Change {
     }
 }
 
-/// What a change over a selection, or an edit of it, changed.
+/// What a change over a selection, or an edit or a filing of it, changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SelectionChanged {
     pub count: u64,
     /// `None` when they are more than a request can name.
     pub items: Option<HashSet<ItemId>>,
+    /// The collections a filing, or the undo of one, named: their grids may hold none of
+    /// the items yet.
+    pub collections: Vec<i64>,
 }
 
 impl SelectionChanged {
@@ -180,6 +183,7 @@ impl SelectionChanged {
         SelectionChanged {
             count: done.count,
             items: (done.changed.as_ref()).map(|items| items.iter().copied().collect()),
+            collections: Vec::new(),
         }
     }
 

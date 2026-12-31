@@ -1324,6 +1324,7 @@ fn a_grid_with_no_viewer_reloads_at_the_answer_for_an_item_it_holds() {
 /// What a change over a selection answers of these items, or of too many to name.
 fn changed(count: u64, items: Option<&[usize]>) -> Result<SelectionChanged, StateError> {
     Ok(SelectionChanged {
+        collections: Vec::new(),
         count,
         items: items.map(|items| items.iter().copied().map(id).collect()),
     })

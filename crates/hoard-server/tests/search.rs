@@ -148,7 +148,7 @@ async fn file(server: &TestServer, collection: i64, items: &[ItemId]) {
             json!({"add": items}),
         )
         .await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
 }
 
 fn key(item: ItemId) -> Sql {

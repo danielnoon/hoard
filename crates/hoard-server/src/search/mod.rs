@@ -11,8 +11,8 @@ pub mod values;
 use std::fmt;
 
 use hoard_api::{
-    ErrorCode, GridAnswer, GridIds, GridOnly, GridRange, QueryMistake, SearchScope, SearchWithin,
-    Sort,
+    ErrorCode, GridAnswer, GridIds, GridOnly, GridRange, ItemId, QueryMistake, SearchScope,
+    SearchWithin, Sort,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
@@ -20,7 +20,7 @@ use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use crate::api::ApiFailure;
 use crate::items::Actor;
 use crate::items::grid::{checked_limit, grid_items, id_from};
-use crate::items::order::{self, Resolved};
+use crate::items::order::{self, Ordering, Resolved};
 use crate::{collections, tags};
 use compile::bind;
 use validate::Checked;
@@ -226,6 +226,40 @@ pub(crate) fn holds(
     Ok(matches + &bounded(until, parameters))
 }
 
+/// Of the items for which `among`, a condition over `items`, holds, those that [`search`]
+/// answers of the same request within the snapshot `until`, in its order: by `sort`, or by
+/// its default, which `saved_sort` is of a smart collection.
+pub(crate) fn ids_among(
+    connection: &Connection,
+    within: &SearchWithin,
+    sort: Option<&Sort>,
+    saved_sort: Option<&str>,
+    until: i64,
+    actor: Actor,
+    among: &str,
+) -> Result<Vec<ItemId>, Error> {
+    let resolved = match sort {
+        Some(sort) => resolve_sort(connection, sort)?.map_err(Error::Invalid)?,
+        None => default_sort(connection, saved_sort)?,
+    };
+    let mut parameters = Vec::new();
+    let held = holds(connection, within, sort, until, actor, &mut parameters)?;
+    let ordering = resolved.sql(&mut parameters);
+    let sql = ordered("items.id", &ordering, &format!("{held} AND {among}"));
+    Ok(connection
+        .prepare(&sql)?
+        .query_map(params_from_iter(&parameters), |row| id_from(row, 0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// The query of `columns` of the items `conditions` holds for, in the order `ordering`.
+fn ordered(columns: &str, ordering: &Ordering, conditions: &str) -> String {
+    format!(
+        "SELECT {columns} FROM items{} WHERE {conditions} ORDER BY {}",
+        ordering.join, ordering.order_by,
+    )
+}
+
 /// `sort` resolved as a search offers it: any field sort or random, a key the library
 /// has. The reason when it is not.
 pub fn resolve_sort(
@@ -318,9 +352,8 @@ pub fn search(
     let offset = bind(&mut parameters, i64::from(request.offset).into());
     let select = |columns: &str| {
         format!(
-            "SELECT {columns} FROM items{} WHERE {conditions}{bound} \
-             ORDER BY {} LIMIT {limit} OFFSET {offset}",
-            ordering.join, ordering.order_by,
+            "{} LIMIT {limit} OFFSET {offset}",
+            ordered(columns, &ordering, &format!("{conditions}{bound}")),
         )
     };
     let parameters = params_from_iter(&parameters);

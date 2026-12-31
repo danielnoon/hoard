@@ -59,7 +59,7 @@ async fn patch_items(server: &TestServer, id: i64, body: Value) -> Reply {
 /// Files items as the owner, in the order given.
 async fn file(server: &TestServer, id: i64, items: &[ItemId]) {
     let reply = patch_items(server, id, json!({"add": items})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
 }
 
 fn names(range: &Value) -> Vec<&str> {
@@ -334,14 +334,14 @@ async fn items_are_added_removed_and_moved_in_one_change_and_the_item_lists_its_
     assert_error(&reply, 400, "invalid_request");
     assert_eq!(grid(&server, c, "").await, ["c", "a", "d"]);
     let reply = patch_items(&server, c, json!({"add": [a, b, b], "remove": [d, d]})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(grid(&server, c, "").await, ["c", "a", "b"]);
     // Move before another, then to the end.
     let reply = patch_items(&server, c, json!({"move": {"items": [b, cc], "before": a}})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(grid(&server, c, "").await, ["b", "c", "a"]);
     let reply = patch_items(&server, c, json!({"move": {"items": [b], "before": null}})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(grid(&server, c, "").await, ["c", "a", "b"]);
     // One change: remove, then add, then move.
     let reply = patch_items(
@@ -350,7 +350,7 @@ async fn items_are_added_removed_and_moved_in_one_change_and_the_item_lists_its_
         json!({"remove": [cc], "add": [d], "move": {"items": [d], "before": a}}),
     )
     .await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(grid(&server, c, "").await, ["d", "a", "b"]);
 
     // The item lists the regular collections it is in, by lowercase name.
@@ -420,7 +420,7 @@ async fn an_item_the_caller_does_not_see_is_as_no_item() {
     let reply = editor_device
         .send(Method::PATCH, &items_path(c), add(trashed))
         .await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(grid(&server, c, "").await, Vec::<String>::new());
     // The owner, who sees sensitive items once they turn them on, may file it.
     let reply = patch_items(&server, c, json!({"add": [hidden]})).await;
@@ -441,19 +441,19 @@ async fn adding_and_removing_set_the_changed_date_and_moving_and_no_change_do_no
     let reply = editor
         .send(Method::PATCH, &items_path(c), Some(json!({"add": [x, y]})))
         .await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     let after = changed_marks(&server, x).await;
     assert_ne!(before.1, after.1);
     assert_eq!(after.1, 2);
     // Moving leaves them; so does a request that changes nothing.
     let reply = patch_items(&server, c, json!({"move": {"items": [y], "before": x}})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     let reply = patch_items(&server, c, json!({"add": [x], "remove": []})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(changed_marks(&server, x).await, after);
     // Removing sets them again, by the owner this time.
     let reply = patch_items(&server, c, json!({"remove": [x]})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_ne!(changed_marks(&server, x).await.1, after.1);
 }
 
@@ -471,7 +471,7 @@ async fn filing_and_moving_are_announced_and_a_change_that_changes_nothing_is_no
         let path = items_path(c);
         async move {
             let reply = editor.send(Method::PATCH, &path, Some(body)).await;
-            assert_eq!(reply.status, 204, "{reply:?}");
+            assert_eq!(reply.status, 200, "{reply:?}");
         }
     };
     let notice = |items: &[ItemId], places: Value| {
@@ -512,7 +512,7 @@ async fn filing_sensitive_and_ordinary_items_together_is_two_notices_and_the_sen
     let mut owner = server.events(None).await;
     let mut ed = server.device(&editor).events(None).await;
     let reply = patch_items(&server, c, json!({"add": [hidden, plain]})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     let first = owner.data().await;
     let second = owner.data().await;
     assert_eq!(first["items"], json!([plain.to_string()]));
@@ -597,7 +597,7 @@ async fn a_collections_grid_is_in_its_own_order_or_by_when_added_with_a_snapshot
     );
     // Moved to the end later: it is after the snapshot too.
     let reply = patch_items(&server, c, json!({"move": {"items": [cc]}})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
     assert_eq!(
         titles(
             &server
@@ -942,7 +942,7 @@ async fn the_capabilities_are_split_as_the_design_has_them() {
             .contains(&json!("arrange_collections"))
     );
     let reply = patch_items(&server, c, json!({"add": [x]})).await;
-    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_eq!(reply.status, 200, "{reply:?}");
 }
 
 #[tokio::test]
@@ -958,7 +958,7 @@ async fn a_renumber_does_not_push_unmoved_items_out_of_a_snapshot() {
     file(&server, c, &[a, b, x]).await;
     for (moved, before) in [(x, a), (b, a)] {
         let body = json!({"move": {"items": [moved], "before": before}});
-        assert_eq!(patch_items(&server, c, body).await.status, 204);
+        assert_eq!(patch_items(&server, c, body).await.status, 200);
     }
     file(&server, c, &[y]).await;
     let first = server.get(&items_path(c)).await;
@@ -968,7 +968,7 @@ async fn a_renumber_does_not_push_unmoved_items_out_of_a_snapshot() {
     for round in 0..30 {
         let (moved, before) = if round % 2 == 0 { (a, b) } else { (b, a) };
         let body = json!({"move": {"items": [moved], "before": before}});
-        assert_eq!(patch_items(&server, c, body).await.status, 204);
+        assert_eq!(patch_items(&server, c, body).await.status, 200);
         let reply = server
             .get(&format!("{}?until={until}", items_path(c)))
             .await;

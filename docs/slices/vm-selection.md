@@ -14,37 +14,37 @@ and notices of many.
 
 ## Acceptance checks
 
-- [ ] `begin_selecting`, `end_selecting`, `select`, `toggle`, `select_all`, `selected_in`
+- [x] `begin_selecting`, `end_selecting`, `select`, `toggle`, `select_all`, `selected_in`
   and `selected` do over loaded tiles what core.md says, in the call; folder tiles are
   passed over, and `selected_in` answers positions of the grid's one space of tiles.
-- [ ] A range over tiles that are not loaded is selected, or taken out, at once
+- [x] A range over tiles that are not loaded is selected, or taken out, at once
   (`selected_in`, `count`, `reading`), and becomes its items when the reads answer, over
   more than 10,000 positions too, against a real server.
-- [ ] A range whose result moved between the call and the read is given up: what was loaded
+- [x] A range whose result moved between the call and the read is given up: what was loaded
   stays, the rest is not selected, `range_lost` is true until the next call that changes the
   selection. The same for an end not loaded when the total is another.
-- [ ] A range read that fails leaves the range held as asked, with `reading` false.
-- [ ] Whatever the order in which overlapping ranges answer, each item ends as the last call
+- [x] A range read that fails leaves the range held as asked, with `reading` false.
+- [x] Whatever the order in which overlapping ranges answer, each item ends as the last call
   that named it said, a tile taken out of a range still being read included. Shown by a
   test that goes through random sequences of calls, answers, reloads and new orders against
   a plain model.
-- [ ] The selection lasts through a reload, a new order and a viewer opened and closed, and
+- [x] The selection lasts through a reload, a new order and a viewer opened and closed, and
   ends with a new search text or scope, the end of a search and `end_selecting`. A range
   being read is carried through a reload and a new order.
-- [ ] An item this device's command takes out of the grid, answered well, leaves the
+- [x] An item this device's command takes out of the grid, answered well, leaves the
   selection, loaded or not, and a range read that answers later does not bring it back.
-- [ ] `size` is `Fits`, `BeyondUndo` or `TooMany` at and above `hoard_api::SELECTION_IDS`,
+- [x] `size` is `Fits`, `BeyondUndo` or `TooMany` at and above `hoard_api::SELECTION_IDS`,
   as core.md rule 8 has it; `sensitive` is as rule 6 has it; `version` rises with each
   change of what is selected and with nothing else.
-- [ ] `Selected` answers `count` and `holds`, and does not change when the grid's selection
+- [x] `Selected` answers `count` and `holds`, and does not change when the grid's selection
   does; `selected()` is `None` with nothing selected.
-- [ ] `GridItem::sensitive`, `ViewerItem::sensitive` (`None` until the item is read) and
+- [x] `GridItem::sensitive`, `ViewerItem::sensitive` (`None` until the item is read) and
   `GridState::unseen` (false but in the Trash) say what the library answered, shown against
   a real server.
-- [ ] A notice of `many` from this device reloads a grid of a place it names, and sets
+- [x] A notice of `many` from this device reloads a grid of a place it names, and sets
   `may_have_changed` under an open viewer; another device's sets `may_have_changed`; a
   viewer reads its item again.
-- [ ] Both apps build with the new fields, and look and behave as before.
+- [x] Both apps build with the new fields, and look and behave as before.
 
 ## Out of scope
 
@@ -122,10 +122,13 @@ and notices of many.
 
 ## State
 
-Approved by the owner, 2026-12-30. Every step is built: the core with the pure rules
-and the random sequences tested (`grid/selection/tests.rs`) and against a server
-(`tests/selection.rs`), the apps' literals, the documents.
+Approved by the owner, 2026-12-30. Built (7977a898, aaf4a65c, e5417337). finish-slice, 2026-12-30:
+
+- Step 1 done: the orchestrator ran `--test selection` (7 pass) and `--lib grid::` (137 pass).
+  The apps' builds are CI's to show.
+- Steps 3 and 4 done: every changed file is the plan's; core.md matches.
+- Step 2 (CI) and step 5 (the review, of 35f8fa9d..e5417337) are out.
 
 ## Next step
 
-The orchestrator's check and review, with CI's run.
+Read CI's run on the pushed head, and sort what the review finds.

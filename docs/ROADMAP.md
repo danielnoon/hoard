@@ -199,7 +199,7 @@ Built from `design-gnome-selection`
   it what the grid now answers (`GridItem::sensitive`, `GridState::unseen`,
   `ViewerItem::sensitive`) and how a grid and a viewer meet a notice of many. Large
   for the state it shares with the grid's reads and its departed items.
-- [ ] `vm-selection-commands` (large; after `vm-selection` and `delete-items`): the
+- [x] `vm-selection-commands` (large; after `vm-selection` and `delete-items`): the
   commands over a selection and their undo, in order with one item's commands; marking
   one item sensitive, which can take it out of a run; the device's switch; the Trash's
   grid reloading when a `purge` job ends; their commands in the developer client. Large

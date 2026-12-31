@@ -56,6 +56,8 @@ view-models and in every app.
   of tags is not a place; the top level of collections is one
   ([Collections](#collections)), to arrange them in.
 - The number on a folder tile counts what is in it and beneath it.
+- A **saved slideshow** is a place too, from M3: it shows no grid but the slideshow's
+  page ([A saved slideshow](#a-saved-slideshow)).
 - The Inbox is a place from M2. On GNOME, M2 also marks an item triaged, moves one to
   the Trash, and shows the Trash as a place, with Restore, deleting one item for good
   and Empty, each on one item at a time
@@ -148,7 +150,7 @@ view-models and in every app.
   converted the file that was added, the item's menu also offers the original to
   another app, and the details name its format and size
   ([decision 0071](../decisions/0071-hoard-takes-only-media-in-a-fixed-set-of-formats.md)).
-- A video or a sound plays in the viewer and nowhere else: no mini-player, no queue. It
+- A video or a sound plays in the viewer and, from M3, in [a slideshow](#a-slideshow), and nowhere else: no mini-player, no queue. In the viewer it
   starts when its item is opened and stops when the viewer moves to another item or
   closes.
 - There is one details surface for the life of each app. It shows an item, and it is
@@ -338,7 +340,7 @@ slices, which start from these. What it asks of the library and of the core is i
 Adding and removing tags and setting a field's value are
 [edits over a selection](#edits-over-a-selection), below. Filing into a collection
 and taking out of one are under [Collections](#collections). Playing as a slideshow
-is designed by the track `design-gnome-slideshows` ([the roadmap](../ROADMAP.md)). Each has its
+is under [A slideshow](#a-slideshow). Each has its
 place among the actions.
 
 - **One action, one change.** The library takes a selection's change of state whole or
@@ -905,6 +907,224 @@ of the library and the core is in [server.md](server.md#editing-a-picture) and
   has changed, says so, and the viewer it returns to shows what
   [a library that changes](#a-library-that-changes) left.
 
+### A slideshow
+
+The rules every app shares for playing items one after another by themselves (owner,
+2026-12-29, decisions
+[0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
+[0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md) to
+[0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)). Designed
+by `design-gnome-slideshow-playing` and not built. This is an **unsaved slideshow** of
+one view; [a saved one](#a-saved-slideshow) and [a layout](#a-layout) of several
+views follow. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#a-slideshow); what it asks of the core is in
+[core.md](core.md#a-slideshow), and of the library nothing new
+([server.md](server.md#grids)).
+
+- **What can be played**, each at once and with nothing asked first:
+  - the place or the search a grid shows, from its first item;
+  - a selection, while items are being selected;
+  - a collection, from its menu, without going to it;
+  - from the viewer, the grid the viewer steps through, beginning at the item shown.
+
+  The Trash is not played, nor a search of it, nor an item opened by itself.
+- **What it plays** is the source's items as its grid has them for this person:
+  ready items, through the sensitive filter, a place's own items and not those of
+  the folders in it. A collection played from its menu is its grid in the order kept
+  for it. A selection is its items in the order the grid had them when they were
+  picked.
+- **A slide is a page.** An item of several pages plays every page in order, then
+  the next item
+  ([0192](../decisions/0192-a-slideshow-plays-every-page-of-an-item.md)). Each page
+  shows its default version.
+- **Who.** Anyone who may view. Playing changes nothing in the library. A selection
+  is played by whoever can make one; a selection of any size can be played, since
+  nothing of it is sent to the library.
+- **It is a page of its own**
+  ([0190](../decisions/0190-a-slideshow-plays-on-a-page-of-its-own.md)), over what it
+  was started from, and leaving it returns there. A viewer it was started from
+  stops playing, as when its item is left. It shows the slide and a few
+  controls that hide; it has no details, no zoom, no item menu and nothing that
+  edits. It starts fullscreen on a desktop.
+- **The settings** are the show's, changed while it plays, each change applying at
+  once. An unsaved slideshow starts with the settings last used on the device, and in
+  a new install with these:
+
+  | Setting | Starts as | Is |
+  |---|---|---|
+  | Interval | 5 seconds | How long a still slide shows: 1 second to 10 minutes |
+  | Shuffle | Off | Off, the source's order; on, a new random order each time through |
+  | Repeat | On | On, the show starts again after its last slide; off, it ends there and the app leaves the page |
+  | Transition | Crossfade | None, Crossfade or Slide ([0193](../decisions/0193-a-slideshows-transitions-are-none-crossfade-and-slide.md)) |
+  | Item sound | On | Whether a video's and a sound's own sound is heard |
+  | Longest video or sound | No limit | No limit, or 30 seconds, 1 minute or 5 minutes, after which the show moves on |
+  | Soundtrack | None | A collection of the library, regular or smart, whose sounds play behind the show |
+
+  All but the soundtrack are the device's, whatever library is open; the soundtrack is
+  kept for each library, since it names a collection.
+- **Timing.**
+  - A still picture shows for the interval, counted from when it is shown whole:
+    when its transition has ended and its file shows.
+  - An animation plays whole loops until the interval has passed, and ends at the
+    end of the loop it is in, whatever its own count of loops says.
+  - A video plays from its start to its end, or to the limit when one is set and it
+    is longer. With item sound off it is silent.
+  - A sound plays to its end or the limit, showing its cover or its kind's picture
+    with its title. With item sound off it is passed over.
+  - A slide that cannot be shown (its file will not load or decode, its item has
+    left) is passed over. After three in a row, or when the source cannot be read,
+    the show pauses and says why.
+  - A source that has been gone through with no slide shown, because it is empty
+    or everything in it was passed over, has nothing to play, and the show says so
+    and does not go round again.
+  - The picture that follows is fetched while a slide shows, so the interval is
+    kept.
+- **Pausing** stops the count, a video or sound where it is, and the soundtrack.
+  Resuming goes on from there; a still slide's interval begins again.
+- **Stepping** to the next or the previous slide works playing or paused, and the
+  count begins again on the slide arrived at. Without Repeat there is no step past
+  the source's last slide or before its first. A video or a sound is
+  not sought within: the viewer is for that.
+- **Shuffle** orders the items, not the pages: an item's pages stay together and in
+  order. Turning it on keeps the slide shown and shuffles what follows; turning it
+  off keeps the slide shown and goes on from the first item of the source's order.
+  Either way the show counts anew from the slide shown, and items shown before may
+  come again.
+- **A show started from the viewer** begins at the item shown and goes on to the
+  source's end; stepping back from it reaches the items before, and the count says
+  where in the source it is. Shuffled, the item shown is first.
+- **The end.** With Repeat on, the source is read afresh and played again, shuffled
+  anew when Shuffle is on, so items that arrived meanwhile join then. With Repeat off
+  the show ends after its last slide and the app returns to where it was started.
+- **The soundtrack** is the sounds in one collection, regular or smart
+  ([0195](../decisions/0195-a-smart-collection-can-be-a-soundtrack.md)), in the
+  collection's default order (a regular one's own order, a smart one's saved sort,
+  whatever order its grid was last given), one after another and round again; what else the collection holds is
+  passed over, as is a sound that will not play. It fades in as the show starts,
+  goes on from slide to slide, and fades out as the show is left.
+  - While a slide's own sound is heard (a video that has sound, or a sound, with
+    item sound on) the soundtrack **ducks**: it plays on at a fifth of its volume,
+    and comes back up when that slide ends
+    ([0194](../decisions/0194-the-soundtrack-ducks-under-an-items-own-sound.md)).
+  - There is one volume, with a mute, for everything the show plays.
+  - A collection that has no sounds, or has been deleted, is no
+    soundtrack: the show plays without one and the setting says None.
+- **A library that changes** does not disturb a show. A show of a grid, or from a
+  viewer, plays that grid as it was read, and reads the source anew at each repeat; an item that has left by the time
+  its turn comes is passed over. A person who loses the right to view is taken out
+  of the show as out of everything.
+- **Leaving** returns to where the show was started. While it played the grid's
+  own order and has not yet gone round, the grid is scrolled to the item last shown,
+  and a viewer it was started from shows that item; shuffled, or after a repeat,
+  both are as they were. A selection is still
+  selected.
+- **The screen stays awake** while a show plays, and not while it is paused.
+
+#### A saved slideshow
+
+The rules every app shares for a slideshow kept on purpose (owner, 2026-12-29,
+decisions [0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md) and
+[0196](../decisions/0196-a-saved-slideshow-is-the-librarys.md) to
+[0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)).
+Designed by `design-gnome-saved-slideshows` and not built. What one is and holds is in
+[data-model.md](data-model.md#slideshows); GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#saved-slideshows); what it asks of the library
+and the core is in [server.md](server.md#slideshows) and
+[core.md](core.md#saved-slideshows).
+
+- **Whose.** The library's: everyone who may view sees the same slideshows and may
+  play any. Someone who may manage slideshows saves, changes, renames and deletes
+  them; for anyone else nothing that does so is shown.
+- **Saving is a deliberate step, taken from a show that plays.** The show's settings
+  hold a way to save it, which asks for a name and nothing else. What is saved is
+  what plays: the source, the order and the settings as they stand.
+  - A place, a tag, a collection and a search are saved as references. A show
+    started from the viewer saves the grid it plays, not where it began.
+  - The order saved is shuffled when the show is; the grid's sort when the person
+    had given the grid one; otherwise the source's own.
+  - **A selection** is not a reference, so it is saved through a collection: saving
+    files the selected items into a new collection of the slideshow's name, at the
+    top level, and the slideshow plays that collection. The app says so before it
+    saves. It needs the rights to make a collection and to file into it as well.
+  - A name that a slideshow already has is refused: saving never replaces a
+    slideshow.
+- **The list** is flat and in order of name, with the other places of the app. It
+  shows while the library has a slideshow.
+- **Opening one shows its page**: what it plays, with the first items of it as it
+  stands, how it plays, and a way to play it. Playing needs no visit to the page:
+  the list plays one directly too
+  ([0198](../decisions/0198-a-saved-slideshow-has-a-page-and-a-double-click-plays-it.md)).
+- **Playing one** is [a slideshow](#a-slideshow) like any other, begun with the
+  saved order and settings in place of the device's last. Its source is read as it
+  stands, for the person playing.
+- **A change while it plays is that playing's alone**
+  ([0199](../decisions/0199-a-change-while-a-saved-slideshow-plays-is-that-playings-alone.md)):
+  the settings changed in a show do not alter the saved slideshow, for anyone, and
+  are not kept as the device's last either. Such a change is kept by making it on
+  the slideshow's page; saving from that show makes another slideshow.
+- **Changing one** is done on its page, by someone who may manage slideshows: the
+  source, the order and each setting, every change saving itself as edits do
+  everywhere. A slideshow of several views has its views changed in
+  [Edit Layout](#a-layout) and the rest on its page. The source is chosen from the places, the tags, the collections and a
+  search that is typed.
+- **Renaming and deleting** are in its menu. Deleting asks first, has no undo, and
+  deletes the slideshow alone: what it played stays.
+- **A source that is gone** (its tag or collection was deleted), or a search whose
+  query no longer holds, leaves a slideshow that plays nothing. Its page says why.
+  A soundtrack that is gone is no soundtrack.
+- **A library that changes:** the list and an open page follow slideshows saved,
+  changed, renamed and deleted on any device, at once. A slideshow deleted while its
+  page is open leaves for All; one changed while it plays does not disturb the
+  playing.
+
+#### A layout
+
+Designed by `design-gnome-slideshow-layouts` on 2026-12-29 and not built; built
+after slideshows of one view
+([data-model.md](data-model.md#slideshows), decisions
+[0200](../decisions/0200-a-layout-is-views-split-in-two-with-overlays.md) to
+[0203](../decisions/0203-an-overlays-opacity-is-its-own.md)). GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#layouts).
+
+- **Every show has a layout**, which is one view until it is changed. Any show can
+  be given more, saved or not.
+- **It is changed while it plays**, in a mode of the show's page, Edit Layout
+  ([0202](../decisions/0202-a-layout-is-changed-while-it-plays.md)). The views go on
+  playing under it. In the mode one view is picked, and the picked view is: split in
+  two, side by side or one above the other; removed, its neighbour taking its room;
+  given an overlay, over itself or over the whole; given another source, order,
+  time, fit and sound; and, an overlay, another opacity. The line between two halves
+  is dragged.
+- **Views are numbered** through the layout: a split's first half, and all within
+  it, before its second; then the overlays as added. The first half is at the start
+  or on top.
+- **A new view** starts as a copy of the picked one, source and settings, from that
+  source's start. An overlay starts at 50 percent.
+- **Leaving the mode** is Done or Cancel. Cancel puts the layout back as it was when
+  the mode was entered. Done keeps it: for a saved slideshow played by someone who
+  may manage slideshows it is written to that slideshow, layout and views as they stand in the show; for any
+  other show it lasts for that playing, and Save Slideshow… keeps it.
+- **Each view plays on its own**: its own source read as a show of one view reads
+  it, its own order, its own time. A video in one view holds no other view. With
+  Repeat off a view that reaches its end stays on its last slide, and the show ends
+  when every view has; a view with nothing to play counts as ended. A show does not
+  end while its layout is being edited.
+- **Pause, next, previous and first act on every view at once.** The transition is
+  the slideshow's, used in each view.
+- **Every view may be heard**
+  ([0201](../decisions/0201-every-view-of-a-layout-may-be-heard.md)): each has its
+  own Play Item Sound, and all that are on are mixed at the show's one volume. The
+  soundtrack ducks while any view's own sound is heard.
+- **A view with nothing to play** (its source gone, empty, or all passed over) says
+  so in its own room, and the others go on. A show whose every view has nothing is
+  a show with nothing to play.
+- **Saving** a show with a layout saves every view as a reference. Views that play
+  a selection share the one collection the saving makes.
+- **Where it started.** A show whose layout has more than one view when it is left
+  returns to the grid or the viewer as it was when the show began.
+- **The limits:** eight views; a view is not split when a half would be too small to
+  pick.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
@@ -984,7 +1204,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Trash | Moving to it; restoring; deleting for good, one item or all of it (admin) | One item at a time, and Empty: M2. Over a selection: M3 | M4 | One item at a time, and Empty: M3. Over a selection: M4 |
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Filing, renaming, moving, ordering, deleting, drag and drop: M3 ([Collections](#collections), [gnome-screens.md](gnome-screens.md#collections)). Smart collections: M3 | M4 | New collection: M3. The rest: M4 |
 | Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
-| Slideshow | Playing a place, a search or a selection, and saved slideshows with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | M3; layouts of several views after the rest | M4 | M4 |
+| Slideshow | Playing a place, a search or a selection ([A slideshow](#a-slideshow)), and [saved slideshows](#a-saved-slideshow) with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | A page of its own, started from the header, the action bar, the viewer and a collection's menu; saved ones in the sidebar, each with a page: M3 ([gnome-screens.md](gnome-screens.md#a-slideshow)); layouts of several views after the rest | M4 | M4 |
 | Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
 | Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 | M4 |
@@ -1067,7 +1287,7 @@ Purpose: look through a place and open something.
 | Up to the parent place | Alt+Up, or the path bar |
 | Back, forward | Alt+Left, Alt+Right, the mouse's back and forward buttons |
 | Search | Ctrl+F, or simply typing |
-| Reload | F5 or Ctrl+R |
+| Reload | F5 or Ctrl+R. From M3 Ctrl+R alone: F5 plays a slideshow ([A slideshow](#a-slideshow), [decision 0191](../decisions/0191-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)) |
 | Larger, smaller tiles | Ctrl+Plus, Ctrl+Minus |
 | Add files; with options; a new collection | Ctrl+O; Shift+Ctrl+O; Shift+Ctrl+N |
 | Paste files or a picture | Ctrl+V, with focus anywhere but a text field |
@@ -1757,6 +1977,56 @@ For [editing a picture](#editing-a-picture) (GNOME M3; designed, not built,
   learn when the edit has joined or failed and for an Undo; whether a page's edit
   is being saved; and the command that undoes it.
 - The frame, the angle, the tools' state and the question on leaving are the app's.
+
+### A slideshow
+
+For [a slideshow](#a-slideshow) (GNOME M3, Android and Windows M4; designed, not
+built, [core.md](core.md#a-slideshow)):
+
+- Made from a grid, with a position to begin at or none; from what a selection
+  named; from a collection's id; or from a viewer, which gives its grid and the item
+  and page it shows. It reads its source itself and does not move the grid it was
+  made from.
+- The slide to show: its item and page, its kind, the thumbnail the grid has, where
+  its file loads or streams from, its length, its title, and for a sound its cover.
+  With it, the slide that follows, so that the app can fetch a picture ahead; the
+  item's place in the show and how many items the show has.
+- How the slide is timed, as a rule the core works out from its kind, its length and
+  the settings: for the interval; in whole loops for at least the interval; or to its
+  end or to a limit. What is not played at all is never given. The clock, the players and the transition are
+  the platform's: the app tells the core when a slide is over, and when one could
+  not be shown.
+- Commands: the next slide, the one before; the settings, each change taking effect
+  as [the shared rules](#a-slideshow) say; whether it is paused is the app's.
+- State: reading its source; showing a slide; ended; nothing to play; paused by
+  trouble, with the reason; and, as everywhere, the right to view gone.
+- The soundtrack: the collection chosen for this library and its name, kept by the
+  core; the track to play and where it streams from; commands that say a track
+  ended or would not play, and that choose a collection or none. Its volume, its
+  fades and the ducking are the app's.
+- The settings but the soundtrack are kept by each app with its own settings.
+
+For [a saved slideshow](#a-saved-slideshow) (GNOME M3; designed, not built,
+[core.md](core.md#saved-slideshows)):
+
+- The shell's list of slideshows, each with its id and name, in order of name, kept
+  current; and whether the person may manage slideshows.
+- One slideshow by id, for its page: its name, its source (what kind, its name and
+  path, whether it is gone or its query has mistakes), its order, its settings, its
+  transition, its soundtrack's name; a grid of what it plays, for the first items
+  and the count; state loading, ready, failed, gone.
+- Commands that answer once the library has, saying why when they failed (no
+  answer; the role; a name taken; a name not valid; the slideshow or what it names
+  gone; as many slideshows as the library holds): save the show that plays under a
+  name, making a collection of a selection first; change the source, the
+  order or a setting; rename; delete.
+- A show made from a saved slideshow, which begins with its order and settings.
+  Changes to that show's settings stay in the show.
+- For [a layout](#a-layout): the show's layout as a tree of splits and its views,
+  each with what it shows now, its own state and its settings; the mode's commands
+  (enter, pick nothing: the app keeps the pick; split, set a ratio, add an overlay,
+  remove, change a view's source or settings or opacity, done, cancel), done
+  answering once a saved slideshow has taken it; whether another view can be added.
 
 ### The upload list (GNOME M2)
 

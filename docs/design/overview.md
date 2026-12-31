@@ -117,13 +117,17 @@ Use these words, with these meanings, in code, API, UI and documents.
 | **Tag** | A named label in a tree. A tag implies all of its ancestors. |
 | **Alias** | An alternate name that resolves to a tag. The apps' text calls it another name of the tag ("Other Names"). |
 | **Collection** | A named, nestable group of items. A **regular** collection is hand-curated and ordered; a **smart** collection is a saved query. |
-| **Slideshow** | Items played one after another by themselves. An unsaved one plays a place, a search or a selection at once; a **saved slideshow** is kept on purpose, in a flat list of its own, with its sources, layout, order, transition and soundtrack. |
-| **Layout** | How a slideshow fills the screen: one view, or tiled views and overlay layers at half opacity, each view playing a source of its own. |
+| **Slideshow** | Items played one after another by themselves. An unsaved one plays a place, a search or a selection at once; a **saved slideshow** is kept on purpose, in a flat list of its own, with its sources, layout, order, transition and soundtrack. It is the library's. |
+| **Source** | What a slideshow, or one view of it, plays: All, the Inbox, a tag, a collection or a search, and for an unsaved slideshow a selection too. A saved slideshow keeps it as a reference, never as a list of items. |
+| **Layout** | How a slideshow's area is divided among its views: tiled views made by splitting a view in two, and overlays drawn over a view or over the whole at an opacity of their own. |
+| **View** (of a slideshow) | One part of a layout, a tiled view or an overlay, playing a source of its own in its own order and time. A slideshow has one to eight. |
+| **Slide** | What a slideshow shows at one time in a view: one page of an item. An item of several pages is as many slides. |
+| **Soundtrack** | The sounds of one collection, regular or smart, played behind a slideshow in that collection's order. It ducks under a slide's own sound. |
 | **Field** | A typed piece of metadata on an item, built in or user-defined. |
 | **Inbox** | The state of an item nobody has triaged yet. |
 | **Processing** | The state of a newly made item whose metadata, conversion and thumbnails the server has not finished with: it is in no place, search or count. |
 | **Ready** | The state of every item that is not processing: it is in every place it belongs to. |
-| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag, and the top level of collections. |
+| **Place** | Somewhere in a library that has a grid of its own: All, the Inbox, the Trash, a collection, a tag, and the top level of collections. From M3 a saved slideshow's page is a place too, the one with no grid. |
 | **Scope** | Where a search looks: one place and everything beneath it, or the whole library. |
 | **Grid** | The items of one place or one search, as tiles, in one order. |
 | **Viewer** | One item filling the window or screen, reached from a grid and stepping through that grid's items. |

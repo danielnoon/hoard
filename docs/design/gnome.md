@@ -407,6 +407,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
+| `slideshow` | `interval`, `shuffle`, `repeat`, `transition`, `item-sound`, `longest` | Designed by `design-gnome-slideshow-playing`, not built: what [Slideshow Options](gnome-screens.md#slideshow-options) holds for an unsaved slideshow, but its soundtrack, which the core keeps for each library ([core.md](core.md#a-slideshow)). `interval` in seconds, 1 to 600, default 5; `shuffle`, off; `repeat`, on; `transition`, `none`, `crossfade` or `slide`, default `crossfade`; `item-sound`, on; `longest` in seconds, 0 for no limit, 30, 60 or 300, default 0. A missing, unknown or out-of-range value is its default. Written at each change, read when a show starts |
 | `devel` | `item` | The development copy's only: the id of the item open in the viewer when it quit, removed when none was; it reopens that item when the library is ready |
 | `sharing` | `on` | Whether Share on the Network was left on: the app opens the listener when the library is ready. Off in a new install; set to the result of each flip of the switch, so a port in use stores off; a failed reopen at start leaves it as stored |
 
@@ -627,6 +628,67 @@ Built (`crates/hoard-gnome/src/viewer/`, with `gnome-playback`, 2026-12-15):
   describes (`fakesink sync=true` under headless Weston). GstPlay does not read
   `GST_AUDIO_SINK`.
 
+### In a slideshow
+
+Designed by `design-gnome-slideshow-playing` on 2026-12-29 and **not built**
+([gnome-screens.md](gnome-screens.md#the-slideshows-page)); what has not been seen
+is listed [there](gnome-screens.md#not-confirmed).
+
+- **Two players.** A slide that is a video or a sound has a player as the viewer's
+  is made (`player.rs`), one at a time. The soundtrack has a second GstPlay of its
+  own with no video sink, reading through the same `hoard://` source. Each track of
+  the soundtrack is a new address on that player; the player is kept for the life of
+  the page and dropped as the viewer's is.
+- **One volume.** The page holds the volume and the mute, and sets each player's
+  from them: the slide's at the volume, the soundtrack's at the volume times its
+  level, which is 1, or 0.2 while a slide's own sound is heard. A fade moves the
+  level in steps of a GLib timeout. Whether a slide has sound is the player's
+  report of its audio streams.
+- **The stack.** A `GtkStack` of two children, each a `GtkPicture` or the sound's
+  page. The incoming child is filled while hidden (a picture decoded as the viewer
+  decodes, [Images](#images); a video opened and paused; an animation at its first
+  frame, its frame task not yet started), then made the visible child, which runs
+  the transition.
+- **An animation's loop.** The frame task that plays it ([Images](#images)) reports
+  each return to the first frame; the page ends the slide at the first such return
+  after the interval.
+- **The viewer beneath.** A show pushed over the viewer stops the viewer's player
+  and its animation's task as moving to another item does; the viewer plays its item
+  from the start when it is shown again.
+- **Awake.** `GtkApplication::inhibit` with `IDLE` and the window, while the show
+  plays; the cookie is given back on pause, on a state page and with the page.
+- **What is tested without GTK:** the rule for what the Escape key, a click and F5
+  do on each page, and the level's arithmetic, as files of their own beside
+  `chrome.rs`. The sequence and the timing rule are the core's
+  ([core.md](core.md#a-slideshow)).
+
+### In a layout
+
+Designed by `design-gnome-slideshow-layouts` on 2026-12-29 and **not built**
+([gnome-screens.md](gnome-screens.md#layouts)); what has not been seen is listed
+[there](gnome-screens.md#not-confirmed).
+
+- **One widget lays the views out.** The page's content is a widget of the app's
+  own that holds a child for each view and gives each its rectangle from the
+  layout's tree and the page's size: tiles first, then overlays over their tile or
+  the whole, in order. Nested `GtkPaned` are not used: an overlay has no place in
+  them, and their handles are wanted in Edit Layout alone. The dividers and the
+  frames of Edit Layout are children of the same widget, there only in the mode.
+- **A view is the stack of one view**, as [In a slideshow](#in-a-slideshow) says:
+  two children and the transition. An overlay's has the widget `opacity` of its
+  view. Fit and Fill are `GtkPicture`'s `content-fit`, contain and cover, in a show of
+  several views; one view keeps the rule of one.
+- **A player for each view that plays.** A view makes a GstPlay when its slide is a
+  video or a sound and drops it when the slide after is neither, so a layout of
+  pictures holds none. A turn from one video to another holds two for its length, as with one view.
+- **One volume.** Each view's player is at the page's volume, or muted while its
+  view's Play Item Sound is off. The soundtrack's level is 0.2 while any view's
+  player that is not muted reports sound, and 1 otherwise.
+- **The screen is kept awake** while any view plays, as for one.
+- **Edit Layout** changes the core's layout through its commands and draws what the
+  core answers; a divider's drag is drawn at once and told to the core when it
+  ends.
+
 ## Grid
 
 A `GtkGridView` over a sparse list model. Measured in a spike to hold at 100k and 1M
@@ -741,7 +803,7 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   none ([server.md](server.md#media)), so the tile shows its kind's icon and the
   thumbnail is not asked for again, not even at a reload. Any other failure shows
   `image-missing-symbolic` and is remembered for the loader's generation, which starts
-  anew when the grid is reloaded (F5, Try Again, and the reload a change at the grid's
+  anew when the grid is reloaded (F5 until M3, Ctrl+R, Try Again, and the reload a change at the grid's
   top makes) and when the library is back after a restart; the bound tiles are then
   filled again and ask for what failed. Reading tiles again on a new `tiles_version` does not: a page read, an
   eviction or a refresh would otherwise fetch every failure again. Served in no
@@ -767,7 +829,7 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
 - **Cache.** Decoded textures are kept by URL in a cache bounded by bytes of decoded
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
   used evicted first. The spike reached 150 MB of pixels with 600 cached 256 px textures.
-- **Reload and changes.** `win.reload` (F5, Ctrl+R) calls `GridModel::reload`, as Try
+- **Reload and changes.** `win.reload` (F5, Ctrl+R; from M3 Ctrl+R alone, [decision 0191](../decisions/0191-f5-plays-a-slideshow-and-reload-keeps-ctrl-r.md)) calls `GridModel::reload`, as Try
   Again does (`GridPage::reload_asked`, which also forgets the answered items on their
   way out, as the pill's click does), and starts a generation of the thumbnails' failures. A state with
   `may_have_changed` reloads at once when the grid is at its top, once: the states

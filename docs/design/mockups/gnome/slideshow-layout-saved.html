@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: A saved slideshow with a layout</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.dim { color: var(--dim); }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.vhead { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0)); height: 64px; align-items: flex-start; padding-top: 6px; color: #fff; }
+.vhead .title { padding-top: 5px; }
+.vhead .title small { color: rgba(255,255,255,.6); }
+.sbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; }
+.sbar .gap { width: 10px; }
+.sbar .prog { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.2); }
+.sbar .prog b { display: block; height: 100%; border-radius: 2px; background: #fff; }
+.opts { padding: 8px; }
+.opts .boxed { margin: 0; }
+.opts .arow { min-height: 46px; padding: 6px 12px; }
+.spin { display: flex; align-items: center; gap: 0; background: var(--fill); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.spin span { padding: 4px 10px; }
+.spin b { padding: 4px 9px; font-weight: 400; box-shadow: -1px 0 var(--border); }
+.combo { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.combo i[data-i] { width: 12px; height: 12px; }
+.sound { display: grid; justify-items: center; gap: 14px; color: #fff; }
+.sound .art { width: 200px; height: 200px; border-radius: 14px; background: #8f7ab3; display: grid; place-items: center; }
+.sound .art i[data-i] { width: 72px; height: 72px; }
+.playwide { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; margin: 8px; border-radius: 9px; background: var(--fill); font-weight: 700; }
+
+.pg { padding: 18px 0; display: flex; flex-direction: column; gap: 18px; width: 520px; margin: 0 auto; }
+.pg .group h5 { margin: 0 0 8px 2px; }
+.strip { display: flex; gap: 6px; padding: 10px 12px; }
+.strip .ph { flex: 1; aspect-ratio: 1; border-radius: 6px; }
+.hero { display: flex; align-items: center; gap: 14px; }
+.hero h2 { margin: 0; font-size: 22px; font-weight: 800; }
+.hero small { color: var(--dim); display: block; font-size: 13px; font-weight: 400; }
+
+.lay { position: absolute; inset: 0; background: #000; }
+.lv { position: absolute; display: grid; place-items: center; overflow: hidden; color: rgba(255,255,255,.75); }
+.lv i[data-i] { width: 40px; height: 40px; opacity: .6; }
+.lv .lab { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; }
+.lv.frame { box-shadow: inset 0 0 0 1px rgba(255,255,255,.45); }
+.lv.pick { box-shadow: inset 0 0 0 3px var(--accent-bg); }
+.lv.ov.pick { box-shadow: none; outline: 3px dashed var(--accent-bg); outline-offset: -3px; }
+.lv .msg { display: grid; justify-items: center; gap: 6px; font-size: 13px; opacity: .7; }
+.lv .msg i[data-i] { width: 32px; height: 32px; }
+.hd { position: absolute; background: rgba(255,255,255,.85); border-radius: 4px; z-index: 3; }
+.tb { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; z-index: 5; }
+.tb small { color: rgba(255,255,255,.6); padding: 0 10px 0 8px; font-size: 12px; }
+.ehead { position: absolute; left: 0; right: 0; top: 0; z-index: 6; }
+.lpic { position: relative; margin: 12px; aspect-ratio: 16/9; background: var(--fill); border-radius: 8px; }
+.lpic b { position: absolute; display: grid; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--fg) 14%, transparent); font-weight: 800; }
+.lpic b.o { background: color-mix(in srgb, var(--accent-bg) 22%, transparent); outline: 2px dashed var(--accent-bg); outline-offset: -2px; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="101">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:26px;padding:6px;overflow:visible;align-items:flex-start;max-width:1500px">
+<div class="panel"><p class="cap">A saved slideshow of several views</p><div class="win sm" style="width:980px;height:860px"><div class="sidebar" style="width:200px"><div class="headerbar"><span class="title">Hoard</span><span class="btn "><i data-i="menu"></i></span></div><div class="side-list"><div class="srow"><i data-i="library"></i><span class="label">All</span></div><div class="srow"><i data-i="inbox"></i><span class="label">Inbox</span></div><div class="srow"><i data-i="tag"></i><span class="label">Tags</span></div><div class="srow"><i data-i="trash"></i><span class="label">Trash</span></div><h6>Collections<span class="spacer"></span><i data-i="plus" style="width:14px;height:14px;margin-right:-6px"></i></h6><div class="srow"><i data-i="collection"></i><span class="label">Reference</span></div><div class="srow"><i data-i="collection"></i><span class="label">Wallpapers</span></div><div class="srow"><i data-i="smart"></i><span class="label">Untagged videos</span></div><h6>Slideshows</h6><div class="srow selected"><i data-i="play"></i><span class="label">Evening wall</span></div><div class="srow"><i data-i="play"></i><span class="label">Holiday 2026</span></div><div class="srow"><i data-i="play"></i><span class="label">Studio loop</span></div></div></div><div class="content"><div class="headerbar"><span class="title">Evening wall</span><span class="btn suggested text" style="gap:6px;display:flex;align-items:center"><i data-i="play"></i>Play</span><span class="btn "><i data-i="more"></i></span><div class="winctl"><b><i data-i="close"></i></b></div></div><div class="body" style="overflow:hidden"><div class="pg"><div class="group"><h5 style="display:flex;align-items:center">Views<span class="btn text" style="background:var(--fill);height:28px;padding:0 12px;font-weight:700;margin-left:auto">Edit Layout…</span></h5><div class="boxed"><div class="lpic"><b style="left:1%;top:2%;width:48%;height:96%">1</b><b style="left:51%;top:2%;width:48%;height:52%">2</b><b style="left:51%;top:57%;width:48%;height:41%">3</b><b class="o" style="left:3%;top:6%;width:44%;height:88%;place-items:end start;padding:6px">4</b></div><div class="arow"><b style="width:18px;text-align:center">1</b><i data-i="collection"></i><span class="t">Reference<small>Collection · 1204 items · 8 seconds</small></span><span class="v" style="display:flex;align-items:center"><span class="combo"><i data-i="right"></i></span></span></div><div class="arow"><b style="width:18px;text-align:center">2</b><i data-i="collection"></i><span class="t">Wallpapers<small>Collection · 312 items · 12 seconds · Shuffled · Fill</small></span><span class="v" style="display:flex;align-items:center"><span class="combo"><i data-i="right"></i></span></span></div><div class="arow"><b style="width:18px;text-align:center">3</b><i data-i="tag"></i><span class="t">beach<small>Tag · 86 items · 8 seconds</small></span><span class="v" style="display:flex;align-items:center"><span class="combo"><i data-i="right"></i></span></span></div><div class="arow"><b style="width:18px;text-align:center">4</b><i data-i="tag"></i><span class="t">textures<small>Overlay at 50% · Tag · 40 items · 20 seconds · Fill</small></span><span class="v" style="display:flex;align-items:center"><span class="combo"><i data-i="right"></i></span></span></div></div></div><div class="group"><h5>Playing</h5><div class="boxed"><div class="arow"><span class="t">Repeat</span><span class="v" style="display:flex;align-items:center"><span class="switch on"></span></span></div><div class="arow"><span class="t">Transition</span><span class="v" style="display:flex;align-items:center"><span class="combo">Crossfade<i data-i="down"></i></span></span></div><div class="arow"><span class="t">Soundtrack<small>Rain and Piano</small></span><span class="v" style="display:flex;align-items:center"><span class="combo"><i data-i="right"></i></span></span></div></div></div></div></div></div></div><b class="co" style="left:316px;top:112px">1</b><b class="co" style="left:590px;top:200px">2</b><b class="co" style="left:800px;top:112px">3</b><b class="co" style="left:316px;top:760px">4</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>Views, in place of Plays: a row for each view with its source and how it plays. A row goes to its source's place.</li>
+  <li>A picture of the layout: the tiles with their numbers, an overlay dashed over what it covers.</li>
+  <li>Edit Layout… plays the slideshow and enters Edit Layout, for someone who may manage slideshows. A view's source and options are changed there.</li>
+  <li>Playing holds what is the slideshow's: Repeat, Transition and Soundtrack.</li>
+</ol>
+</body>
+</html>

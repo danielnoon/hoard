@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GNOME: A slideshow playing</title>
+<link rel="stylesheet" href="../shared/mock.css">
+<link rel="stylesheet" href="../shared/adwaita.css">
+<style>
+.cap { font: 700 13px "Adwaita Sans", Inter, sans-serif; color: #444; margin: 0 0 8px 4px; }
+.panel { display: flex; flex-direction: column; position: relative; }
+.win.sm { box-shadow: 0 0 0 1px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.18); overflow: hidden; position: relative; }
+.dim { color: var(--dim); }
+.actionbar { flex: none; height: 46px; display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--headerbar-bg); box-shadow: 0 -1px var(--border); z-index: 2; }
+.actionbar .btn { background: var(--fill); }
+.mark { position: absolute; left: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.92); display: grid; place-items: center; color: #fff; }
+.mark.on { background: var(--accent-bg); box-shadow: 0 0 0 2px #fff; }
+.mark i[data-i] { width: 14px; height: 14px; }
+.tile.sel { outline: 2px solid var(--accent-bg); outline-offset: -2px; }
+.vhead { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(rgba(0,0,0,.7),rgba(0,0,0,0)); height: 64px; align-items: flex-start; padding-top: 6px; color: #fff; }
+.vhead .title { padding-top: 5px; }
+.vhead .title small { color: rgba(255,255,255,.6); }
+.sbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18px; width: auto; gap: 4px; }
+.sbar .gap { width: 10px; }
+.sbar .prog { position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.2); }
+.sbar .prog b { display: block; height: 100%; border-radius: 2px; background: #fff; }
+.opts { padding: 8px; }
+.opts .boxed { margin: 0; }
+.opts .arow { min-height: 46px; padding: 6px 12px; }
+.spin { display: flex; align-items: center; gap: 0; background: var(--fill); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.spin span { padding: 4px 10px; }
+.spin b { padding: 4px 9px; font-weight: 400; box-shadow: -1px 0 var(--border); }
+.combo { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.combo i[data-i] { width: 12px; height: 12px; }
+.sound { display: grid; justify-items: center; gap: 14px; color: #fff; }
+.sound .art { width: 200px; height: 200px; border-radius: 14px; background: #8f7ab3; display: grid; place-items: center; }
+.sound .art i[data-i] { width: 72px; height: 72px; }
+.playwide { display: flex; align-items: center; justify-content: center; gap: 8px; height: 36px; margin: 8px; border-radius: 9px; background: var(--fill); font-weight: 700; }
+</style>
+<script src="../shared/mock.js" defer></script>
+</head>
+<body data-order="89">
+<div class="stage">
+<div class="mock" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:26px;padding:6px;overflow:visible;align-items:flex-start;max-width:1500px">
+<div class="panel"><p class="cap">A picture, fullscreen</p><div class="win sm dark" style="width:900px;height:506px"><div class="content" style="background:#000"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:140;width:760px;height:506px"><i data-i="image"></i></div><div class="headerbar vhead"><span class="btn "><i data-i="left"></i></span><span class="title">Reference<small>12 of 1204</small></span></div><div class="osd-bar sbar" style=""><span class="btn "><i data-i="prev"></i></span><span class="btn "><i data-i="pause"></i></span><span class="btn "><i data-i="next"></i></span><span class="gap"></span><span class="btn "><i data-i="volume"></i></span><span class="btn"><i data-i="settings"></i></span><span class="btn "><i data-i="fullscreen"></i></span></div></div></div></div><b class="co" style="left:56px;top:34px">1</b><b class="co" style="left:480px;top:74px">2</b><b class="co" style="left:362px;top:452px">3</b><b class="co" style="left:400px;top:452px">4</b><b class="co" style="left:438px;top:452px">5</b><b class="co" style="left:486px;top:452px">6</b><b class="co" style="left:548px;top:452px">8</b></div><div class="panel"><p class="cap">A video</p><div class="win sm dark" style="width:560px;height:506px"><div class="content" style="background:#000"><div class="body" style="display:grid;place-items:center"><div class="media" style="--h:205;width:560px;height:315px"><i data-i="video"></i></div><div class="headerbar vhead"><span class="btn "><i data-i="left"></i></span><span class="title">Reference<small>13 of 1204</small></span></div><div class="osd-bar sbar" style=""><span class="btn "><i data-i="prev"></i></span><span class="btn "><i data-i="pause"></i></span><span class="btn "><i data-i="next"></i></span><span class="gap"></span><span class="btn "><i data-i="volume"></i></span><span class="btn"><i data-i="settings"></i></span><span class="btn "><i data-i="fullscreen"></i></span><div class="prog"><b style="width:38%"></b></div></div></div></div></div><b class="co" style="left:280px;top:512px">7</b></div>
+</div>
+</div>
+<ol class="notes">
+  <li>Back leaves the show, as Escape does, and puts the window back as it was. In fullscreen the header has no window controls.</li>
+  <li>What is played, and the item's place in the show. Pages are not counted: every page of an item of several pages is a slide under the same number.</li>
+  <li>Previous Slide (Left).</li>
+  <li>Pause, or Play (Space, or a click on the slide). Pausing stops the count, a video and the soundtrack.</li>
+  <li>Next Slide (Right).</li>
+  <li>Volume, one for a slide's own sound and the soundtrack (Up, Down, M to mute).</li>
+  <li>While a video or a sound plays, a thin line fills with how much has played. Nothing is sought here: the viewer is for that. A video's own sound ducks the soundtrack.</li>
+  <li>Slideshow Options, then Fullscreen (F11). The header, the bar and the pointer fade after three seconds without the pointer moving, and stay while the show is paused.</li>
+</ol>
+</body>
+</html>

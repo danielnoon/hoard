@@ -17,6 +17,7 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `triage` | Mark triaged; mark sensitive; move to Trash; restore, and so see the Trash | | yes | yes |
 | `reshape` | Combine and split items; put an item's pages in order, add pages to it (with `edit_items`, as adding any file) and move a page to the Trash; add a version to a page (with `edit_items`), change its default and move a version to the Trash; edit a picture (turn, flip, straighten, crop) | | yes | yes |
 | `arrange_collections` | Rename, move, reorder and delete collections; change a smart collection's query (owner's choice, 2026-12-09) | | yes | yes |
+| `manage_slideshows` | Save, change, rename and delete slideshows (designed by `design-gnome-saved-slideshows`, not built) | | yes | yes |
 | `manage_tags` | Rename, move, merge or delete tags | | | yes |
 | `define_fields` | Define custom fields | | | yes |
 | `empty_trash` | Empty the Trash; delete trashed items for good | | | yes |
@@ -32,7 +33,9 @@ Tagging an item needs `edit_items`; a name that makes a new tag needs
 Filing items into a collection, taking them out and reordering them need `edit_items`;
 making a collection needs `create_tags_and_collections`; renaming, moving, reordering and
 deleting collections, and changing a smart collection's query, need `arrange_collections`,
-which editors and admins have ([server.md](server.md#collections)). Reading collections
+which editors and admins have ([server.md](server.md#collections)). Reading slideshows and playing one need `view`; saving a selection as a slideshow
+also makes a collection and files into it, and needs what those need
+([data-model.md](data-model.md#slideshows)). Reading collections
 and a collection's items needs `view`, and the sensitive filter applies to a collection's
 items and counts as it does everywhere ([sensitive items](#sensitive-items)).
 

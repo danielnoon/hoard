@@ -1,0 +1,129 @@
+# Slice: vm-selection
+
+- Track: core-selection, milestone M3
+- Design areas: [core.md](../design/core.md#a-selection) ("A selection" up to "The commands", "An item's state", "Bindings" for what `GridState`, `GridItem` and `ViewerItem` hold), [server.md](../design/server.md#many-items-at-once) (the IDs of a range), read only
+- Issues taken: none
+- Model: large; the order in which picks, takings-out, range reads, reloads and this device's commands may come, all of which must end in the same set of items
+
+## Goal
+
+A `GridModel` holds a selection made of items, or of everything less some items, that
+stays right over tiles that are not loaded, reloads, new orders and this device's own
+commands, and a grid and a viewer show what the library now answers of sensitive items
+and notices of many.
+
+## Acceptance checks
+
+- [ ] `begin_selecting`, `end_selecting`, `select`, `toggle`, `select_all`, `selected_in`
+  and `selected` do over loaded tiles what core.md says, in the call; folder tiles are
+  passed over, and `selected_in` answers positions of the grid's one space of tiles.
+- [ ] A range over tiles that are not loaded is selected, or taken out, at once
+  (`selected_in`, `count`, `reading`), and becomes its items when the reads answer, over
+  more than 10,000 positions too, against a real server.
+- [ ] A range whose result moved between the call and the read is given up: what was loaded
+  stays, the rest is not selected, `range_lost` is true until the next call that changes the
+  selection. The same for an end not loaded when the total is another.
+- [ ] A range read that fails leaves the range held as asked, with `reading` false.
+- [ ] Whatever the order in which overlapping ranges answer, each item ends as the last call
+  that named it said, a tile taken out of a range still being read included. Shown by a
+  test that goes through random sequences of calls, answers, reloads and new orders against
+  a plain model.
+- [ ] The selection lasts through a reload, a new order and a viewer opened and closed, and
+  ends with a new search text or scope, the end of a search and `end_selecting`. A range
+  being read is carried through a reload and a new order.
+- [ ] An item this device's command takes out of the grid, answered well, leaves the
+  selection, loaded or not, and a range read that answers later does not bring it back.
+- [ ] `size` is `Fits`, `BeyondUndo` or `TooMany` at and above `hoard_api::SELECTION_IDS`,
+  as core.md rule 8 has it; `sensitive` is as rule 6 has it; `version` rises with each
+  change of what is selected and with nothing else.
+- [ ] `Selected` answers `count` and `holds`, and does not change when the grid's selection
+  does; `selected()` is `None` with nothing selected.
+- [ ] `GridItem::sensitive`, `ViewerItem::sensitive` (`None` until the item is read) and
+  `GridState::unseen` (false but in the Trash) say what the library answered, shown against
+  a real server.
+- [ ] A notice of `many` from this device reloads a grid of a place it names, and sets
+  `may_have_changed` under an open viewer; another device's sets `may_have_changed`; a
+  viewer reads its item again.
+- [ ] Both apps build with the new fields, and look and behave as before.
+
+## Out of scope
+
+- Every command, `StateChange`, `Changed`, the waiting of an action for a range's reads,
+  the second try of a failed range and giving it up then, and what `Selected` must carry to
+  be named to the library: `vm-selection-commands`. Build no code here that only it would
+  use.
+- `SelectionState::summary` and its reading: `vm-selection-edits`.
+- Anything an app shows of this: `gnome-selection-mode`, `gnome-sensitive`.
+- `ShellState::sensitive_granted` and `shows_sensitive`: `vm-selection-commands`.
+- The developer client: `--ids` is there, and this slice adds no call.
+
+## Plan
+
+1. **Records** (`grid/records.rs`): `SelectionState`, `SelectionSize`, `SelectedSensitive`,
+   `Run`, `GridItem::sensitive`, `GridState::selection` and `unseen`, spelled as core.md has
+   them; exported from `grid/mod.rs` as the others are. `ViewerItem::sensitive` beside
+   `in_inbox` (`viewer/records.rs`, set where `in_inbox` is). `summary` is left out.
+2. **The selection, pure** (new `grid/selection.rs`, with `grid/selection/tests.rs`): a
+   struct held by `Data` as `Option<Selection>`, testable without a server as
+   `grid/departed.rs` is.
+   - Mode: the items picked, or everything less items. Both keep one set of *named* IDs (the
+     picked, or the taken out); an operation *adds to* that set when `selected` differs from
+     "everything", and *removes from* it otherwise.
+   - Each call that changes the selection takes the next number of a sequence. The set maps
+     an ID to its number, whether it is in the set, its position when picked and whether it
+     is sensitive (unknown for one a range read brought). An entry removed while an older
+     range is still out stays as a tombstone, dropped when no such range is left. A range
+     that answers writes only the IDs whose entry is older than it. So the order of the
+     answers does not matter.
+   - A range holds its number, its direction, what it was asked of (below), its ends' IDs
+     where loaded, and the positions still unknown as runs, from which a later call over the
+     same positions takes away those it covers. `count` and `selected_in` read those runs.
+     After a new order the runs answer `selected_in` no more and still count.
+   - The counts `SelectionState` needs are kept as they change, so that `derive` costs
+     nothing by the size of the selection.
+3. **What a range is asked of** (`grid/data.rs`): the place or `SearchRead`, the sort in
+   force, `until` and the total, kept from the last first read that answered, through a
+   reload, and forgotten where `begin_generation` clears the tiles (a new order, a search
+   installed or ended). With none, tiles that are not loaded are passed over.
+4. **The range's reads** (`grid/mod.rs`): a detached task for each range, as the other reads
+   are, one range at a time for a grid, 10,000 IDs to a request, by `grid_ids`,
+   `tag_item_ids`, `collection_item_ids` or `search_ids` with the `utc_offset` the pages
+   take. Apart from the generation and from `IN_FLIGHT`. Offsets are the library's: less the
+   departed before the range and in it, and a departed tile is passed over. The proof is
+   core.md rule 3's, over the first and the last item asked for, and the answer must hold as
+   many IDs as were asked for. A range whose selection has ended, or of which every position
+   was covered by later calls, need not be read.
+5. **Where the data meets it**: `set_search` with another text or scope in force, and
+   `end_search` of a search that was set, end it; `command_answered`, well, of a change the
+   grid loses an item by, takes the item out of the set by a number of its own, whether or
+   not it is loaded; `store` brings `sensitive` up to date for the named items of the page;
+   `derive` fills `state.selection`. `unseen` is taken from each answer of the Trash's items
+   that is kept.
+6. **`Selected`**: an object with a copy of the set at the call, for `count` and `holds`. A
+   range still out at the call is known to `holds` once it has answered.
+7. **A notice of many**: the grid meets one already as core.md says, by its empty `items`;
+   prove it by tests. `viewer/mod.rs` reads its item again for one.
+8. **The apps**: every literal of the three records in `crates/hoard-gnome` and `android/`
+   gains the fields (`false`, `None`), and nothing else changes there.
+9. **Tests**, first: the pure rules and the random sequences in `grid/selection/tests.rs`
+   (the pattern: `whatever_is_done` in `grid/departed/tests.rs`); against a server in a new
+   `tests/selection.rs` on `tests/support`, with its `GatedClient` holding a range's read
+   while the library changes. A library of more than 10,000 items is made in the database,
+   as the server's own tests do, not by uploads; if that takes long, prove the paging over
+   an answering client in memory (`grid/tests.rs`) and say so.
+10. **Documents**: core.md "A selection": what this slice built is said to be built, the
+    rest not; "Bindings" gains the new fields; the module in the core's list if it names
+    modules.
+
+## Decisions made here
+
+- Put to the owner with this plan: a range with an end that is not loaded is proved by the
+  total (core.md, rule 3).
+
+## State
+
+Not approved yet.
+
+## Next step
+
+The owner's approval.

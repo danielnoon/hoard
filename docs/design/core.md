@@ -781,7 +781,7 @@ impl Selected {
 2. **A loaded tile gives its ID at once.** `select` and `toggle` over loaded tiles
    change the set in the call, and the state tells the listeners.
 3. **A range over tiles that are not loaded is read.** The core asks the library for
-   the IDs of those positions (`only=ids`, 10,000 at a time), at the positions and
+   the IDs of the whole range (`only=ids`, 10,000 at a time), at the positions and
    with the snapshot of the grid as it stood at the call, less the departed before
    them as any range is. Until they answer, the range is held as asked: `selected_in`
    gives its positions as selected, `count` counts them, and `reading` is true. The
@@ -793,6 +793,17 @@ impl Selected {
      and the positions no longer name what was pointed at: the range is given up.
      Its tiles that were loaded at the call stay selected, by rule 2; the rest are
      not, and `range_lost` says so.
+   - **An end that is not loaded** (the focused tile a range runs from, scrolled so far
+     away that the core dropped its page; a jump to the grid's end by a key) has no ID
+     to hold the answer against. The answer's total is held against the grid's count
+     instead: the range stands when they are the same and the end that is loaded, if one
+     is, matches, and is given up otherwise. What that cannot tell is one item that left
+     and one that came in between, which can move the range by a place, over tiles that
+     nobody had seen.
+   - **While a new order or search has not answered its first read** no position names an
+     item yet, and tiles that are not loaded are passed over.
+   - **After a new order** the positions of a range still being read are other items':
+     `selected_in` gives them no more, and `count` goes on counting them.
    - **A read that fails** is tried again once, when the selection is acted on, at
      the same positions and under the same proof. When it fails again the range is
      given up in the same way and the command answers `NoAnswer`.
@@ -801,13 +812,15 @@ impl Selected {
 4. **`selected_in`** answers from what the grid holds: with a set of IDs, the loaded
    tiles whose item is in it and the ranges still being read; with everything, every
    item's position but the loaded tiles taken out. It reads nothing and waits for
-   nothing, so a platform's list can ask it for every range it draws.
+   nothing, so a platform's list can ask it for every range it draws. It asks again when
+   `version` or `tiles_version` has risen: a tile that loads may be of a selected item.
 5. **`count`** is the set's size and the positions still being read; or the grid's
-   item count less the IDs taken out. An item that left the result since it was
+   item count, the departed not counted, less the IDs taken out. An item that left the result since it was
    picked, by another device's doing, is still counted: the library passes it over
    and the answer gives the number changed.
 6. **`sensitive`** is `All` or `None` when the selection is a set of IDs each picked
-   from a loaded tile and they agree, and `SomeOrUnknown` otherwise.
+   from a loaded tile, or whose tile has loaded since, and they agree, and
+   `SomeOrUnknown` otherwise. A tile read again brings its item's value up to date.
 7. **It lasts** through a reload, whoever asked for it, a new order, and a viewer
    opened and closed over the grid. It ends with `end_selecting`, with a new search
    text or scope, with the end of a search, and when the model is dropped.
@@ -819,7 +832,7 @@ impl Selected {
 9. **What this device takes out of the result leaves the selection.** When a command
    of this device on one item is answered well and takes an item out of the grid (as
    [An item's state](#an-items-state) says an item leaves), that item's ID leaves the
-   set.
+   set, and the set of those taken out of "everything".
 10. **Everything means the grid as it was last read.** `selected()` of "everything"
     takes the grid's place or search, its sort and its present snapshot, and for a
     smart collection the query the grid was read by, so what the last reload brought

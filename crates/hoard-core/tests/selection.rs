@@ -1664,6 +1664,67 @@ async fn a_summary_is_read_again_at_every_change_and_stays_shown_meanwhile() {
     harness.stop().await;
 }
 
+#[tokio::test]
+async fn a_summary_is_read_again_at_a_viewers_edit_and_at_a_reload_of_everything() {
+    let harness = filled(Harness::local_only(0).await, 8).await;
+    let desktop = desktop(&harness).await;
+    // No notice comes.
+    let _opens = desktop.gate.hold_opens();
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    pick(&grid, &[1, 2], false);
+    grid.summarise_selection(true);
+    summary(&grid, "the first", |now| held(now, "artist") == Held::None).await;
+    let viewer = grid.open(at(&grid, 1));
+    let ann = DetailsValue::Text {
+        value: "Ann".into(),
+    };
+    let set = viewer.set_field(id(1).to_string(), "artist".into(), ann);
+    assert_eq!(set.await, Ok(()));
+    summary(&grid, "the viewer's edit", |now| {
+        held(now, "artist") == Held::Mixed
+    })
+    .await;
+    drop(viewer);
+
+    pick(&grid, &[], true);
+    grid.summarise_selection(true);
+    summary(&grid, "of everything", |now| now.count == 8).await;
+    remove(&harness, 3).await;
+    grid.reload();
+    summary(&grid, "the reload", |now| now.count == 7).await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_summary_is_read_again_when_the_account_changes() {
+    let harness = filled(Harness::local_only(0).await, 8).await;
+    sees_sensitive(&harness).await;
+    let row = Row {
+        inbox: true,
+        sensitive: false,
+        trashed: false,
+    };
+    put(&harness, row, 1, StateChange::MarkSensitive).await;
+    let desktop = desktop(&harness).await;
+    let grid = all(&desktop).await;
+    shown(&grid, 0).await;
+    until("the stream is open", || {
+        desktop.open.load(Ordering::SeqCst) > 0
+    })
+    .await;
+    pick(&grid, &[1, 2], false);
+    grid.summarise_selection(true);
+    summary(&grid, "of both", |now| now.count == 2).await;
+    let hides = DeviceChange {
+        shows_sensitive: Some(false),
+        ..Default::default()
+    };
+    harness.owner().change_this_device(hides).await.unwrap();
+    summary(&grid, "without the sensitive one", |now| now.count == 1).await;
+    harness.stop().await;
+}
+
 /// How many summaries were asked for.
 fn summaries_sent(desktop: &Desktop) -> usize {
     let urls = desktop.urls.lock().unwrap();
@@ -1693,6 +1754,13 @@ async fn an_answer_from_before_an_edits_is_never_shown() {
     };
     let done = shell.edit_selected(grid.selected().unwrap(), edit).await;
     assert_eq!(done.unwrap().tag().unwrap().name, "ink");
+    // By the answer to another, a read that the first began would have been sent.
+    let rate = SelectionEdit::SetField {
+        key: "rating".into(),
+        value: DetailsValue::Rating { value: 3 },
+    };
+    let done = shell.edit_selected(grid.selected().unwrap(), rate).await;
+    assert_eq!(done.unwrap().count(), 2);
     assert_eq!(summaries_sent(&desktop), 1, "one at a time");
     reads.release();
     reads.reached(2).await;
@@ -2070,6 +2138,9 @@ async fn an_edit_over_a_selection_and_a_viewers_are_sent_in_the_order_taken() {
     let both = taken(over(2)).await;
     let after = taken(rate(1, 3)).await;
     let last = taken(over(4)).await;
+    // By the answer to a request made now, one sent out of its order would have been.
+    let client = desktop.core.active_client().unwrap();
+    client.me().await.unwrap();
     assert_eq!(changes_sent(&desktop), 0);
     edits.release();
     edits.release();
@@ -2077,6 +2148,7 @@ async fn an_edit_over_a_selection_and_a_viewers_are_sent_in_the_order_taken() {
     // It finds what the first set, and the one after it what it set.
     assert_eq!(both.await.unwrap().count(), 2);
     edits.reached(3).await;
+    client.me().await.unwrap();
     assert_eq!(changes_sent(&desktop), 1);
     let rating = async |n| owner.item(id(n)).await.unwrap().rating;
     assert_eq!((rating(1).await, rating(2).await), (Some(2), Some(2)));

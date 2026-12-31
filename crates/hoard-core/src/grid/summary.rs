@@ -6,6 +6,7 @@
 //! more. Each change of the selection and each answer to this device's edits takes the next
 //! number, and an answer shows only while the number its read began at is the last.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use hoard_api::{Field, SummaryRequest};
@@ -208,12 +209,44 @@ fn joined(answer: hoard_api::SelectionSummary, fields: &[Field]) -> SelectionSum
     }
 }
 
+/// A summary's read that is out. One that ends by a panic is answered as one that failed,
+/// so that another can begin.
+struct SummaryOut {
+    inner: Arc<Inner>,
+    begun: (u64, u64),
+    answered: bool,
+}
+
+impl Drop for SummaryOut {
+    fn drop(&mut self) {
+        // A poisoned lock is left: a panic that leaves this drop would end the app.
+        if self.answered || self.inner.is_stopped() || self.inner.data.is_poisoned() {
+            return;
+        }
+        let answer = SummaryAnswer {
+            fields: None,
+            summary: Err(GridFailure::Failed {
+                detail: "the task that read it panicked".into(),
+            }),
+        };
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            (self.inner).mutate(|data| data.summary_answered(self.begun, answer));
+        }));
+    }
+}
+
 impl Inner {
     /// Reads what the items `read` names have in common, and the custom fields where they
     /// are not known.
     pub(super) async fn run_summary(self: Arc<Self>, read: SummaryRead) {
         let begun = read.begun();
+        let mut out = SummaryOut {
+            inner: self.clone(),
+            begun,
+            answered: false,
+        };
         let answer = self.read_summary(read).await;
+        out.answered = true;
         if !self.is_stopped() {
             self.mutate(|data| data.summary_answered(begun, answer));
         }

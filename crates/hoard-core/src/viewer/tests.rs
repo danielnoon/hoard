@@ -984,6 +984,11 @@ mod requests {
             let edited = edit(&viewer, text);
             let released = async {
                 until(&mut seen, |s| title(s) == Some(text)).await;
+                // Another library's place, whose turn comes by a task started after the
+                // one that would have sent the edit.
+                let other = ("other".to_owned(), 1);
+                let mut later = inner.shared.states.take_place(&inner.core, other);
+                assert!(later.turn().await);
                 assert_eq!(*library.library.title.lock().unwrap(), before, "it waits");
                 if panics {
                     drop(go);
@@ -1005,6 +1010,38 @@ mod requests {
                 assert_eq!((edited, &*now), (Ok(()), text));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn an_edit_of_a_viewer_whose_lock_is_poisoned_leaves_its_place() {
+        let library = Fixture::new("poisoned").await;
+        let (viewer, mut seen) = library.viewer();
+        until(&mut seen, |s| s.status == ViewerStatus::Ready).await;
+        let edits = (library.gate).hold(HttpMethod::Patch, &Fixture::fields(), At::Send);
+        let inner = viewer.inner.clone();
+        let over = async {
+            edits.reached(1).await;
+            let poisons = inner.clone();
+            let poisoned = std::thread::spawn(move || {
+                let _data = poisons.data.lock();
+                panic!("with the lock held");
+            });
+            assert!(poisoned.join().is_err());
+            edits.open();
+            let states = &inner.shared.states;
+            let over = states.take_over(&inner.core, inner.key.clone(), async {
+                Ok::<(), EditError>(())
+            });
+            crate::states::answer_of(over).await
+        };
+        let both = async { tokio::join!(edit(&viewer, "Mine"), over) };
+        let both = tokio::time::timeout(HANG, both).await;
+        let (edited, over) = both.expect("the edit left its place");
+        assert!(
+            matches!(edited, Err(EditError::Failed { .. })),
+            "{edited:?}"
+        );
+        assert_eq!(over, Ok(()));
     }
 
     #[tokio::test]

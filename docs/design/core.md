@@ -478,8 +478,9 @@ pub enum StateError {
 2. **Taken at its first poll, and the core's from then.** Dropping the future stops
    waiting for the answer and does not stop the command. A step, a dropped viewer and
    a dropped grid cancel nothing. Should the task that sends a command panic, it and
-   those that waited for it answer `Failed`, the grids and viewers are told so, and a
-   later one is sent as usual.
+   those that waited for it answer `Failed`, the grids and viewers are told so (of one
+   over a selection as of an edit that may have been made), and a later one is sent as
+   usual.
 3. **In order.** Each library has one queue of commands, in the order taken. One on an
    item is sent when no unanswered command before it is on the same item or over a
    selection, and one over a selection when none is before it; so an undo is sent after
@@ -1087,7 +1088,8 @@ impl Edited {
   last changed, or before an edit of this device was answered, is dropped. It waits for
   the ranges still being read (rule 3); a range whose read failed makes it `Failed`,
   and `retry_summary` reads that range again, under rule 3's proof and without giving
-  it up. While the selection is `TooMany` it is `None`. What `summarise_selection` asked
+  it up. A read whose task panics is one that failed. While the selection is `TooMany` it
+  is `None`. What `summarise_selection` asked
   ends with the selection, and with none it asks nothing.
 - **Its fields** are the library's answer joined with the fields the core knows: the
   built-in ones, and the library's custom fields, which the grid reads when a summary

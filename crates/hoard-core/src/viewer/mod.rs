@@ -12,7 +12,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use hoard_api::{Field, Item, ItemId, ServerEvent};
 use tokio::sync::{Notify, oneshot};
@@ -660,17 +660,26 @@ struct Sending {
 
 impl Drop for Sending {
     fn drop(&mut self) {
-        // A poisoned lock is left: a panic that leaves this drop would end the app.
-        if self.ended || self.inner.data.is_poisoned() {
+        if self.ended {
             return;
         }
         let mut left = None;
-        let _ = catch_unwind(AssertUnwindSafe(|| {
-            self.inner.update(|data| {
-                left = data.pending.remove(&self.id);
-                data.show_again(self.id);
-            });
-        }));
+        // With a poisoned lock nothing is put back: a panic that leaves this drop would end
+        // the app.
+        if !self.inner.data.is_poisoned() {
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                self.inner.update(|data| {
+                    left = data.pending.remove(&self.id);
+                    data.show_again(self.id);
+                });
+            }));
+        }
+        if left.is_none() {
+            // Their places in the library's queue go all the same.
+            let data = self.inner.data.lock();
+            let mut data = data.unwrap_or_else(PoisonError::into_inner);
+            left = data.pending.remove(&self.id);
+        }
         // With the lock released: this wakes the futures that wait.
         drop(left);
     }

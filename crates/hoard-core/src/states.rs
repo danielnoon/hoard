@@ -221,7 +221,8 @@ pub(crate) trait Observer: Send + Sync {
 
     /// An edit over a selection, or the undo of one, was answered: `done` is what it
     /// changed, and `None` of one that failed, which the library may have made all the same.
-    /// Called as `selection_answered` is.
+    /// Called as `selection_answered` is, and with `None` of any command over a selection
+    /// whose sending panicked.
     fn selection_edited(self: Arc<Self>, library: &Library, done: Option<&SelectionChanged>);
 
     /// An edit of one item, which a viewer sent, was answered. Called as `answered` is.
@@ -526,11 +527,17 @@ impl Drop for Sending {
         // An observer that panicked before may again, which must not leave this drop.
         let _ = catch_unwind(AssertUnwindSafe(|| {
             for command in &failed {
-                let Of::State(item, change) = command.of else {
-                    continue;
-                };
                 for observer in self.states.observers() {
-                    observer.answered(&self.library, item, change, &Err(not_sent()));
+                    match command.of {
+                        Of::State(item, change) => {
+                            observer.answered(&self.library, item, change, &Err(not_sent()));
+                        }
+                        // It may have been made; those that waited for it were not sent.
+                        Of::Selection if command.number == self.number => {
+                            observer.selection_edited(&self.library, None);
+                        }
+                        Of::Selection | Of::Edit => {}
+                    }
                 }
             }
         }));
@@ -861,6 +868,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_edit_over_a_selection_that_panics_is_told_of_and_one_that_waited_is_not() {
+        let queue = Queue::new();
+        let told = Arc::new(Told::default());
+        let observer: Weak<Told> = Arc::downgrade(&told);
+        queue.states.observe(observer);
+        let edit = |work: oneshot::Receiver<()>| -> Answer {
+            (queue.states).take_over(&queue.core, ("lib".to_owned(), 1), async move {
+                work.await.expect("it is let go");
+                Ok(())
+            })
+        };
+        let (go, wait) = oneshot::channel();
+        let (_later, held) = oneshot::channel();
+        let (first, second) = (edit(wait), edit(held));
+        drop(go);
+        assert_eq!(done(first).await, Err(not_sent()));
+        assert_eq!(done(second).await, Err(not_sent()));
+        assert_eq!(told.edited.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
     async fn a_selection_that_cannot_be_named_sends_nothing_and_lets_the_next_go() {
         let mut queue = Queue::new();
         let unnamed = queue.states.take_change(
@@ -902,11 +930,12 @@ mod tests {
         }
     }
 
-    /// Counts the commands taken and those answered.
+    /// Counts the commands taken, those answered and the edits over a selection.
     #[derive(Default)]
     struct Told {
         taken: AtomicUsize,
         answered: AtomicUsize,
+        edited: AtomicUsize,
     }
 
     impl Observer for Told {
@@ -932,7 +961,10 @@ mod tests {
         ) {
         }
 
-        fn selection_edited(self: Arc<Self>, _: &Library, _: Option<&SelectionChanged>) {}
+        fn selection_edited(self: Arc<Self>, _: &Library, done: Option<&SelectionChanged>) {
+            assert_eq!(done, None, "nothing is known of it");
+            self.edited.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     #[tokio::test]

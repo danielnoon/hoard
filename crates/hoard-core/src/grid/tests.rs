@@ -16,8 +16,8 @@ use crate::libraries::HoardCore;
 use crate::secrets::MemorySecretStore;
 
 /// A library with one collection, 7, which holds one item, and another, 8, of 300, whose
-/// IDs alone are answered with one more than was asked for. A search matches nothing, and
-/// no event stream ever opens, so that no notice reaches a grid.
+/// IDs alone are answered with one more than was asked for. A search matches nothing, a
+/// summary panics, and no event stream ever opens, so that no notice reaches a grid.
 struct Server;
 
 #[async_trait::async_trait]
@@ -66,6 +66,7 @@ impl HttpClient for Server {
             }),
             "collections/7/items" => range(vec![item(ItemId::new_v7(1, [0; 10]))]),
             "search" => range(Vec::new()),
+            "items/summary" => panic!("a summary"),
             _ => return Err(refused()),
         };
         Ok(HttpResponse {
@@ -217,4 +218,32 @@ async fn a_range_answered_with_more_items_than_asked_for_is_given_up() {
     let selection = || grid.state().selection.expect("a selection");
     until("the range was not read", || !selection().reading).await;
     assert_eq!((selection().count, selection().range_lost), (0, true));
+}
+
+#[tokio::test]
+async fn a_summary_whose_read_panics_is_failed_and_is_read_again_only_when_asked() {
+    let (core, gate) = core("summary").await;
+    let grid = core
+        .grid(Place::Collection { id: 7 }, 0, TextUnits::Utf8)
+        .unwrap();
+    let inner = Arc::downgrade(&grid.inner);
+    grid.show(0, 4);
+    until("the item was not read", || {
+        matches!(grid.tiles(0, 1)[..], [Tile::Item { .. }])
+    })
+    .await;
+    grid.select(0, 0, true);
+    grid.summarise_selection(true);
+    let failed = SelectionSummaryState::Failed { can_retry: true };
+    for reads in 1..=2 {
+        until("it is not failed", || {
+            grid.state().selection.expect("a selection").summary == failed
+        })
+        .await;
+        quiet(&inner).await;
+        let log = gate.log();
+        let sent = log.iter().filter(|r| *r == "POST /api/items/summary");
+        assert_eq!(sent.count(), reads);
+        grid.retry_summary();
+    }
 }

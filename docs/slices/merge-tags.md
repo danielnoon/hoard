@@ -89,8 +89,9 @@ Each is shown through the API in `tests/merging_tags.rs` unless it says otherwis
 ## State
 
 Goal, checks and scope approved by the owner, 2026-12-31 (ahead, while manage-tags was
-being built).
+being built). Steps 1 to 5 are built, with their tests passing; the measurement of step 6
+is written (`the_tag_lists_a_deletion_and_merges_of_a_million_items`) and not run.
 
 ## Next step
 
-Step 1 of the plan.
+Run step 6, then step 7.

@@ -11,8 +11,8 @@ use std::fmt;
 
 use hoard_api::{
     ErrorCode, ItemId, ItemTagsChange, MatchedRun, SELECTION_IDS, Tag, TagChange, TagChoice, TagId,
-    TagPlace, TagRange, TagRef, TagSuggestion, TagSummary, TagsDelete, TagsInUse, TagsMove,
-    TakenBy,
+    TagPlace, TagRange, TagRef, TagSuggestion, TagSummary, TagsDelete, TagsInUse, TagsMerge,
+    TagsMove, TakenBy,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -1068,6 +1068,69 @@ pub fn arrange(tx: &Transaction<'_>, request: &TagsMove) -> Result<Vec<TagPlace>
     Ok(was)
 }
 
+/// Merges each tag named into `into`, in one write. An item that carries one, seen by the
+/// caller or not, carries `into` instead: its pair with `into` stays when it has one, and
+/// is otherwise the earliest of those merged. The names of the tags merged become aliases
+/// of `into`, so that a query that uses one finds what `into` does, and their children its
+/// children. Answers the items whose pairs changed, or `None` when no tag is named.
+pub fn merge(
+    tx: &Transaction<'_>,
+    request: &TagsMerge,
+    actor: Actor,
+) -> Result<Option<Changed>, Error> {
+    check_count(request.tags.len())?;
+    let tree = tree(tx)?;
+    let into = request.into.0;
+    let named: HashSet<i64> = request.tags.iter().map(|tag| tag.0).collect();
+    if named.iter().chain([&into]).any(|id| !tree.contains_key(id)) {
+        return Err(Error::NotFound);
+    }
+    if named.contains(&into) || beneath_named(&tree, &named, &mut HashMap::new(), into) {
+        return Err(Error::Invalid(
+            "a tag cannot be merged into itself or a tag beneath it".into(),
+        ));
+    }
+    if named.is_empty() {
+        return Ok(None);
+    }
+
+    let list = serde_json::to_string(&named).expect("a set of integers is JSON");
+    let carrying = Resolved {
+        condition: "items.id IN (SELECT item_id FROM item_tags \
+                    WHERE tag_id IN (SELECT value FROM json_each(?1)))"
+            .into(),
+        parameters: vec![list.clone().into()],
+    };
+    let edited = Edited::of(tx, carrying, actor, 0, |_| "TRUE".into())?;
+    // The first pair written for an item is the one it keeps.
+    tx.execute(
+        "INSERT INTO item_tags (tag_id, item_id, added_at, added_by) \
+         SELECT ?2, item_id, added_at, added_by FROM item_tags \
+         WHERE tag_id IN (SELECT value FROM json_each(?1)) \
+         ORDER BY added_at, tag_id \
+         ON CONFLICT DO NOTHING",
+        params![list, into],
+    )?;
+    tx.execute(
+        "UPDATE tag_names SET tag_id = ?2, alias = 1 \
+         WHERE tag_id IN (SELECT value FROM json_each(?1))",
+        params![list, into],
+    )?;
+    // The tags merged are among the children moved, so that none is left holding another,
+    // which `tags.parent_id` would not let go.
+    tx.execute(
+        "UPDATE tags SET parent_id = ?2 \
+         WHERE parent_id IN (SELECT value FROM json_each(?1))",
+        params![list, into],
+    )?;
+    // What is left of their pairs goes with them.
+    tx.execute(
+        "DELETE FROM tags WHERE id IN (SELECT value FROM json_each(?1))",
+        [list],
+    )?;
+    Ok(Some(edited.changed(|_| String::new())?))
+}
+
 /// Deletes each tag named, in one write: it is removed from every item, and its children
 /// go to its nearest ancestor that is not deleted, or the root. Items' changed dates
 /// stay. An ID that is no tag is passed over. Answers the items that lost a tag, none of
@@ -1622,6 +1685,59 @@ mod tests {
         tx.commit().unwrap();
         assert_eq!(find(&db, a, SEES).unwrap().unwrap().parent, Some(b));
         assert_eq!(find(&db, b, SEES).unwrap().unwrap().parent, None);
+    }
+
+    #[test]
+    fn a_merge_keeps_the_pair_there_is_or_the_earliest_and_the_lower_tags_of_a_tie() {
+        let mut db = new_database();
+        let into = tag(&mut db, "into", None);
+        let a = tag(&mut db, "a", None);
+        let b = tag(&mut db, "b", Some(a));
+        let had = item(&mut db, 1);
+        let earliest = item(&mut db, 2);
+        let tie = item(&mut db, 3);
+        for (item, tag, at, by) in [
+            (had, into, 9, None),
+            (had, a, 1, Some(1)),
+            (earliest, a, 5, None),
+            (earliest, b, 4, Some(1)),
+            (tie, b, 7, None),
+            (tie, a, 7, Some(1)),
+        ] {
+            db.execute(
+                "INSERT INTO item_tags (item_id, tag_id, added_at, added_by) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![item.as_bytes().as_slice(), tag.0, at, by],
+            )
+            .unwrap();
+        }
+
+        let tx = db.transaction().unwrap();
+        let request = TagsMerge {
+            tags: vec![b, a],
+            into,
+        };
+        let changed = merge(&tx, &request, BLIND).unwrap().unwrap();
+        tx.commit().unwrap();
+        assert_eq!(changed.count, 3);
+        for (item, expected) in [
+            (had, (9, None)),
+            (earliest, (4, Some(1))),
+            (tie, (7, Some(1))),
+        ] {
+            let pair: (i64, i64, Option<i64>) = db
+                .query_row(
+                    "SELECT tag_id, added_at, added_by FROM item_tags WHERE item_id = ?1",
+                    [item.as_bytes().as_slice()],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(pair, (into.0, expected.0, expected.1));
+        }
+        let left: i64 = db
+            .query_row("SELECT count(*) FROM item_tags", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 3);
     }
 
     #[test]

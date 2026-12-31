@@ -1094,6 +1094,17 @@ pub struct TagsDelete {
     pub if_unused: bool,
 }
 
+/// What `POST /api/tags/merge` merges: each tag named into another, which its items then
+/// carry, and which takes its name and aliases as aliases and its children.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagsMerge {
+    /// At most 100,000 ([`SELECTION_IDS`]); one named twice is merged once.
+    pub tags: Vec<TagId>,
+    /// The tag they are merged into: none of them, nor beneath one.
+    pub into: TagId,
+}
+
 /// The tag that has a refused name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct TakenBy {

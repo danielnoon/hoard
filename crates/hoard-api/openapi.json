@@ -2666,6 +2666,54 @@
         ]
       }
     },
+    "/api/tags/merge": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Merges tags into another in one write. The items that carry one carry `into` instead,\nits name and aliases become aliases of `into`, its children go under `into`, and it is\ngone. There is no undo.",
+        "operationId": "merge_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagsMerge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The tag merged into",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "manage_tags"
+            ]
+          }
+        ]
+      }
+    },
     "/api/tags/suggestions": {
       "get": {
         "tags": [
@@ -6942,6 +6990,28 @@
             "description": "Whether other items carry one: trashed, processing or hidden."
           }
         }
+      },
+      "TagsMerge": {
+        "type": "object",
+        "description": "What `POST /api/tags/merge` merges: each tag named into another, which its items then\ncarry, and which takes its name and aliases as aliases and its children.",
+        "required": [
+          "tags",
+          "into"
+        ],
+        "properties": {
+          "into": {
+            "$ref": "#/components/schemas/TagId",
+            "description": "The tag they are merged into: none of them, nor beneath one."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "description": "At most 100,000 ([`SELECTION_IDS`]); one named twice is merged once."
+          }
+        },
+        "additionalProperties": false
       },
       "TagsMove": {
         "type": "object",

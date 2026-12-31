@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, GridAnswer, GridQuery, NewTag, Tag, TagChange, TagId, TagRange, TagSuggestion,
-    TagSuggestionsQuery, TagsDelete, TagsMove, TagsMoved, TagsQuery,
+    TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsMoved, TagsQuery,
 };
 
 use super::extract::{Body, Params, Query};
@@ -230,6 +230,48 @@ pub async fn move_tags(
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;
     Ok(Json(moved))
+}
+
+/// Merges tags into another in one write. The items that carry one carry `into` instead,
+/// its name and aliases become aliases of `into`, its children go under `into`, and it is
+/// gone. There is no undo.
+#[utoipa::path(
+    post,
+    path = "/tags/merge",
+    operation_id = "merge_tags",
+    tag = "tags",
+    security(("device" = ["manage_tags"])),
+    request_body = TagsMerge,
+    responses(
+        (status = 200, description = "The tag merged into", body = Tag),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn merge_tags(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<TagsMerge>,
+) -> Result<Json<Tag>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let (tag, _) = state
+        .write_and_publish(
+            move |tx| {
+                let merged = tags::merge(tx, &request, actor)?;
+                let tag = tags::find(tx, request.into, actor)?.ok_or(Error::NotFound)?;
+                Ok::<_, Error>((tag, merged))
+            },
+            move |events, (_, merged)| {
+                if let Some(changed) = merged {
+                    events.tags_changed(Some(device));
+                    for notice in changed.notices(device) {
+                        events.items_changed(notice);
+                    }
+                }
+            },
+        )
+        .await?;
+    Ok(Json(tag))
 }
 
 /// Deletes several tags in one write. Each is removed from every item, and its children

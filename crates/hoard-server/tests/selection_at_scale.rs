@@ -1,7 +1,7 @@
 //! A change of 100,000 items in a library of a million, an edit of a tag or a field over as
 //! many, their filing from one collection into another, what they have in common, the
 //! request to delete as many of its Trash for good, ranges of 10,000 IDs, and the tag
-//! manager's lists and a deletion of a tag as many carry, measured by
+//! manager's lists and a deletion and merges of a tag as many carry, measured by
 //! hand through the API, from the request sent to its whole answer read. Run it in
 //! release mode, with the scratch library on a disk rather than in memory, which a commit
 //! waits for:
@@ -537,51 +537,100 @@ async fn the_tag_lists_of_100_000_items() {
     server.stop().await;
 }
 
+/// Makes the tag `tag` and has the [`CHANGED`] items for which `holds` is true carry it.
+async fn carried(server: &TestServer, tag: i64, holds: &str) {
+    server
+        .sql(
+            "INSERT INTO tags (id, created_at) VALUES (?1, 0)",
+            vec![tag.into()],
+        )
+        .await;
+    server
+        .sql(
+            "INSERT INTO tag_names (folded, name, tag_id, alias) \
+             VALUES ('carried ' || ?1, 'carried ' || ?1, ?1, 0)",
+            vec![tag.into()],
+        )
+        .await;
+    server
+        .sql(
+            &format!(
+                "INSERT INTO item_tags (item_id, tag_id, added_at) \
+                 SELECT id, ?1, 0 FROM items WHERE {holds}"
+            ),
+            vec![tag.into()],
+        )
+        .await;
+}
+
+async fn carriers(server: &TestServer, tag: i64) -> i64 {
+    server
+        .sql_integer(&format!(
+            "SELECT count(*) FROM item_tags WHERE tag_id = {tag}"
+        ))
+        .await
+}
+
+/// Deletes the tag; how long it took.
+async fn delete_tag(server: &TestServer, tag: i64) -> Duration {
+    let started = Instant::now();
+    let reply = server
+        .send(Method::POST, "/api/tags/delete", json!({"tags": [tag]}))
+        .await;
+    let took = started.elapsed();
+    assert_eq!(reply.status, 204, "{reply:?}");
+    took
+}
+
 #[tokio::test]
 #[ignore = "fills a library with a million items; run by hand"]
-async fn the_tag_lists_and_a_deletion_of_a_million_items() {
+async fn the_tag_lists_a_deletion_and_merges_of_a_million_items() {
     let server = tagged(ITEMS).await;
     measure_tag_lists(&server).await;
 
+    let tenth = "added_at / 60000 % 10 = 5";
+    let mut tags = TAGS + 1..;
     let mut times = Vec::new();
-    for run in 0..RUNS {
-        let tag = TAGS + 1 + run as i64;
-        server
-            .sql(
-                "INSERT INTO tags (id, created_at) VALUES (?1, 0)",
-                vec![tag.into()],
-            )
-            .await;
-        server
-            .sql(
-                "INSERT INTO tag_names (folded, name, tag_id, alias) \
-                 VALUES ('carried', 'carried', ?1, 0)",
-                vec![tag.into()],
-            )
-            .await;
-        server
-            .sql(
-                "INSERT INTO item_tags (item_id, tag_id, added_at) \
-                 SELECT id, ?1, 0 FROM items WHERE added_at / 60000 % 10 = 5",
-                vec![tag.into()],
-            )
-            .await;
-        let pairs = server
-            .sql_integer(&format!(
-                "SELECT count(*) FROM item_tags WHERE tag_id = {tag}"
-            ))
-            .await;
-        assert_eq!(pairs, CHANGED as i64);
-        let started = Instant::now();
-        let reply = server
-            .send(Method::POST, "/api/tags/delete", json!({"tags": [tag]}))
-            .await;
-        times.push(started.elapsed());
-        assert_eq!(reply.status, 204, "{reply:?}");
+    for _ in 0..RUNS {
+        let tag = tags.next().unwrap();
+        carried(&server, tag, tenth).await;
+        assert_eq!(carriers(&server, tag).await, CHANGED as i64);
+        times.push(delete_tag(&server, tag).await);
     }
     println!(
         "deleting a tag {CHANGED} of {ITEMS} items carry: {}",
         shown(times)
     );
+
+    // Half of the items of the second carry the tag merged into it as well.
+    for (name, holds, before, after) in [
+        ("none carries", "0", 0, CHANGED),
+        (
+            "as many carry, half of them the same",
+            "added_at / 60000 % 20 IN (5, 6)",
+            CHANGED,
+            CHANGED * 3 / 2,
+        ),
+    ] {
+        let mut times = Vec::new();
+        for _ in 0..RUNS {
+            let (tag, into) = (tags.next().unwrap(), tags.next().unwrap());
+            carried(&server, tag, tenth).await;
+            carried(&server, into, holds).await;
+            assert_eq!(carriers(&server, tag).await, CHANGED as i64);
+            assert_eq!(carriers(&server, into).await, before as i64);
+            let body = json!({"tags": [tag], "into": into});
+            let started = Instant::now();
+            let reply = server.send(Method::POST, "/api/tags/merge", body).await;
+            times.push(started.elapsed());
+            assert_eq!(reply.status, 200, "{reply:?}");
+            assert_eq!(carriers(&server, into).await, after as i64);
+            delete_tag(&server, into).await;
+        }
+        println!(
+            "merging a tag {CHANGED} of {ITEMS} items carry into one {name}: {}",
+            shown(times)
+        );
+    }
     server.stop().await;
 }

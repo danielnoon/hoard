@@ -13,7 +13,7 @@ use hoard_api::{
     FieldType, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
     ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope,
     Selection, SelectionChange, SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsDelete,
-    TagsMove, TagsQuery, UseCode, UserChange,
+    TagsMerge, TagsMove, TagsQuery, UseCode, UserChange,
 };
 use hoard_core::api::{ApiClient, GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 use hoard_core::http::{
@@ -221,6 +221,14 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
         "change_tag" => drop(client.change_tag(tag, TagChange::default()).await),
         "delete_tag" => drop(client.delete_tag(tag).await),
         "move_tags" => drop(client.move_tags(TagsMove::default()).await),
+        "merge_tags" => drop(
+            client
+                .merge_tags(TagsMerge {
+                    tags: vec![],
+                    into: tag,
+                })
+                .await,
+        ),
         "delete_tags" => drop(client.delete_tags(TagsDelete::default()).await),
         "list_tag_items" => drop(client.tag_items(tag, grid).await),
         "change_item_tags" => drop(

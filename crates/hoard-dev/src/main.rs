@@ -20,7 +20,8 @@ use hoard_api::{
     FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange,
     ItemTagsChange, ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role,
     SearchQuery, SearchScope, SelectionChange, ServerEvent, SmartQuery, Sort, SummaryRequest,
-    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsDelete, TagsMove, TagsQuery, UserChange,
+    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsQuery,
+    UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -244,6 +245,14 @@ enum Command {
     /// '{"tags":[3,4],"parent":null}'.
     TagsMove {
         body: String,
+    },
+    /// Merges tags into another, for good.
+    TagsMerge {
+        /// The tag they are merged into.
+        #[arg(long)]
+        into: i64,
+        #[arg(required = true)]
+        ids: Vec<i64>,
     },
     /// Deletes several tags.
     TagsDelete {
@@ -874,6 +883,13 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         Command::TagsMove { body } => {
             let request: TagsMove = json_arg(&body)?;
             value(&client.move_tags(request).await?)
+        }
+        Command::TagsMerge { into, ids } => {
+            let request = TagsMerge {
+                tags: ids.into_iter().map(TagId).collect(),
+                into: TagId(into),
+            };
+            value(&client.merge_tags(request).await?)
         }
         Command::TagsDelete { if_unused, ids } => {
             let tags = ids.into_iter().map(TagId).collect();

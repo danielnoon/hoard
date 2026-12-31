@@ -214,6 +214,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(fields::change, fields::remove))
         .routes(routes!(tags::list, tags::make))
         .routes(routes!(tags::move_tags).layer(DefaultBodyLimit::max(SELECTION_BODY)))
+        .routes(routes!(tags::merge_tags))
         .routes(routes!(tags::delete_tags))
         .routes(routes!(tags::suggest))
         .routes(routes!(tags::get, tags::change, tags::remove))

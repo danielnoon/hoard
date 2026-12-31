@@ -9,8 +9,8 @@ use hoard_api::{
     ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
     ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, SelectionSummary,
     ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId, TagRange, TagRef,
-    TagSuggestion, TagSuggestionsQuery, TagsDelete, TagsMove, TagsMoved, TagsQuery, TrashEmptying,
-    UseCode, User, UserChange,
+    TagSuggestion, TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsMoved, TagsQuery,
+    TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -58,6 +58,7 @@ pub const OPERATIONS: &[&str] = &[
     "list_tags",
     "suggest_tags",
     "move_tags",
+    "merge_tags",
     "delete_tags",
     "make_tag",
     "get_tag",
@@ -376,6 +377,12 @@ impl ApiClient {
     /// answer with `restore`.
     pub async fn move_tags(&self, request: TagsMove) -> Result<TagsMoved, ClientError> {
         self.call(Patch, "/api/tags", json_body(&request)?).await
+    }
+
+    /// `merge_tags`: merges tags into another, which it answers.
+    pub async fn merge_tags(&self, request: TagsMerge) -> Result<Tag, ClientError> {
+        self.call(Post, "/api/tags/merge", json_body(&request)?)
+            .await
     }
 
     /// `delete_tags`: deletes several tags.

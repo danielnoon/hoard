@@ -40,4 +40,5 @@ Owner's choice, 2026-12-30, over oo7 and over a private file:
 - Outside a sandbox the token is in the session's keyring, where the user's other
   programs can read it, as on Windows.
 - A keyring that is locked or cannot be read is shown as that, not as a library that
-  needs pairing again ([gnome.md](../design/gnome.md#tokens)).
+  needs pairing again ([gnome.md](../design/gnome.md#tokens)). Whether libsecret
+  tells the two apart by itself is not confirmed, and is shown by the same slice.

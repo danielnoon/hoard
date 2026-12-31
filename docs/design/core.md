@@ -2855,24 +2855,47 @@ impl ShellModel {
 
 Designed by `design-gnome-libraries`
 ([gnome-screens.md](gnome-screens.md#libraries)), not built. The paired libraries,
-`look`, `pair`, `switch`, `rename_this_device` and `forget` are built
-([above](#platform-seams)) and are what the screens use. Three things are asked
-beyond them:
+`look`, `pair`, `switch`, `rename_this_device` and `forget` are built, as `HoardCore`
+is described below, and are what the screens use. Asked beyond them:
 
-- **An upload row names its library.** `UploadRow` gains `library`, the id of the
-  library entry it was added under, and `UploadListState` says which libraries have
-  rows that are waiting, uploading or processing, so that the app shows the adds of
-  the library on screen and names another that is adding.
-- **Forgetting gives up that library's adds.** `forget(id)` cancels the rows of that
-  library that are not finished, before the entry goes.
+- **The core is made without the bundled library's answer** (owner, 2026-12-30).
+  Making `HoardCore` no longer reads the bundled server and no longer fails with
+  `NoAnswer`: the bundled entry is listed first at once, with the name last read (kept
+  in the store directory; the app's name for it until one was) and its role unknown,
+  and is filled in when the server answers. The shell shows the bundled library's
+  connection as it shows any, and the app goes on driving the server's start. Paired
+  libraries, `look` and `pair` work meanwhile.
+- **Tokens are read after the core is made.** Whether each paired library's token is
+  held is read on the core's own thread once `HoardCore` exists, so a store that is
+  slow or waits holds nothing up; until it is known a library is neither
+  `needs_pairing` nor `store_failed`, its client waits for the read, and the result is
+  announced to the listeners.
 - **A store that fails is told apart from a token that is not there.**
   `SecretStore::get` already answers an error or no value. A `LibraryEntry` gains
   `store_failed`, true while the last read of its token ended in the store's error,
-  and `needs_pairing` is then false; the shell's connection for it ends as
-  `Ended { StoreFailed }`, and `retry_now()` reads the store again.
+  with `needs_pairing` then false; the shell's connection for it ends as
+  `Ended { StoreFailed }`, and `retry_now()` reads the store again. `ConnectionEnd`
+  gains that variant for every app: Android shows it as its page for a library that
+  refuses the connection otherwise, in the slice that adds it.
+- **`forget` reads no token to forget.** With no token to be had (`needs_pairing`,
+  `store_failed`) it forgets without telling the library and answers that it did not.
+- **A library that stopped accepting this device is marked.** `needs_pairing` is
+  also set when a library's connection ends as `DeviceRevoked`, is saved, and stays
+  until that library is paired again.
+- **A link of the bundled library is known.** `CodeLook` gains `this_device`, true
+  when the link's library is the bundled one, and `pair` refuses such a link with
+  `PairingError::OwnLibrary` without using the code.
+- **Adding is counted per library** (owner, 2026-12-30). `UploadRow` gains `library`,
+  the id of the library entry it was added under. `UploadListState` holds a batch for
+  each library with rows in place of the one: its `BatchProgress`, its rows' order
+  and its `busy`. `on_batch_finished` names the library whose batch ended, and
+  `cancel_all` takes a library. Files added to a library join that library's batch
+  and no other's.
+- **Forgetting gives up that library's adds.** `forget(id)` cancels the rows of that
+  library that are not finished and removes all its rows, before the entry goes.
 
-The state of the connection is known for the library shown alone, which is all these
-screens show.
+The state of the connection is known for the library shown alone, which with the
+mark above is all these screens show.
 
 ## What stays out
 

@@ -371,7 +371,11 @@ renewed.
   `gnome-share-dialog`; [server.md](server.md#listening)).
 - From M3 the app also pairs with other libraries, over HTTP as a device
   ([gnome-screens.md](gnome-screens.md#libraries), designed and not built). The
-  bundled library is always the first in its list and is never forgotten. Their
+  bundled library is always the first in its list and is never forgotten. The core
+  is then made when the app starts, not when the bundled server first answers
+  ([core.md](core.md#libraries-on-gnome)), so paired libraries do not wait for it;
+  [The bundled server's lifetime](#the-bundled-servers-lifetime) describes M2's order,
+  which `vm-libraries-desktop` changes. Their
   [tokens](#tokens) and [the links that pair them](#pairing-links) are below.
 
 ## Tokens
@@ -397,18 +401,33 @@ the core's `SecretStore` ([core.md](core.md#platform-seams)).
   the owner if it is not (oo7's maintainers report the opposite of an older
   libsecret).
 - **The calls block**, so the store is called on the core's threads and never on the
-  main loop. The core never calls a store with the libraries' state locked.
+  main loop. The core never calls a store with the libraries' state locked, and
+  reads it only after the core is made ([core.md](core.md#libraries-on-gnome)), so a
+  keyring that is slow holds up nothing else. A read never raises a prompt of the
+  keyring's by itself at start: a locked keyring is the store's failure, and Try
+  Again on [its page](gnome-screens.md#a-paired-librarys-states) is what may prompt.
 - **A store that cannot be read is not a token that is missing.** A locked keyring, a
   portal that does not answer and a refused prompt are told to the core as the
   store's failure, and the library shows
   [Unlock Your Keyring](gnome-screens.md#a-paired-librarys-states); only a store that
   answers with no item makes a library need pairing again
-  ([core.md](core.md#libraries-on-gnome)).
+  ([core.md](core.md#libraries-on-gnome)). **Whether libsecret tells the two apart
+  is not confirmed**: a lookup in a locked keyring may answer as if there were no
+  item. `gnome-token-store` shows which, and `KeyringSecretStore` tells "there, and
+  locked" from "no item" by whatever that takes (searching for the item before
+  reading its secret, say).
 - **The tokens stay on this computer.** They are in no backup the app makes and no
   setting. Uninstalling the Flatpak with its data removes them; the libraries still
   list the device until someone removes it there.
 - **The development copy** has its own application ID, so its schema and its items
-  are its own: it never reads or replaces the installed app's tokens.
+  are its own: it never reads or replaces the installed app's tokens. Where it runs
+  with no Secret Service in reach (the session's container), a paired library there
+  shows Unlock Your Keyring; whether it reaches one is seen when it is built.
+- **Building and testing.** The crate needs libsecret's development files where the
+  workspace is built (`libsecret-1-dev` in CI's check job and in the development
+  container; the Flatpak SDK has them). `KeyringSecretStore`'s tests run against a
+  stand-in Secret Service on a private session bus, as the Background portal's do
+  against a fake portal, and need no keyring of the machine's.
 
 ## Pairing links
 
@@ -426,7 +445,8 @@ is `hoard://pair?…`
   [pairing](gnome-screens.md#pairing-with-a-library).
 - **Only `hoard://pair` is taken.** Any other address of the scheme, and more than one
   at once, shows the window and does nothing else. The address is handed to the core
-  as text; the app reads none of it.
+  as text; the app reads none of it, and one the core cannot read is said in the
+  pairing dialog.
 - The player's own `hoard://N` addresses ([Video and audio](#video-and-audio)) never
   leave the process and never reach this handler.
 - Another program can claim the scheme too, and the desktop then asks which to use;
@@ -434,6 +454,8 @@ is `hoard://pair?…`
 - **The network changing** (`GNetworkMonitor::network-changed`) is told to the core
   (`network_changed()`), which chooses each paired library's address again. A desktop
   holds no address back: there is no permission to wait for.
+- A link that starts Hoard does not wait for the library on this computer: pairing
+  needs only the core.
 
 ## Async
 

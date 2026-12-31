@@ -103,7 +103,7 @@ in its own session; how many run at once is the owner's call.
 | `core-library-settings` | `vm-settings-people`, `vm-settings-problems`, `vm-device-code` | `server-library-settings`, `core-selection` |
 | `gnome-library-settings` | `gnome-settings-dialog`, `gnome-settings-devices`, `gnome-settings-people`, `gnome-settings-problems` | `core-library-settings`, `gnome-selection` |
 | `custom-fields` | `manage-fields`, `vm-fields`, `gnome-fields` | `gnome-library-settings` |
-| `gnome-libraries` | `vm-libraries-desktop`, `gnome-token-store`, `gnome-pairing`, `gnome-library-button` | `gnome-library-settings` |
+| `gnome-libraries` | `vm-libraries-desktop`, `gnome-token-store`, `gnome-libraries-window`, `gnome-pairing` | `gnome-library-settings` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -675,25 +675,32 @@ Built from `design-gnome-libraries`
 [gnome-screens.md](design/gnome-screens.md#libraries)), approved on 2026-12-30, one
 track through the core and the app:
 
-- [ ] `vm-libraries-desktop` (medium): an upload row names its library and the list
-  says which libraries are adding; forgetting a library gives up its adds; a secret
-  store that fails is told apart from a token that is missing
-  ([core.md](design/core.md#libraries-on-gnome)); their commands in the developer
-  client.
+- [ ] `vm-libraries-desktop` (large): everything
+  [core.md](design/core.md#libraries-on-gnome) asks: the core made without the bundled
+  library's answer, tokens read after it is made, a store that fails told apart from
+  a missing token, forgetting without a token, the mark on a library that stopped
+  accepting the device, a link of the bundled library, adding counted per library,
+  and forgetting giving up a library's adds; their commands in the developer client;
+  the GNOME app made to start its core this way, and the Android app's page for
+  `StoreFailed`. Large because forgetting races the upload worker and the core's
+  start changes under every app.
 - [ ] `gnome-token-store` (large; after `vm-libraries-desktop`): `KeyringSecretStore`
   over libsecret ([gnome.md](design/gnome.md#tokens),
-  [decision 0208](decisions/0208-the-gnome-app-keeps-device-tokens-with-libsecret.md)).
-  Large because it holds the tokens, and because it first shows, in the installed
-  Flatpak, that a token is read back after a restart, and comes back to the owner if
-  it is not. Closes issue #72.
-- [ ] `gnome-pairing` (medium; after `gnome-token-store`): Libraries in the main menu
-  and its dialog, pairing with a link and each of its failures, a library's page
-  with this computer's name and Forget, `hoard://pair` opened from another app, and
-  the network's change told to the core
-  ([gnome.md](design/gnome.md#pairing-links)).
-- [ ] `gnome-library-button` (medium; after `gnome-pairing`): the library button and
-  its list, switching, a paired library's states, and the upload line of another
-  library.
+  [decision 0208](decisions/0208-the-gnome-app-keeps-device-tokens-with-libsecret.md)),
+  with its build dependencies and its tests against a stand-in Secret Service. Large
+  because it holds the tokens, and because it first shows, with a throwaway Flatpak
+  as the spikes of 2026-12-06 did, that a token written inside the sandbox is read
+  back after a restart and what a locked keyring answers, and comes back to the
+  owner if either is not as designed. Closes issue #72.
+- [ ] `gnome-libraries-window` (medium; after `gnome-token-store`): the library
+  button and its list, switching, a paired library's states, adding per library in
+  the sidebar's foot, the toast and the list, what Preferences and closing do with
+  a paired library, and the network's change told to the core. Tried with a library
+  paired through the developer client's commands until `gnome-pairing` is built.
+- [ ] `gnome-pairing` (medium; after `gnome-libraries-window`): Libraries in the main
+  menu and its dialog, pairing with a link and each of its failures, a library's
+  page with this computer's name and Forget, and `hoard://pair` opened from another
+  app ([gnome.md](design/gnome.md#pairing-links)).
 
 What needs no such design:
 

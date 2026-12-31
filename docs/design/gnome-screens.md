@@ -5758,6 +5758,12 @@ The library on this computer is always there and always first, and the app still
 opens with nothing asked. Until another library is paired, all that shows of this
 section is the library button and the main menu's Libraries.
 
+Paired libraries do not wait for the library on this computer (owner, 2026-12-30):
+while that one is starting, upgrading or could not start, the library button, pairing
+and every paired library work, and it shows its own [starting states](#starting) when
+it is the one shown ([core.md](core.md#libraries-on-gnome)). A paired library that was
+the one last shown is shown from the start.
+
 ### The library button
 
 ([libraries-switch](mockups/gnome/libraries-switch.png)) The title of the sidebar's
@@ -5770,8 +5776,9 @@ a `GtkListBox` and, under a separator, two buttons:
   ones in the order they were paired: the library's name and, under it in the
   `caption` and `dim-label` styles, "On This Computer", or who this computer is
   there, "Robin · Editor" ("Admin", "Editor", "Viewer"; the name alone for a role
-  the app does not know). A library that needs pairing again has "Needs pairing
-  again" there in the `warning` style (4). The library shown has
+  the app does not know). A library that needs pairing again, because its token is
+  gone from this computer or because it stopped accepting this computer, has "Needs
+  pairing again" there in the `warning` style (4). The library shown has
   `object-select-symbolic` at the end of its row (5). Two libraries of one name are
   told apart by that second line.
 - **Choosing a row** closes the popover and [shows that library](#switching).
@@ -5791,17 +5798,27 @@ a `GtkListBox` and, under a separator, two buttons:
 - The button is in the library page's sidebar, so no viewer and no slideshow is open
   when it is used. A selection and a search being typed are dropped, and Back's
   history starts again in the new library.
-- **Files being added go on** (8). The upload line at
-  [the sidebar's foot](#progress) is of the library shown, as it is today. While the
-  library shown adds nothing and another does, the line is that one's and says so:
-  "Adding 12 files to Atelier". A click on it shows that library, with its list of
-  files open. [Closing while files are being added](#closing-while-files-are-being-added) counts
-  the files of every library.
+- **Files being added go on** (8), and each library's are a batch of their own
+  (owner, 2026-12-30): the progress, the time left, the summary, the list and its
+  Cancel All of [Progress](#progress) count one library's files. The upload line at
+  the sidebar's foot, and the header's button of a narrow window, are of the library
+  shown. While the library shown adds nothing and another does, they are that one's
+  and say so, "Adding 12 files to Atelier" in the line and in the button's tooltip
+  (of two such libraries, the first in the list's order); a click shows that library
+  with its list of files open. A batch that ends in a library not shown names it in
+  its toast and notification, "12 files added to Atelier", and their Show shows that
+  library at its Inbox. What failed there waits in that library's list.
+  [Closing while files are being added](#closing-while-files-are-being-added) counts
+  the files of every library, and the rule that Hoard quits when the library on this
+  computer is stopped ([Background and quitting](#background-and-quitting)) holds only
+  while nothing is being added to another.
 - **Library Settings**, the sign of problems, Manage Tags and every other item of the
   main menu are of the library shown.
-  [Preferences](#preferences) is of this computer: its Background group is about the
-  library on this computer whichever is shown, and Show Sensitive Items, which the
-  library keeps for this device, is the shown library's.
+  [Preferences](#preferences) is of this computer: its Library group's Status and
+  Location and its Background group are about the library on this computer whichever
+  is shown, the Library group's Share row is there only while that library is shown,
+  as that section says, and Show Sensitive Items, which a library keeps for this
+  device, is the shown library's.
 - With the window closed and Run in Background on, Hoard goes on adding to whichever
   library it was adding to.
 
@@ -5844,7 +5861,9 @@ from the Libraries dialog, from Pair Again, and by a link opened in another app.
   filled in and Continue already pressed. While another dialog is open the link
   waits until that one closes, and a second link that arrives meanwhile takes the
   first one's place. With the pairing dialog itself open, the link replaces what the
-  row held and the dialog starts again from step 1. Over the viewer or a slideshow
+  row held and the dialog starts again from step 1, once a Pair that is under way
+  has ended. A `hoard://pair` address the core does not read as a pairing link opens
+  the dialog all the same, with "This isn't a Hoard pairing link" under it. Over the viewer or a slideshow
   the dialog opens as over anything else, and pairing closes them.
 - **Cancel, Escape and the back button**: back goes from the confirmation to the
   link; Cancel and Escape close the dialog and leave the library that was shown.
@@ -5860,6 +5879,8 @@ refusal of the name alone is said under the name, at step 2.
 | The code was used | This link was used already. A link works once. |
 | The code has expired | This link has expired. A link works for a short time. |
 | No answer at any address | The library did not answer at 100.101.12.7 or 192.168.1.20, port 4673. Check that it is running and shared, and that this computer is on its network. Continue reads "Try Again"; the code is not used up |
+| The answer to Pair was lost (no answer, and no address named) | The library stopped answering while pairing. Try the link again; if it was used, ask for a new one. |
+| A link of the library on this computer | This link is for the library on this computer, which needs no pairing. |
 | The library is newer than the app | Update Hoard to pair. Atelier is newer than this app. |
 | The library is older than the app | Atelier needs updating. It runs an older version of Hoard than this app works with. |
 | An invite whose name was taken since | Robin is already taken in Atelier. Ask whoever invited you for a new invite. |
@@ -5900,7 +5921,9 @@ Pushed, titled with the library's name (4).
   name the library has for this computer. Applying saves it to that library, shown or
   not, with a spinner in the button's place. A failure leaves what was typed, puts
   the row in the `error` style and says in the dialog's toast "Atelier did not
-  answer" or "Atelier can't use that name. Try another."
+  answer", "Atelier can't use that name. Try another." or, for anything else,
+  "Couldn't rename this computer". A library that has gone from the list meanwhile
+  pops its page."
 - **A library that needs pairing again** (8) has, in place of the name's row, a row
   "This computer is no longer paired" with the button "Pair Again…", which opens
   pairing at step 1.
@@ -5913,7 +5936,11 @@ Pushed, titled with the library's name (4).
   - Forgetting pops the page and says in a toast "Atelier forgotten". When the
     library could not be told, the toast says instead "Atelier couldn't be told. This
     computer stays in its list of devices until someone removes it."
-  - When it fails, nothing is forgotten and the toast says "Couldn't forget Atelier".
+  - When the library refuses, nothing is forgotten and the toast says "Couldn't
+    forget Atelier". The page follows the list: a library that has gone from it pops
+    its page, whatever the answer was.
+  - Forgetting needs no token, so it works for a library that needs pairing again
+    and while the keyring cannot be read; the library is then not told.
   - Forgetting the library being shown shows the library on this computer, at the
     place it was left.
 
@@ -5926,17 +5953,21 @@ place:
 | State | The content shows |
 |---|---|
 | Connecting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinnerPaintable` and "Connecting to Atelier…" (1) |
-| No answer, with nothing on screen | `AdwStatusPage`, `network-offline-symbolic`: "Can't Reach Atelier", "Nothing answered at 100.101.12.7, port 4673", a suggested pill "Try Again" (2). The app goes on trying by itself |
+| No answer, with nothing on screen | `AdwStatusPage`, `network-offline-symbolic`: "Can't Reach Atelier", "Nothing answered at 100.101.12.7, port 4673", naming every address that was asked as pairing does, a suggested pill "Try Again" (2). The app goes on trying by itself |
 | The connection is lost with a grid on screen | The grid stays under an `AdwBanner`, "Atelier cannot be reached. Trying again…", with no button (3). It goes when the library answers |
 | The library no longer accepts this computer | `AdwStatusPage`, `computer-symbolic`: "This Computer Is No Longer Paired", "Atelier stopped accepting it. It may have been removed from the library's devices.", a suggested pill "Pair Again…" and the button "Forget This Library…" (4) |
 | This computer no longer holds its token for the library | The same page, with "This computer no longer has its key for Atelier." as its body (5) |
-| The keyring cannot be read | `AdwStatusPage`, `dialog-password-symbolic`: "Unlock Your Keyring to Open Atelier", "Hoard keeps its key for Atelier in your keyring, which is locked or cannot be read.", "Try Again" (6) |
+| The keyring cannot be read | `AdwStatusPage`, `dialog-password-symbolic`: "Unlock Your Keyring to Open Atelier", "Hoard keeps its key for Atelier in your keyring, which is locked or cannot be read.", a suggested pill "Try Again" and the button "Forget This Library…" (6) |
 | The library refuses the connection otherwise | `AdwStatusPage`, `dialog-warning-symbolic`: "Couldn't Open Atelier", "The library answered in a way Hoard didn't understand". The app goes on trying |
 
 - In every one of them the sidebar keeps its header, so the library button and the
-  main menu are in reach; the places are listed as far as they were read and are
-  unavailable, as are Add, search and View Options. Library Settings is absent from
-  the main menu, as with any library that cannot be shown.
+  main menu are in reach. In every one but the banner's, the places are listed as
+  far as they were read and are unavailable, as are Add, search and View Options, and
+  Library Settings is absent from the main menu, as with any library that cannot be
+  shown. Under the banner everything stays as it was, and an open Library Settings
+  shows [its own banner](#the-dialog).
+- The mark "Needs pairing again" stays on a library that stopped accepting this
+  computer after another is shown, until it is paired again or forgotten.
 - **Pair Again…** opens [pairing](#pairing-with-a-library). A link of that library
   replaces its pairing and the page gives way to the library. A link of another
   library pairs that one and shows it, and this one stays as it was.
@@ -5948,9 +5979,10 @@ place:
 
 ([libraries-narrow](mockups/gnome/libraries-narrow.png)) Under 700 sp the sidebar is
 behind its button, and the library button is at the head of it as it is in a wide
-window (1); the content's header names the place alone. The popover is the same. The
-pairing dialog and the Libraries dialog fill the window, as libadwaita's dialogs do
-under 450 sp (2). The status pages are as above.
+window (1); the content's header names the place alone. The popover is the same. In
+a narrow window the pairing dialog rises from the bottom as a sheet, as every
+`AdwDialog` here does, and the Libraries dialog fills the window (2; the mockup draws
+pairing at the window's full height). The status pages are as above.
 
 ### Starting copy of Libraries
 
@@ -5960,7 +5992,11 @@ under 450 sp (2). The status pages are as above.
 | The popover and the dialog | On This Computer; Needs pairing again; Pair with Another Library…; Manage Libraries |
 | Pairing | Pair with a Library; Pairing Link; Continue; Pair with Atelier?; Library; Address; You Will Be; You Will Join As; This Computer's Name; Pair; Paired with Atelier |
 | A library's page | Signed In As; Address; This Computer's Name; Pair Again…; Forget This Library… |
-| The upload line of another library | Adding 12 files to Atelier |
+| The upload line of another library | Adding 12 files to Atelier; 12 files added to Atelier |
+
+Icons this section adds to [Icons](#icons): `pan-down`, `network-offline`, `computer`,
+`dialog-password` and `edit-paste`, each `-symbolic`; that the runtime's theme holds
+them is checked when they are first used.
 
 ## The main menu
 
@@ -6078,7 +6114,8 @@ What a person sees of it:
 - **Closing the window** hides Hoard when Run in Background is on and the system
   allows it, and quits it otherwise
   ([Closing while files are being added](#closing-while-files-are-being-added)). It quits
-  too while the library is stopped or could not start: nothing runs that is worth keeping,
+  too while the library is stopped or could not start (from M3, unless files are being
+  added to [another library](#switching)): nothing runs that is worth keeping,
   and opening Hoard again starts the library afresh (owner, 2026-12-22, issue #149).
   Playback stops either way.
 - **Without a window**, Hoard is in GNOME's Background Apps list with one line of
@@ -6160,7 +6197,8 @@ desktop.
   `AdwDialog` presented over an `AdwPreferencesDialog`; reading the clipboard as a
   dialog opens under Wayland; what the desktop does with a `hoard://` link when the
   Flatpak is installed, and when the development copy is too; and libsecret inside
-  the Flatpak ([gnome.md](gnome.md#tokens)).
+  the Flatpak, and what it answers for a keyring that is locked
+  ([gnome.md](gnome.md#tokens)).
 - Of [Fields](#fields), designed and not built: a drag to reorder rows inside an
   `AdwPreferencesGroup` in a dialog, and an `AdwEntryRow` that is also a drag source.
 - Of [layouts](#layouts), designed and not built, nothing has been seen: whether

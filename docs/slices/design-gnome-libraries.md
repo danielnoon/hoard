@@ -98,7 +98,10 @@ Plan approved by the owner, 2026-12-30. Steps 1 to 7 done: the design and its
 mockups were approved by the owner on 2026-12-30 (settled in the writing and approved
 with it: a keyring that cannot be read is shown as that; forgetting gives up that
 library's adds; the row of the library on this computer does nothing in the Libraries
-dialog; a link waits for an open dialog). finish-slice: review not yet run.
+dialog; a link waits for an open dialog). finish-slice: the review ran on the extra-large model (one pass, 13 findings). Two
+were the owner's to settle, 2026-12-30, each the recommended option: paired libraries
+work without the library on this computer, and adding is counted per library. All
+were fixed in this slice's files, not reviewed again.
 
 ## Next step
 

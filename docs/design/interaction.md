@@ -1261,8 +1261,8 @@ item its values is [the details'](#editing-in-the-details).
 
 ### Several libraries
 
-A device can be paired with more than one library, and a desktop app has its own
-beside them. Android's is [the account list](#browsing) and Windows'
+A device can be paired with more than one library, and a desktop app may have its
+own beside them (GNOME's always has; a Windows app may only connect). Android's is [the account list](#browsing) and Windows'
 [its list](#getting-in-and-libraries). GNOME's was designed by `design-gnome-libraries` on 2026-12-30
 ([gnome-screens.md](gnome-screens.md#libraries)) and is not built.
 
@@ -1271,14 +1271,16 @@ beside them. Android's is [the account list](#browsing) and Windows'
   and its name is on screen wherever the places are listed. Nothing spans libraries:
   no search, collection or slideshow reaches into another.
 - **Switching** starts from that name. It lists the libraries, the one on this device
-  first, then the paired ones in the order they were paired, each with who this
-  device is there, and marks the one shown and any that needs pairing again. Choosing
+  first where there is one, then the paired ones in the order they were paired, each
+  with who this device is there, and marks the one shown; GNOME and Android also
+  mark one that needs pairing again. Choosing
   one shows it at the place it was left. What a device keeps per place, it keeps per
   library.
 - **A switch leaves nothing open** on the library left: a selection, a search being
   typed and Back's history end with it, without a question.
 - **Adding goes on.** Files being added to one library go on being added while
-  another is shown, and when the window is closed as before. Where the app shows that
+  another is shown, and when the window is closed as before. Each library's files
+  are counted by themselves: their progress, their summary and their cancelling. Where the app shows that
   files are being added, it names the library when that is not the one shown, and
   leads to it.
 - **The app opens on the library last shown.** One that cannot be reached says so,
@@ -1293,10 +1295,12 @@ beside them. Android's is [the account list](#browsing) and Windows'
 - **Forgetting** asks first. It tells the library to stop accepting this device when
   the library can be reached, and says so afterwards when it could not. Nothing in the
   library is deleted, and files still being added to it are given up. Forgetting the
-  library being shown shows the one on this device. A desktop's own library cannot be
-  forgotten.
+  library being shown shows the one on this device, or where there is none the first
+  paired, or with none left the app's first screen. A desktop's own library cannot
+  be forgotten.
 - **A library that no longer accepts this device**, or whose token this device no
-  longer holds, offers pairing again and forgetting.
+  longer holds, offers forgetting and, on GNOME and Android, pairing again. A store
+  of tokens that cannot be read is said as that, and is not a pairing lost.
 
 ### A library that changes
 
@@ -2333,6 +2337,15 @@ Designed by `design-gnome-library-settings`, not built
   is on and the screen is watching, an add-a-device code is kept ready (as a link; the
   app draws the QR) with the time it runs out; a new one replaces it when it is used or
   runs out, or when asked for. The screen learns which device used a code.
+
+- Several libraries on a desktop (GNOME M3, designed, not built;
+  [core.md](core.md#libraries-on-gnome)): the libraries are listed, and paired ones
+  shown, before the library on this device has answered; a library whose token cannot
+  be read is told from one whose token is gone, and from one that stopped accepting
+  this device, which stays marked; forgetting needs no token and gives up the files
+  still being added to that library; a link of the device's own library is known as
+  that; and [the upload list](#the-upload-list-gnome-m2) counts each library's files
+  by themselves.
 
 ## Findings that bear on this
 

@@ -5431,7 +5431,8 @@ the person's name (1).
   [Your Devices](#your-devices) with its Remove Device button, the computer that
   holds the library without one. On one's own page this device has none either. For
   a person with no device left the group holds one dimmed row: "No devices. To let
-  Mira back in, remove them and invite them again."
+  Mira back in, remove them and invite them again." (owner, 2026-12-30; an admin
+  adding a device for someone is issue #439)
 - **Remove From Library…** (6), an `AdwButtonRow` in the `destructive-action` style,
   in a group of its own at the foot. Absent for the library's owner and on one's own
   page. It asks, in an `AdwAlertDialog`: "Remove Mira?", "Their 2 devices stop

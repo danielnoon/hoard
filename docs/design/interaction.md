@@ -1159,7 +1159,7 @@ leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
 - **Sharing** is whether the library can be reached from the network, and at which
   addresses. An admin turns it on and off on the computer that holds the library, and
   nowhere else: from any other device, turning it off would cut that device off with
-  no way back. Other devices of an admin see the addresses. Off, paired devices stay
+  no way back (owner, 2026-12-30). Other devices of an admin see the addresses. Off, paired devices stay
   paired and work again when it is back on.
 - **People.** An admin sees everyone in the library, the owner first: name, role, and
   how many devices. For each they change the name, change the role, say whether the

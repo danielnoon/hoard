@@ -104,12 +104,18 @@ The owner's answers of 2026-12-30:
 6. Every admin sees waiting invites and may withdraw one; a link is not shown again
    (0206).
 
+7. The Share on the Network switch is offered only on the computer that holds the
+   library (confirmed).
+8. A person with no devices is removed and invited again; an admin adding a device
+   for someone is issue #439.
+
 ## State
 
-Approved by the owner, 2026-12-30.
+Approved by the owner, 2026-12-30. Steps 1 to 7 are done: the owner approved the design
+on 2026-12-30. Decisions 0204 to 0206. Issue #439 filed.
 
-Nothing of steps 2 to 8 is written yet.
+finish-slice: review not yet run.
 
 ## Next step
 
-Step 2.
+Step 8: push, the review on the extra-large model, fix, close.

@@ -732,9 +732,9 @@ impl Data {
     /// Does what a notice of changed items asks, `mine` being this grid's device. Under
     /// an open viewer it has the pages of the loaded items it names read again. This
     /// device's own is left alone for the items its commands took out, once for each command
-    /// unless what became of one is uncertain, for those that a command out would take out and for those of a
-    /// page not read again yet with a command out, whose answer accounts for them, and,
-    /// once, for one not loaded whose command was accounted for: its notice comes after a
+    /// and unless what became of one is uncertain, for those that a command out would take
+    /// out and for those of a page not read again yet with a command out, whose answer
+    /// accounts for them, and, once, for one not loaded whose command was accounted for: its notice comes after a
     /// reload that read what it says.
     pub(super) fn items_changed(
         &mut self,

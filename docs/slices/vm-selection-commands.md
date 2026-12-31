@@ -104,10 +104,11 @@ one item and with the grids right afterwards.
 
 ## State
 
-Approved by the owner, 2026-12-30, ahead of `vm-selection`'s close. Held against what that slice
-built (ebd366db): nothing in the plan changes. Steps 1 to 8 are written, with the tests of
-`states.rs` and of the grid's data.
+Approved by the owner, 2026-12-30, ahead of `vm-selection`'s close. Built, every step of the
+plan. The tests of the core's library, its lints and those of the GNOME app pass locally; the
+full check has not run. On a device that does not see sensitive items the undo of
+`MarkSensitive` changes nothing, since the library passes over what the device does not see.
 
 ## Next step
 
-The tests against a server (step 10), then the apps (step 9) and the documents (step 11).
+The orchestrator checks and reviews the slice.

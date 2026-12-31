@@ -13,7 +13,7 @@ use crate::grid::records::{
 };
 use crate::grid::search::SearchOutcome;
 use crate::query::TextUnits;
-use crate::shell::Place;
+use crate::shell::{Place, ShellCollectionKind};
 use crate::states::{Change, StateError};
 
 const MINE: i64 = 1;
@@ -652,6 +652,48 @@ fn a_selection_that_ended_has_nothing_read_unless_it_was_taken() {
     data.range_read(&range, RangeEnd::Items(ids));
     assert!(data.selection.is_none());
     assert!(taken.holds(id(400)));
+}
+
+/// Everything of a grid, as its last first read found it.
+fn everything(data: &Data) -> Option<EverythingOf> {
+    data.selected().and_then(|names| names.everything)
+}
+
+#[test]
+fn everything_is_of_the_grid_as_it_was_last_read_through_a_new_order() {
+    let mut data = Data::new(Place::All, None);
+    data.select_all();
+    assert!(data.selected().is_none(), "nothing is read yet");
+
+    let mut world = World::new(300);
+    world.data.select_all();
+    let read = everything(&world.data).expect("it was read");
+    assert_eq!((&read.search, &read.query), (&None, &None));
+    assert_eq!((read.sort.as_deref(), read.until), (Some("added:desc"), 9));
+    world.data.install_order(GridOrder::Random { seed: 3 });
+    world.follow();
+    assert_eq!(
+        everything(&world.data),
+        Some(read),
+        "the new one has not answered"
+    );
+    world.land_all();
+    let ordered = everything(&world.data).unwrap();
+    assert_eq!(ordered.sort.as_deref(), Some("random:3"));
+}
+
+#[test]
+fn everything_of_a_smart_collection_waits_for_the_query_it_is_read_by() {
+    let mut world = World::of(Data::new(Place::Collection { id: 4 }, None), 300);
+    world.land_all();
+    world.data.select_all();
+    // Its items were read, and not what kind it is.
+    assert!(world.data.selected().is_none());
+    let smart = ShellCollectionKind::Smart;
+    (world.data).learn_collection(smart, Some("title:red".into()));
+    world.data.note_everything();
+    let read = everything(&world.data).unwrap();
+    assert_eq!(read.query.as_deref(), Some("title:red"));
 }
 
 #[test]

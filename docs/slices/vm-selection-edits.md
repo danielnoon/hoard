@@ -103,8 +103,10 @@ Approved by the owner, 2026-12-30. Held against what `vm-selection-commands` bui
 and what `main` brought (78c63f23, filing): nothing in the plan changes. Where to begin:
 `ItemStates::take_change` and `take_over` (`states.rs`) are the order, `shell/selection.rs` the
 commands and `Changed`, `grid/selection.rs` the `Selected`, its library's name and its
-ranges' shared reads. Not begun.
+ranges' shared reads.
+
+Built, 2026-12-30: every step of the plan, its tests and its documents.
 
 ## Next step
 
-The implementer begins at step 1 of the plan.
+The orchestrator checks and reviews it (`finish-slice`).

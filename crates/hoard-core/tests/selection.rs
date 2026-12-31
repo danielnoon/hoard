@@ -1658,10 +1658,9 @@ async fn a_summary_is_read_again_at_every_change_and_stays_shown_meanwhile() {
     };
     summary(&grid, "the reset", |now| held(now, "rating") == five).await;
     grid.unwatch(watch);
-    let seen = seen.0.lock().unwrap();
+    let seen = std::mem::take(&mut *seen.0.lock().unwrap());
     let ready = |seen: &SelectionSummaryState| matches!(seen, SelectionSummaryState::Ready { .. });
     assert!(seen.iter().all(ready), "{seen:?}");
-    drop(seen);
     harness.stop().await;
 }
 
@@ -1700,10 +1699,9 @@ async fn an_answer_from_before_an_edits_is_never_shown() {
     assert_eq!(summary_state(&grid), SelectionSummaryState::Reading);
     reads.open();
     summary(&grid, "after the edit", |now| tags(now) == ["ink"]).await;
-    let seen = seen.0.lock().unwrap();
+    let seen = std::mem::take(&mut *seen.0.lock().unwrap());
     let bare = |seen: &SelectionSummaryState| matches!(seen, SelectionSummaryState::Ready { summary } if summary.tags.is_empty());
     assert!(!seen.iter().any(bare), "{seen:?}");
-    drop(seen);
     harness.stop().await;
 }
 

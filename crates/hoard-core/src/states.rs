@@ -422,11 +422,12 @@ impl ItemStates {
     pub(crate) fn take_place(self: &Arc<Self>, core: &Core, library: Library) -> Place {
         let (come, turn) = oneshot::channel();
         let (held, let_go) = oneshot::channel::<()>();
-        let _ = self.queue(core, library, Of::Edit, async move {
+        // Nobody waits for its answer: it is over when the place is dropped.
+        drop(self.queue(core, library, Of::Edit, async move {
             let _ = come.send(());
             let _ = let_go.await;
             Ok::<(), StateError>(())
-        });
+        }));
         Place {
             turn: Some(turn),
             _held: held,

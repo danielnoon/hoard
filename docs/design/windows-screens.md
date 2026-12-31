@@ -4,7 +4,7 @@ Every screen of the basic Windows app, which M3 builds
 ([roadmap](../ROADMAP.md#windows-basic)): the control of each part, the layout, pointer
 and keyboard, the states and the starting copy.
 
-**Nothing here has been seen on Windows.** It was written on 2026-12-23 and 2026-12-24
+**No screen here has been seen on Windows**; only the player under one was tried, by a spike. It was written on 2026-12-23 and 2026-12-24
 and approved by the owner on 2026-12-24, on Linux, from Microsoft's documentation and the WinUI source, and its pictures are
 drawings. What is marked **Open** waits on a spike and is not settled:
 [What the spikes may change](#what-the-spikes-may-change) lists it.
@@ -394,10 +394,10 @@ the title bar is hidden with the rest and comes back with them when the pointer 
   a video or a sound, a double-click on the media. It hides the window's buttons and
   keeps everything else.
 
-The player fills every part of the bar and both menus
+The player fills the bar and both menus; volume and mute were not tried
 ([windows.md](windows.md#video-and-audio)). It does not say when it waits, so the ring
 ([viewer-video](mockups/windows/viewer-video.png) (7)) follows the app's own stream. A video
-that ends well before its length says that the rest could not be played (owner, 2026-12-30).
+whose playing stops well before its length says that the rest could not be played (owner, 2026-12-30).
 
 ### Playing out of sight
 
@@ -671,7 +671,7 @@ instead, or has found.
 | Subtitles and Audio track in the bar's menus | Hold, from the playback item. Nameless subtitle tracks that appear while it plays are left out |
 | Speed, and Repeat | Hold |
 | The thumbnail until the first frame, a ring while it waits or seeks | Holds for a seek. The player says nothing of waiting: the app's stream does |
-| Windows' media controls with play and pause | Hold, by themselves; the app sets the title |
+| Windows' media controls with play and pause | Hold, by themselves; the app sets the title. A thumbnail there is untried |
 | The app's own control bar and full screen | Nothing: they do not lean on the player |
 
 ## What this adds to what the core and the server are asked for

@@ -1657,8 +1657,7 @@ As on GNOME ([browsing](#browsing-a-grid), [search](#search-1), [viewing](#viewi
 [Inbox and Trash](#inbox-and-trash), [adding](#adding-files),
 [sharing](#sharing-and-adding-a-device)), with these differences:
 
-- **The grid** waits on `spike-windows-grid`, and **the player** on
-  `spike-windows-playback`
+- **The grid** waits on `spike-windows-grid`
   ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)).
 - **The viewer's buttons are in the window's title bar**
   ([windows/viewer](mockups/windows/viewer.png)). The details are a pane beside the
@@ -1666,9 +1665,7 @@ As on GNOME ([browsing](#browsing-a-grid), [search](#search-1), [viewing](#viewi
 - **What plays keeps playing while the window is minimised or behind another**, shows
   in Windows' media controls with play and pause, and stops when the viewer moves on
   or the window is closed
-  ([windows/viewer-video](mockups/windows/viewer-video.png) (6)). The media controls
-  are kept only if the player `spike-windows-playback` chooses makes them small to
-  fill.
+  ([windows/viewer-video](mockups/windows/viewer-video.png) (6)).
 - **A message at the window's foot**, the app's own, says what was done, with Undo or
   Show, where GNOME has a toast ([windows/trash](mockups/windows/trash.png) (8)).
 - **A question that destroys** (Delete permanently, Empty Trash, Stop adding files)

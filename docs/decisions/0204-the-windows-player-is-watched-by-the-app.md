@@ -22,13 +22,15 @@ FFmpegInteropX stays the player (owner's choice of 2026-12-23, now tried). The a
 take its word:
 
 - the app's stream says when a read waits and when it has failed;
-- a video that ends well before its length, by the time that really played, says that the rest
-  could not be played (owner, 2026-12-30, over letting a damaged video end in silence);
+- a video that ends well before its length, counted from the last seek by the time played since,
+  says that the rest could not be played (owner, 2026-12-30, over letting a damaged video end in silence);
 - the app chooses AV1's decoder: the graphics card when Windows says it decodes AV1, software
   when not (owner, 2026-12-30, over software always, which is simpler and costs battery).
 
 ## Consequences
 
 - Damage that leaves the length whole is not reported on Windows.
+- The count is not built or tried; the player's own position cannot serve, since it jumps to the
+  length at the end.
 - The app asks FFmpegInteropX's source nothing on the window's thread while it plays.
 - LibVLCSharp stays the fallback for a format, not for telling of damage.

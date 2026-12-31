@@ -47,7 +47,12 @@ and [attachments](gnome-screens.md#attachments) approved on 2026-12-28 and
 [its editor](gnome-screens.md#editing-a-picture) approved on 2026-12-28 and
 [playing a slideshow](gnome-screens.md#a-slideshow) and
 [saved slideshows](gnome-screens.md#saved-slideshows) and
-[layouts](gnome-screens.md#layouts) on 2026-12-29, and the
+[layouts](gnome-screens.md#layouts) on 2026-12-29, and
+[Library Settings](gnome-screens.md#library-settings) with its
+[Fields](gnome-screens.md#fields) and
+[Libraries](gnome-screens.md#libraries) and
+[adding from an address](gnome-screens.md#add-from-an-address) and
+[Export and Import](gnome-screens.md#export-and-import) on 2026-12-30, and the
 Android app's are [android-screens.md](android-screens.md), approved on 2026-12-09, and the
 Windows app's are [windows-screens.md](windows-screens.md), approved on 2026-12-24; the mockups' format
 is [decision 0023](../decisions/0023-mockups-are-html-rendered-to-png.md). A platform adapter
@@ -69,7 +74,6 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | Question | Where it blocks |
 |---|---|
 | What of the GNOME screens nobody has seen with the real widgets, and the grid measurements of issue #204 | Not scheduled ([gnome-screens.md](gnome-screens.md#not-confirmed)) |
-| Add-by-URL fetch limits (size, private addresses) | `design-gnome-moving-in`, M3 ([server.md](server.md#ingest)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
 | Whether the C# bindings, a grid of 100k items and the Store's certification hold on Windows | The three Windows spikes left, M3 ([windows.md](windows.md#open)) |
 | Which networks the Windows firewall rules cover | `spike-windows-package`, M3 ([windows.md](windows.md#open)) |

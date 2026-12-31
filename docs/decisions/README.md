@@ -65,7 +65,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0021](0021-the-http-contract.md) | The HTTP trait's contract, and a suite any implementation can run | Accepted; one exception to sending once is added by 0104 |
 | [0022](0022-whitespace-may-follow-a-negation.md) | In a query, whitespace may follow a negation's `-` | Accepted |
 | [0023](0023-mockups-are-html-rendered-to-png.md) | Mockups are HTML and CSS, rendered to PNG beside their sources | Accepted |
-| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted; the chips builder staying in M3 is superseded by 0154 |
+| [0024](0024-gnome-m2-gains-search-and-sharing.md) | The GNOME app of M2 has text search and a small sharing dialog | Accepted; the chips builder staying in M3 is superseded by 0154; the dialog moves into Library Settings by 0205 |
 | [0025](0025-an-empty-quoted-tag-is-dropped.md) | An empty quoted tag is dropped from a query, not refused | Accepted |
 | [0026](0026-advisories-read-in-the-hygiene-pass.md) | Advisories are read in the hygiene pass, not checked on every pull request | Accepted |
 | [0027](0027-large-work-runs-on-opus.md) | Large slices run on Opus; Fable is for design, pivots and reviewing large work | Superseded by 0033 |
@@ -247,3 +247,9 @@ What this makes easy, what it makes hard, what must be watched.
 | [0203](0203-an-overlays-opacity-is-its-own.md) | An overlay's opacity is its own | Accepted |
 | [0204](0204-filing-answers-what-it-renumbered.md) | Filing answers what it renumbered | Accepted |
 | [0205](0205-the-windows-player-is-watched-by-the-app.md) | FFmpegInteropX plays on Windows, and the app watches it: waiting, breaking, ending early, AV1's decoder | Accepted |
+| [0206](0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) | An admin sees a sign of failed jobs outside Library Settings | Accepted |
+| [0207](0207-sharing-and-adding-a-device-are-in-library-settings.md) | Sharing and adding a device are in Library Settings | Accepted |
+| [0208](0208-every-admin-sees-the-invites-that-are-waiting.md) | Every admin sees the invites that are waiting | Accepted |
+| [0209](0209-a-hidden-built-in-field-keeps-its-values.md) | A hidden built-in field keeps its values | Accepted |
+| [0210](0210-the-gnome-app-keeps-device-tokens-with-libsecret.md) | The GNOME app keeps device tokens with libsecret | Accepted |
+| [0211](0211-the-library-fetches-private-addresses-only-for-an-admin.md) | The library fetches private addresses only for an admin | Accepted |

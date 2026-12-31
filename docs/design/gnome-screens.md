@@ -20,7 +20,10 @@ keyboard, focus, every state, the icons and the starting copy.
   ([Pages](#pages) in the viewer, [An item's pages](#an-items-pages),
   [Add as One Item](#add-as-one-item) and [Combining](#combining)),
   [Versions](#versions), [Attachments](#attachments) and
-  [Editing a picture](#editing-a-picture): designed, and not built. For
+  [Editing a picture](#editing-a-picture), [slideshows](#a-slideshow) and
+  [Library Settings](#library-settings), [Libraries](#libraries),
+  [Add From an Address](#add-from-an-address) and
+  [Export and Import](#export-and-import): designed, and not built. For
   the others the screens leave room as
   [interaction.md](interaction.md#every-area-of-v1) lays them out.
 
@@ -95,7 +98,8 @@ Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves. M3 adds
 
 An `AdwSidebar` ([library](mockups/gnome/library.png)).
 
-- **Header:** the title "Hoard". At its end the main menu, a `GtkMenuButton` with
+- **Header:** the title "Hoard"; from M3 [the library button](#the-library-button)
+  in its place (designed, not built). At its end the main menu, a `GtkMenuButton` with
   `open-menu-symbolic`, tooltip "Main Menu", F10 ([Main menu](#the-main-menu)).
 - **First section, no heading** (1): All (`view-grid-symbolic`), Inbox
   (`inbox-symbolic`), Tags (`tag-symbolic`) and, for someone who may see it, Trash
@@ -491,8 +495,10 @@ A `GtkPopover` from the header's button
 - **Sort** (1): one radio item for each order the place offers, as the core lists them
   ([interaction.md](interaction.md#a-grid)): the built-in fields in the data model's
   order (Title, Description, Artist and the rest, to Pages), then the library's custom
-  fields, then Random, with nothing left out or reordered (owner, 2026-12-11, as on
-  Android; the mockup draws a shorter list). A regular collection adds "Collection
+  fields in the library's order, then Random, with nothing left out or reordered
+  (owner, 2026-12-11, as on Android; the mockup draws a shorter list), but a built-in
+  field the library hides ([Fields](#fields)), which is listed only while the place
+  is in its order. A regular collection adds "Collection
   Order" first and starts on it, and the Trash adds "Date Trashed" first and starts on
   it, newest first. The list scrolls inside the popover, at most 360 px
   high (owner and orchestrator, 2026-12-11).
@@ -1342,7 +1348,7 @@ the role change; a field renamed keeps its row, which moves to its place with it
 | (no heading) | An `AdwPreferencesGroup` of two rows that are always there: [Title and Description](#title-and-description) (1) |
 | Tags | [The tag entry](#tags-in-the-details), always there (2) |
 | Collections | As in the other form: chips that go to their place, left out when the item is in no collection (3). From M3 it is always there, with a plus and a × on each chip ([Filing from the details](#filing-from-the-details)) |
-| Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Album, Source, Created, each custom field by its name, then Added and Changed, which nobody edits (4, 5) |
+| Fields | An `AdwPreferencesGroup` with [a row for every field](#a-row-for-each-type-of-field), set or not: Rating, Artist, Album, Source, Created, but those the library hides ([Fields](#fields)), each custom field by its name, in the library's order, then Added and Changed, which nobody edits (4, 5) |
 | File | As in the other form |
 
 - **Every field has its row on every item**, in the same order (owner), so that going
@@ -1480,8 +1486,8 @@ change is saved as it is made:
   the pick is made and shows it at once.
 - A custom field of a type this version does not know has no row: the core leaves it
   out of both forms.
-- Hiding the built-in fields a library does not use is issue #49's, with M3's Library
-  Settings.
+- Hiding the built-in fields a library does not use, and the order of the custom
+  ones, are [Fields](#fields)' in Library Settings.
 
 ##### A date
 
@@ -2661,7 +2667,7 @@ the width that is left.
 |---|---|
 | (no heading) | One line, dimmed: "12 items selected", "1 item selected" (2) |
 | Tags | The tag entry, with a chip for each tag every selected item carries (3), and under it the entry "Remove a tag" (4) |
-| Fields | An `AdwPreferencesGroup` with a row for every field a person sets, in the order of one item's form: Rating, Artist, Album, Source, Created, then each custom field (5 to 7) |
+| Fields | An `AdwPreferencesGroup` with a row for every field a person sets, in the order of one item's form: Rating, Artist, Album, Source, Created, but those the library hides, then each custom field (5 to 7) |
 
 - There is no Title and no Description, no Collections, no Added or Changed and no
   File section: the first two are one item's
@@ -3616,7 +3622,7 @@ slideshow, for someone who may manage slideshows.
   | Row | Widget | Values |
   |---|---|---|
   | Order | `AdwComboRow` | "As in Its Source", "Shuffled", "Sorted" |
-  | Sort By, only while Order is Sorted (6) | `AdwComboRow` | The fields a grid of the source can be sorted by, as [View Options](#view-options) lists them, without Random and Collection Order |
+  | Sort By, only while Order is Sorted (6) | `AdwComboRow` | The fields a grid of the source can be sorted by, as [View Options](#view-options) lists them, without Random and Collection Order; a hidden field ([Fields](#fields)) only while the slideshow is sorted by it |
   | Direction, only while Order is Sorted | `AdwComboRow` | The two directions, worded for the field as View Options words them |
   | Seconds per Slide, Repeat, Transition, Play Item Sound, Longest Video or Sound, Soundtrack | As in Slideshow Options | |
 
@@ -4157,7 +4163,7 @@ An `AdwSplitButton` ([add-menu](mockups/gnome/add-menu.png)).
 | Part | Does |
 |---|---|
 | The plus (1), Ctrl+O | Add Files: the system's file chooser (`GtkFileDialog`, several files, titled "Add Files", accept button "Add"), offering pictures, video and sound by default with All Files as its other filter (the library judges each file: [interaction.md](interaction.md#adding-files)), opening at the folder last added from while Hoard runs (owner, 2026-12-16) |
-| The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds Add From an Address… above the separator |
+| The arrow (2) | A menu: Add Files… (Ctrl+O); Add Folder… (3); Add With Options… (Shift+Ctrl+O) (4); under a separator, New Collection… (Shift+Ctrl+N) (5). M3 adds [Add From an Address…](#add-from-an-address) above the separator (designed, not built) |
 | Add Folder… | The system's chooser for folders, several at once, titled "Add Folder". One chooser cannot offer files and folders together, which is why this is its own item |
 
 What is chosen starts uploading at once. A folder is read through to the files inside
@@ -4176,7 +4182,8 @@ makes nothing in the library.
 - **Paste:** Ctrl+V with focus anywhere but a text field adds the files on the
   clipboard, or a copied picture, which becomes a PNG named for the local date and time as
   GNOME's Screenshot names its files, "Pasted Image 2026-12-16 14-03-22.png" (owner,
-  2026-12-16). Text on the clipboard does nothing in M2.
+  2026-12-16). Text on the clipboard does nothing in M2; from M3 a web address opens
+  [Add From an Address](#add-from-an-address).
 - An open dialog takes neither, except Add With Options, which gathers what is dropped
   or pasted onto it, and, as designed, [Add Version](#versions), which takes one
   dropped file as its file.
@@ -4275,6 +4282,68 @@ decisions
 - **No file is "Already in the library"**: several files always make a new item.
 - The batch's toast counts the item, "1 item added", with Show; its failures are in
   the list, as always.
+
+### Add From an Address
+
+Designed by `design-gnome-moving-in` on 2026-12-30 from
+[interaction.md](interaction.md#adding-from-an-address), and **not built**.
+Pictures: [moving-address](mockups/gnome/moving-address.png).
+
+**Add From an Address…** in [the add menu](#the-add-button-and-its-menu), under Add
+With Options…, opens an `AdwDialog`, 460 sp wide, a sheet from the bottom in a narrow
+window. It has no key.
+
+- **Header:** "Cancel" at the start (Escape), the title "Add From an Address", and a
+  suggested "Add" at the end (Ctrl+Enter, and Return in the row), unavailable while
+  the row is empty (1).
+- **The address** (2): an `AdwEntryRow`, "Address", with a flat `edit-paste-symbolic`
+  button, tooltip "Paste". A web address on the clipboard when the dialog opens is
+  filled in already; the clipboard is read then and at Paste. Under the group: "The
+  address of one picture, video or sound. The library fetches the file itself, not a
+  page that shows it. The address, up to any “?”, is kept as the item's source."
+- **Tags and Collections** (3): the two rows of [Add With Options](#add-with-options),
+  filled in as that dialog fills them for the place being shown.
+- **Add** (4) closes the dialog at once and the fetch is a row of
+  [the list of files being added](#progress).
+- **Refused in the dialog**, under the row, which takes the `error` style, with the
+  dialog left open (5): "That isn't a web address"; "Only http and https addresses
+  can be fetched"; "Hoard doesn't sign in to fetch a file. Download it and add it as
+  a file." for an address with a name or a password in it; "That address is too
+  long".
+- **Text pasted or dropped on the window** that is one web address, and a link
+  dragged from a browser, open this dialog with it filled in; nothing is fetched
+  until Add. Text that is anything else does nothing.
+
+**In the list** (6) a fetch is a row like a file's: its name is the address until
+the library says the file's, then the file's; under it "Fetching… 12 MB of 40 MB", or
+"Fetching… 12 MB" when the address does not say how large the file is, and then what
+a file's row says. The batch's bar counts a fetch's bytes when its size is known, and
+the time left is left out while one of unknown size is fetched. The row's button
+stops it. The library fetches, so a paired library's fetch goes on when Hoard is
+closed and its row is there again when Hoard opens, as is one the same person asked
+for on another device, while it runs. A fetch of the library on this computer goes on
+only while that library runs: [closing](#closing-while-files-are-being-added) counts
+it among the files not yet added, and quitting stops it.
+
+**When it fails** (7) the row says why, after "Couldn't be added:" as a file's row
+does (the mockup leaves that out), with Try Again where trying again can help:
+
+| What happened | The row says | Try Again |
+|---|---|---|
+| A home-network or tailnet address, and the person is no admin; or a public address that redirects to one, for anyone | Only an admin can add from an address on the home network | |
+| An address of the library's own computer | Hoard doesn't fetch from the library's own computer | |
+| No answer: no such name, no connection, or a certificate that does not hold | No answer from example.org | Yes |
+| The address answered with an error | example.org says the file isn't there (404); otherwise "example.org refused (403)", with the number it gave | Yes |
+| A page, not a file | That address is a web page, not a file | |
+| Nothing arrived for a minute | example.org stopped sending | Yes |
+| The library's disk is nearly full | The library's disk is nearly full | Yes |
+| Too many redirects | That address leads in circles | |
+| The library stopped while it fetched | The fetch was interrupted | Yes |
+| Anything else | The library couldn't fetch it | Yes |
+| The library does not take the file | What a file's row says | |
+
+For a paired library the dialog is the same; the fetch is made from where that
+library is.
 
 ### Progress
 
@@ -5247,7 +5316,547 @@ every item; the tags inside it move up to its parent, or to the top level.
   no room for its button.
 - A touch screen has no drag: Move To… is the way.
 
+## Library Settings
+
+Designed by `design-gnome-library-settings` on 2026-12-30 from
+[interaction.md](interaction.md#library-settings), and **not built**: the library's
+name, a person's own devices and adding one, sharing, people and their roles, invites,
+who may see sensitive items, and problems. What it asks of the library and the core is
+in [server.md](server.md#library-settings) and [core.md](core.md#library-settings).
+Pictures: [settings-library](mockups/gnome/settings-library.png),
+[settings-person](mockups/gnome/settings-person.png),
+[settings-invite](mockups/gnome/settings-invite.png),
+[settings-devices](mockups/gnome/settings-devices.png),
+[settings-problems](mockups/gnome/settings-problems.png) and
+[settings-narrow](mockups/gnome/settings-narrow.png).
+
+It is of the library being shown, and everyone has it. Who sees what follows the roles
+([auth.md](auth.md#users-and-roles)): Sharing, People and Problems, and the editing of
+the library's name, are there for someone who may administer and absent for anyone
+else, and come and go at once when the role changes while the dialog is open.
+
+### The dialog
+
+([settings-library](mockups/gnome/settings-library.png)) An `AdwPreferencesDialog`
+without search, of one `AdwPreferencesPage` titled "Library Settings" (1); everything
+deeper is a page pushed onto it (`push_subpage`), with the dialog's own back button.
+It has the size libadwaita gives a preferences dialog and, in a narrow window, fills
+it ([below](#library-settings-in-a-narrow-window)).
+
+- **The ways there**: Library Settings in [the main menu](#the-main-menu), above
+  Preferences, for everyone. Share With Other Devices in the main menu, and
+  Preferences' row of that name, open it with [Add a Device](#add-a-device) pushed
+  ([decision 0207](../decisions/0207-sharing-and-adding-a-device-are-in-library-settings.md)).
+  It has no key.
+- **With no library to show**, and for the library on this computer while it is
+  stopped or could not start, the menu's items are absent and an open dialog closes,
+  as the dialog of M2 does; an automatic restart leaves it open.
+- **Escape and the back button** go back a page, and from the first page close the
+  dialog. Nothing in it waits to be saved: every row changes the library when it is
+  used.
+- **What it reads** it reads when it opens and follows after: each group shows an
+  `AdwSpinner` row until its list is there, and a row "Couldn't load", with Try
+  Again, when it cannot be read.
+- **When the library cannot be reached**, an `AdwBanner` across the top of every page
+  says "The library cannot be reached", what was read stays, and every control that
+  would change the library is unavailable until it is back.
+- **Someone who stops being an admin** while the dialog is open, by another admin's
+  hand, is taken back to the first page, which loses its admin's groups, with the
+  toast "You can no longer change these settings". **When the library no longer
+  accepts this device**, or another library becomes the one shown, the dialog closes.
+- **A change that fails** puts its control back and says so in a toast of the dialog
+  (`AdwPreferencesDialog`'s `add_toast`), in the words of
+  [the starting copy](#starting-copy-of-library-settings).
+
+The first page's groups, in order:
+
+| Group | For | Holds |
+|---|---|---|
+| Library | Everyone | The library's **Name** (2): for an admin an `AdwEntryRow` with its apply button, saved by the button or Enter; for anyone else a row in the `property` style |
+| You (3) | Everyone | One `AdwActionRow`: an `AdwAvatar` of 32 sp from the person's name, the name as title, the role as subtitle ("Viewer", "Editor", "Admin", and for the library's owner "Admin · Owner of the library"). For an admin it is activatable and pushes [their own page](#a-persons-page) |
+| Your Devices (4) | Everyone | [Below](#your-devices) |
+| Sharing (5) | An admin | [Below](#sharing) |
+| People (6) | An admin | [Below](#people) |
+| Problems (7) | An admin | One row, "Problems", with `go-next-symbolic`, subtitle "Nothing has failed", "1 job failed" or "3 jobs failed", which pushes [Problems](#problems) |
+
+[Fields](#fields) adds its group after People, for someone who may define fields,
+and `design-gnome-moving-in` its own after that.
+
+- **The name** is trimmed and, as a person's name is, not empty, at most 64 characters
+  and without control characters. The apply button is unavailable while the entry is
+  blank; a name the library refuses gives the row the `error` style and the toast
+  "That name can't be used". Saved, the sidebar's header and every paired device show
+  it.
+
+### Your Devices
+
+([settings-devices](mockups/gnome/settings-devices.png)) The devices paired as the
+person looking, as the library lists them: the computer that holds the library first,
+then the others, by name.
+
+- **A row** is an `AdwActionRow`: the device's name; as subtitle "This computer" for
+  the device in hand (1), "The computer that holds the library" for that one seen
+  from elsewhere, and otherwise when it was last seen, "Last seen today", "Last seen
+  yesterday", "Last seen 12 December" or "Not seen yet" (2). `last_seen_at` is to
+  the minute and the row says the day.
+- **This device** has a flat `document-edit-symbolic` button, tooltip "Rename", which
+  opens an `AdwAlertDialog` "Rename This Device" with an entry holding the name,
+  Cancel and Rename (suggested), as [renaming a collection](#rename-move-to-and-delete)
+  does. A refused name keeps the dialog open with the entry in the `error` style and
+  "That name can't be used" under it.
+- **Any other** has a flat `user-trash-symbolic` button, tooltip "Remove Device" (3),
+  which asks ([Removing a device](#removing-a-device)). The computer that holds the
+  library has none, and neither has this device: leaving a library from the device in
+  hand is [Libraries](#the-main-menu)' (`design-gnome-libraries`).
+- **Add a Device** (4) is the group's last row, with `go-next-symbolic`, and pushes
+  [its page](#add-a-device).
+- A device added or removed anywhere shows at once.
+
+#### Add a Device
+
+A pushed page titled "Add a Device" (5), holding what M2's dialog held in its group of
+that name ([Share With Other Devices](#share-with-other-devices)): "Scan this with
+Hoard on the device. It becomes one of your devices.", the code as a QR code on a
+white rounded square about 250 sp across in a card, "Works once, for the next 10
+minutes" counted down by the minute, "Copy Link" and "New Code", with the same
+spinner, the same "Couldn't make a code" and the same words for a link too long for a
+code. A code is made when the page shows, kept fresh while it shows, and withdrawn
+when it is left. **When a device uses it**, the dialog's toast names it, "“Pixel 9”
+was added", a new code takes its place, and the device is in Your Devices.
+
+**While the library is not shared** (6) the page is an `AdwStatusPage`:
+`phone-symbolic`, "Only This Computer", "The library cannot be reached from the
+network. Turn sharing on to add a phone or another computer.", and a pill button
+"Share on the Network" (suggested), which turns [sharing](#sharing) on and, once it
+is, shows the code. If sharing cannot be turned on, the page stays and the dialog's
+toast says "Sharing could not be turned on" with the reason. Only the library's
+owner, on the computer that holds it, ever sees this: every other device reaches the
+library over the network. A library that is shared and has no address to give is
+"Couldn't make a code", as in M2's dialog.
+
+#### Removing a device
+
+An `AdwAlertDialog`: "Remove “Pixel 9”?", "It stops working at once, and must be added
+again to reach this library.", Cancel and Remove (destructive); Escape is Cancel and
+Enter does nothing. Then the row goes and a toast says "“Pixel 9” was removed". It has
+no Undo: the device's token is gone
+([auth.md](auth.md#devices-and-tokens)). A device already gone is taken as removed.
+
+### Sharing
+
+([settings-devices](mockups/gnome/settings-devices.png) (7)) For an admin.
+
+- **On the computer that holds the library** it is what M2's dialog held: **Share on
+  the Network**, an `AdwSwitchRow`, "Other devices can reach this library while Hoard
+  is running", off in a new library; while on, a row in the `property` style for each
+  **Address** the library reports, Tailscale's first, with its flat
+  `edit-copy-symbolic` button and the toast "Address copied to clipboard", an
+  `AdwSpinner` in the address's place until the listener is open; and, when the
+  listener could not be opened, the switch back at off and a row "Sharing could not
+  be turned on" with the reason until it is tried again or the dialog closed. Turning
+  it off closes the listener at once, without asking; paired devices stay paired.
+- **On any other device** the group holds the address rows alone, under the
+  description "Sharing is turned on and off on the computer that holds the library."
+  (8). A switch here could only cut this device off.
+- The main window still shows no sign that the library is shared; Background Apps
+  and Preferences say it.
+
+### People
+
+([settings-library](mockups/gnome/settings-library.png) (6)) For an admin: everyone in
+the library, the owner first, then by name, and after them the invites that are
+waiting.
+
+- **The group's header** has, at its end, a flat button "Invite…" with
+  `list-add-symbolic` (8), which pushes [Invite Someone](#invite-someone).
+- **A person's row** is an `AdwActionRow`: an `AdwAvatar` of 32 sp, the name, the role
+  as subtitle, with "Owner" before it for the library's owner and "You" after it for
+  the person looking ("Owner · Admin · You"), and `go-next-symbolic`. It pushes
+  [the person's page](#a-persons-page).
+- **A waiting invite's row** (9) has a dimmed avatar, the name it was made for, the
+  subtitle "Invited as an editor · runs out in 23 hours" (by the hour; "in less than
+  an hour" at the end) and a flat button "Withdraw". Withdraw does not ask: the row
+  goes and a toast says "The invite for Mira was withdrawn". A row whose invite is
+  used becomes the person's; one that runs out goes. Withdrawing one that was used a
+  moment before says "Mira has already joined" instead.
+- Another admin's changes show at once.
+
+### A person's page
+
+([settings-person](mockups/gnome/settings-person.png)) Pushed from People, titled with
+the person's name (1).
+
+- **Name** (2), an `AdwEntryRow` with its apply button. A name another person has is
+  refused: the row takes the `error` style and the toast says "Someone else in the
+  library has that name"; any other refusal says "That name can't be used".
+- **Role** (3), an `AdwComboRow` of "Viewer", "Editor" and "Admin", under the group's
+  description: "A viewer looks and searches. An editor also adds, edits and
+  organises. An admin also manages tags, people and these settings, and empties the
+  Trash." Choosing one changes the role at once; the row is unavailable until the
+  library has answered. For the library's owner it is a row in the `property` style
+  that reads "Admin", with the subtitle "The owner of the library is always an admin"
+  (7).
+- **Giving up one's own admin role** asks first, in an `AdwAlertDialog`: "Stop Being
+  an Admin?", "You won't be able to change these settings any more. Only another
+  admin can make you one again.", Cancel and Change Role (destructive). Then the page
+  pops and the first page loses its admin's groups.
+- **May See Sensitive Items** (4), an `AdwSwitchRow`, "They choose on each of their
+  devices whether to show them". It is the grant of
+  [auth.md](auth.md#sensitive-items); the second switch is the person's own, in
+  [Preferences](#preferences).
+- **Devices** (5), a group of the person's devices, each row as in
+  [Your Devices](#your-devices) with its Remove Device button, the computer that
+  holds the library without one. On one's own page this device has none either. For
+  a person with no device left the group holds one dimmed row: "No devices. To let
+  Mira back in, remove them and invite them again." (owner, 2026-12-30; an admin
+  adding a device for someone is issue #439)
+- **Remove From Library…** (6), an `AdwButtonRow` in the `destructive-action` style,
+  in a group of its own at the foot. Absent for the library's owner and on one's own
+  page. It asks, in an `AdwAlertDialog`: "Remove Mira?", "Their 2 devices stop
+  working at once. What they added stays in the library. This can't be undone." (for
+  one device "Their device stops", for none the sentence is left out), Cancel and
+  Remove (destructive). While the devices are not read, the sentence about them is
+  left out too. Then the page pops and a toast says "Mira was removed".
+- **A person removed from elsewhere** while their page is open: the page pops with
+  the same toast.
+
+### Invite Someone
+
+([settings-invite](mockups/gnome/settings-invite.png)) A pushed page titled "Invite
+Someone".
+
+- **First** (1) a group of two rows, **Name**, an `AdwEntryRow`, and **Role**, an
+  `AdwComboRow` that starts at "Viewer", under the description "They join under this
+  name with the device they open the invite on.", and a pill button "Create Invite"
+  (suggested), unavailable while the name is blank. Enter in the name does the same.
+  A name a person has is refused in the row, as on a person's page.
+- **Then** the page shows the invite (2), titled "Invite for Mira": "Send this to
+  Mira, or let them scan it with Hoard. It works once, for the next 24 hours.", the
+  code as a QR code in the card of [Add a Device](#add-a-device), "Copy Link" (toast
+  "Link copied to clipboard"), and under it, dimmed, "This is the only time the link
+  is shown." There is no New Code: an invite is made on purpose, one at a time.
+- **Going back** leaves the invite waiting in [People](#people) (3). Its link cannot
+  be shown again: the library keeps only its hash
+  ([decision 0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)).
+- **When it is used while the page shows** (4), the card gives way to an
+  `AdwStatusPage`: `emblem-ok-symbolic`, "Mira Joined", "With “Pixel 9”." and a
+  button "Done" that goes back. Used after the page was left, the dialog's toast
+  says "Mira joined with “Pixel 9”" to the admin who made it, while the dialog is
+  open.
+- **Withdrawn by another admin, or run out, while the page shows**: the card gives
+  way to an `AdwStatusPage`, `dialog-warning-symbolic`, "Invite Withdrawn" or "Invite
+  Ran Out", "Mira can no longer use it.", with "Done".
+- **While the library is not shared** the page is the status page of
+  [Add a Device](#add-a-device), with the same button, and then the form.
+- **If the invite cannot be made** a toast says "Couldn't make the invite" and the
+  form stays as it was.
+
+### Problems
+
+([settings-problems](mockups/gnome/settings-problems.png)) A pushed page titled
+"Problems": the library's jobs that failed for good, newest first
+([interaction.md](interaction.md#library-settings)).
+
+- **A row** (1) is an `AdwExpanderRow`. Its title says what the job was doing:
+
+  | Job | Title |
+  |---|---|
+  | `probe` | Couldn't read a file |
+  | `convert` | Couldn't convert a file |
+  | `thumbnails` | Couldn't make a thumbnail |
+  | `purge` | Couldn't finish deleting from the Trash |
+  | `reconcile` | Couldn't check the library's files |
+  | Any other | "A job failed", with the library's name for the kind after it |
+
+  Its subtitle is the item's title, or its file's name where it has none, and when:
+  "IMG_2041.jpg · 2 days ago". For an item the person does not see it reads "An item
+  you don't see", for one that is gone "An item that is gone", and a job that is of
+  no item has the time alone. The time is "2 hours ago" within a day, "2 days ago"
+  within a week, and the day after that, "12 December", with the year for another
+  year. A kind added later brings its title with its slice.
+- **At the row's end** (2) are two flat buttons: `view-refresh-symbolic`, tooltip "Try
+  Again", absent where the library says the job cannot be run again, and
+  `window-close-symbolic`, tooltip "Dismiss". A file the library refused is gone with
+  its item, so most problems of reading and converting have Dismiss alone
+  ([server.md](server.md#library-settings)).
+- **Opened** (3), the row shows the error in the library's own words, as selectable
+  text in the `monospace` and `caption` styles, with a flat `edit-copy-symbolic`
+  button, tooltip "Copy", toast "Error copied to clipboard". It is not translated.
+- **Try Again** takes the row away and says "Trying again" in a toast. The job runs
+  as a new one does; if it fails for good again it is a problem again. A thumbnail
+  made so appears on its tile in place.
+- **Dismiss** takes the row away without a toast. **Dismiss All** (4), a flat button
+  at the end of the group's header, takes every one away and says "5 problems
+  dismissed". Neither asks and neither has an Undo: a dismissed problem is only
+  forgotten, and what it was about is as it was.
+- **Read in pages** of 100 as the list is scrolled, the latest to fail first; a
+  change keeps the scroll where it is. Dismiss All takes those not yet read too, up
+  to the moment the list was last read. A problem that another admin
+  dismisses or tries again, one the library forgets after 30 days, and a new one
+  show at once.
+- **With none** (5) the page is an `AdwStatusPage`: `emblem-ok-symbolic`, "No
+  Problems", "Nothing the library tried has failed."
+
+#### The sign outside
+
+([settings-problems](mockups/gnome/settings-problems.png) (6);
+[decision 0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md))
+While the library holds a problem, an admin sees:
+
+- **A dot on the main menu's button**, 8 sp across in the `warning` colour, at its top
+  end corner, drawn by a `GtkOverlay` over the button's icon. The button's tooltip and
+  accessible name become "Main Menu, the library has problems". In a window under
+  700 sp, where the sidebar is behind its button in the content header, that button
+  carries the dot too.
+- **The count on the menu's item**: Library Settings is followed by the number in a
+  small pill in the `warning` style, a custom child of the `GtkPopoverMenu`.
+- **The Problems row's subtitle**, on the first page.
+
+It is one number for the library, not for the person: when any admin dismisses the
+last problem it goes for all. Nobody who is not an admin sees any of it.
+
+### Fields
+
+Designed by `design-gnome-fields` on 2026-12-30 from
+[interaction.md](interaction.md#fields), and **not built**. Pictures:
+[fields-page](mockups/gnome/fields-page.png), [fields-one](mockups/gnome/fields-one.png)
+and [fields-narrow](mockups/gnome/fields-narrow.png). What it asks of the library and
+the core is in [server.md](server.md#managing-fields) and [core.md](core.md#fields).
+
+For someone who may define fields, the first page of Library Settings has a group
+**Fields** after People: one row, "Fields", with `go-next-symbolic` and the subtitle
+"3 custom fields" ("1 custom field", "No custom fields"), followed by ", 1 hidden"
+when built-in fields are hidden. It pushes the Fields page.
+
+#### The Fields page
+
+([fields-page](mockups/gnome/fields-page.png)) A pushed page titled "Fields", of two
+groups.
+
+- **Built-in** (1), under the description "Hide the ones this library doesn't use.
+  Their values are kept.": an `AdwSwitchRow` each for Rating, Artist, Album, Source
+  and Created, in that order, on while the field is shown. A switch changes the
+  library at once and is unavailable until it has answered; a change that fails puts
+  it back with the toast "Couldn't change which fields are shown".
+- **Custom** (2), with a flat button "New…" with `list-add-symbolic` at the end of its
+  header (3), which pushes [New Field](#a-fields-page): a row for each custom field in
+  the library's order, an `AdwActionRow` with a `list-drag-handle-symbolic` handle at
+  its start (4; the mockups draw it as three dots), the field's name, its type as subtitle ("Text", "Number", "Date",
+  "Web address", "Single choice", "Yes or no"), and `go-next-symbolic`. A row pushes
+  [the field's page](#a-fields-page). A field of a type this version does not know
+  shows the library's word for the type, and its page offers the name, the key and
+  Delete alone.
+- **With no custom field** the group holds one dimmed row: "No custom fields. A
+  field adds a row to every item's details."
+- **Putting them in order** (5): a row is dragged by its handle, the others parting
+  to show where it would go, as [a collection is reordered](#reordering); and with
+  the focus on a row Ctrl+Shift+Up and Ctrl+Shift+Down move it one place, the keys the
+  [pages of an item](#putting-pages-in-order) use across. Each move is saved as it
+  is made; one that fails puts the row back with "Couldn't move the field".
+- A field made, changed, moved or deleted elsewhere shows at once.
+
+#### A field's page
+
+([fields-one](mockups/gnome/fields-one.png)) Pushed from a field's row, titled with
+the field's name; New Field is the same page, titled "New Field", with a pill button
+"Add Field" (suggested) at its foot (1) and nothing saved until it is used.
+
+- **Name** (2), an `AdwEntryRow`, with its apply button on a field that exists.
+- **Name in Searches** (3), an `AdwEntryRow` holding the key, with the group's
+  description under it: "Find items by it with medium:oil", written with the key as
+  it stands and a sample of the type: `medium:oil` for a choice (its first) or
+  text, `price:>100` for a number, `bought:2026` for a date, `link:example.org` for
+  a web address, `signed:yes` for a yes or no. On New Field it follows the name as
+  it is typed, as the core makes it ([core.md](core.md#fields)): lowercase; a run of
+  what a query cannot write becomes one `_`; none at the ends, and no `-` at the
+  start; at most 64 characters; and `_field` after a word that is a built-in
+  field's, the query language's or a sort's, so "Rating" gives `rating_field`. A
+  name with nothing a query can write leaves it empty. A key another field has is
+  offered as it is, and refused when the field is added. It stops following once it
+  is edited by hand. On a field that exists it changes only by hand,
+  with its apply button.
+- **Type** (4), an `AdwComboRow` of the six types, starting at "Text" on New Field.
+  On a field that exists it is offered while no item has a value; otherwise it is a
+  row in the `property` style with the subtitle "214 items have a value, so the type
+  can't change" (5), read again whenever fields change and when a change is
+  refused. Choosing "Single choice" shows the Choices group with one empty row, and
+  the type is saved with the first choice, when that is applied. Choosing another
+  type for a choice field takes its choices away with it, without asking: no item
+  has one.
+- **Choices** (6), a group shown for Single choice: a row for each choice in its
+  order, an `AdwEntryRow` with a drag handle at its start and a flat
+  `user-trash-symbolic` button, tooltip "Remove Choice", at its end; and a last row
+  "Add Choice" with `list-add-symbolic`, which adds an empty row with the focus in
+  it. A choice is renamed in its row, applied by Enter or its apply button; reordered
+  by its handle or Ctrl+Shift+Up and Down. On New Field the group starts with one
+  empty row, and Add Field is unavailable until the name, the key and, for a choice
+  field, one choice are filled.
+- **Removing a choice** that no item has takes the row away. One that items have is
+  refused: the dialog's toast says "12 items have “Oil”, counting the Trash and any
+  you don't see. Give them another choice first." The last choice has no Remove
+  button.
+- **Refusals** show in the row, with the `error` style, and a toast: "Another field
+  is called Medium"; "Another field is found by medium"; "A search can't write that
+  name" for a key with a space, a quote, a colon or a bracket, one that starts with
+  `-` or is over 64 characters, or one that is a built-in field's, a word of the
+  query language or a sort's; "Two choices can't have the same name"; "That name
+  can't be used" for a name or a choice that is blank, too long or holds a control
+  character.
+- **Delete Field…** (7), an `AdwButtonRow` in the `destructive-action` style in a
+  group of its own at the foot, on a field that exists. A field no item has a value
+  for is deleted at once: the app asks the library to delete it only if that is so,
+  and the library's refusal, with its count, brings the question instead. Otherwise
+  an `AdwAlertDialog` asks: "Delete “Medium”?", "214 items lose their value for it,
+  counting the Trash and any you don't see. This can't be undone.", Cancel and Delete
+  (destructive) (8). Then the page pops and a toast says "“Medium” was deleted".
+- **A field deleted from elsewhere** while its page is open pops the page with the
+  same toast.
+
+#### Where fields show
+
+- [The details](#details) and [the details of a selection](#the-details-of-a-selection)
+  leave out a hidden built-in field's row and list the custom fields in the
+  library's order. A row leaves while it is being edited only once its edit is saved
+  or thrown away.
+- [View Options](#view-options) leaves a hidden field out of Sort, but for the one
+  the place is in, and lists the custom fields in the library's order; a slideshow's
+  [Sort By](#a-slideshows-page) does the same.
+- [Suggestions](#suggestions) leave a hidden field's key and values out.
+
+#### Fields in a narrow window
+
+([fields-narrow](mockups/gnome/fields-narrow.png)) The pages fill the window with the
+rest of Library Settings. A row's drag handle stays; with no pointer, the keys move
+it.
+
+### Export and Import
+
+Designed by `design-gnome-moving-in` on 2026-12-30 from
+[interaction.md](interaction.md#export-and-import), and **not built**. Pictures:
+[moving-export](mockups/gnome/moving-export.png),
+[moving-import](mockups/gnome/moving-import.png) and
+[moving-narrow](mockups/gnome/moving-narrow.png): in a narrow window Add From an
+Address is a sheet from the bottom ((1) there) and the two pages fill the window with
+the rest of Library Settings ((2) there).
+
+A group "Export and Import" at the foot of the first page (1), for someone who may
+administer, only while the library shown is the one on this computer: two rows, each
+with a chevron.
+
+- **Export** pushes [its page](#the-export-page). Its subtitle is "Write the whole
+  library to a folder"; while one runs, "Exporting… 25%"; after one, "Exported
+  yesterday" or "The last export did not finish", for as long as the library
+  remembers its last export: one cut short by the library stopping is said so at
+  the next start, and any is forgotten at the start after.
+- **Import** pushes [its page](#the-import-page). Its subtitle is "Bring in a library
+  that was exported". While the library is not empty the row is unavailable and its
+  subtitle is "Only a new, empty library can take an import" (2).
+
+#### The Export page
+
+([moving-export](mockups/gnome/moving-export.png)) Pushed, titled "Export".
+
+- **What it will hold** (3): a line at the top, "12,304 items, about 48 GB", read as
+  the page opens, and under it "Everything in the library, sensitive items and the
+  Trash included. Nothing in an export is encrypted."
+- **"Folder"** (4), an `AdwActionRow` whose subtitle is the folder chosen, or "None
+  chosen", with the button "Choose…", which opens the system's chooser for a folder
+  (`GtkFileDialog`, "Choose a Folder"). The export is a new folder inside it, named
+  for the library and the day.
+- **"Include People and Devices"** (5), an `AdwSwitchRow`, off: "So that paired
+  devices keep working after a move. Anyone who has the export can then act as
+  them."
+- **Export** (6), a suggested pill under the groups, unavailable until a folder is
+  chosen. It starts the export and the page shows it running.
+- **While it runs** (7) the groups are replaced by a row "Exporting… 3,120 of 12,304
+  items" with a `GtkProgressBar` and the button "Cancel". The dialog can be closed
+  and Hoard used: the export is of the library as it was when it began. Cancel asks
+  nothing and removes what was written.
+- **When it ends** (8), a toast in the window and, with the window closed, a
+  notification: "Library exported", with "Show Folder", which opens the folder in the
+  system's file manager. The page returns to its rows.
+- **When it cannot start or stops**, a row in the `error` style above Export says
+  why (9): "Not enough room there: 48 GB needed, 31 GB free"; "Hoard can't write to
+  that folder", also for one inside the library's own; "Something else is being
+  exported or imported"; "The export stopped: the disk filled up"; "The export
+  stopped: the folder is gone"; "The export was interrupted", after the library
+  stopped during one; "The export stopped" for anything else. What a stopped export wrote is
+  left in a folder whose name ends ".incomplete", and the row says so.
+- **Closing Hoard** during an export is
+  [closing while files are being added](#closing-while-files-are-being-added): with
+  Run in Background on it goes on; otherwise the question there names the export,
+  "An export is still running. Quitting stops it."
+
+#### The Import page
+
+([moving-import](mockups/gnome/moving-import.png)) Pushed, titled "Import".
+
+- **"Export to Import"** (1), a row with "Choose…", the system's chooser for a
+  folder. Hoard then reads what the export says of itself, with a spinner in the row.
+- **What it holds** (2), a group of rows in the `property` style once it is read:
+  "Library" (its name), "Exported" (the day), "Items" ("12,304, 48 GB") and "People
+  and Devices" ("3 people, 5 devices", or "Not in this export").
+- **"Bring People and Devices"** (3), an `AdwSwitchRow`, there only when the export
+  has them, and on: "This library gets the export's people, and their devices keep
+  working once they can reach this computer."
+- Under the groups: "This library becomes “Home”: its name, tags, collections and
+  fields are the export's." and the suggested pill **Import** (4).
+- **Refused** (5), in the `error` style under the first row: "That folder isn't a
+  Hoard export"; "That export was not finished"; "That export was made by a newer
+  Hoard. Update Hoard to import it."; "Not enough room on this computer: 48 GB
+  needed, 31 GB free"; "This library is no longer empty".
+- **While it runs** (6) the dialog closes and the window shows the import in place
+  of the library, as [a starting state](#starting), whose table gains it and the
+  button below when this is built: an `AdwStatusPage` with an
+  `AdwSpinnerPaintable`, "Importing Home…", "3,120 of 12,304 items", a
+  `GtkProgressBar` and the button "Cancel". Add, search and the main menu's Library
+  Settings are unavailable. Cancel asks in an `AdwAlertDialog`: "Stop Importing?",
+  "What was imported so far is removed, and the library is empty again.", "Keep
+  Importing" and the destructive "Stop" (7).
+- **When it ends** the window shows the library at All, its items appearing as they
+  are made ready, and a toast says "Library imported". **When it fails** the page
+  becomes "The Import Stopped", the reason in a sentence, "The library is as it was
+  before.", and the button "Close", which shows the empty library.
+- **An empty library's first page** ([Starting](#starting), "Add Your First Files")
+  gains, under its button, the flat button "Import a Library…" (8) for someone who
+  may administer on the library's computer; it opens Library Settings at this page.
+- Closing Hoard during an import is as during an export, and stopping the library
+  ends the import with the library as it was before.
+- While a paired library is the one shown ([Libraries](#libraries)), the window
+  stays on it; the library button still switches, and the library on this computer
+  shows the import when it is chosen.
+
+### Library Settings in a narrow window
+
+([settings-narrow](mockups/gnome/settings-narrow.png)) Under 450 sp of width the
+dialog fills the window, as `AdwDialog` does by itself, and scrolls. Rows keep their
+shape; a long name ellipsizes at its end; the QR code's card keeps 250 sp, which a
+window of 360 sp holds. Questions are `AdwAlertDialog`s, which become sheets from the
+bottom ([narrow-dialogs](mockups/gnome/narrow-dialogs.png)).
+
+### Starting copy of Library Settings
+
+| Where | Copy |
+|---|---|
+| A failed change of a role | Couldn't change Mira's role |
+| Of the grant | Couldn't change what Mira may see |
+| Of a name | Couldn't rename Mira; Couldn't rename the library; Couldn't rename this device |
+| Removing | Couldn't remove Mira; Couldn't remove “Pixel 9” |
+| Withdrawing | Couldn't withdraw the invite; Mira has already joined |
+| A problem | Couldn't try again; Couldn't dismiss the problem |
+| Someone not allowed any more | You can no longer change these settings |
+| Fields | Couldn't add the field; Couldn't rename the field; Couldn't change its name in searches; Couldn't change the type; Couldn't change the choices; Couldn't move the field; Couldn't delete the field; That field is gone |
+| A type that items took a value for meanwhile | 3 items have a value now, so the type can't change |
+| Add From an Address | Add From an Address…; Address; Add; and the sentences of its two tables |
+| Export and Import | Export and Import; Export; Write the whole library to a folder; Import; Bring in a library that was exported; Include People and Devices; Bring People and Devices; Choose…; Library exported; Show Folder; Library imported; Importing Home…; Stop Importing?; The Import Stopped |
+
 ## Share With Other Devices
+
+What M2 built, and what the app shows until `gnome-settings-devices` is built: the
+switch and the code then live in [Library Settings](#library-settings), as its
+[Sharing](#sharing) group and its [Add a Device](#add-a-device) page, this dialog goes,
+and the menu's item and Preferences' row open Library Settings instead
+([decision 0207](../decisions/0207-sharing-and-adding-a-device-are-in-library-settings.md)).
 
 Pictures: [share](mockups/gnome/share.png). An `AdwDialog` from the main menu, 520 sp
 wide and as tall as its content, scrolling only in a window too short for it (1), a
@@ -5293,6 +5902,265 @@ the menu item; the owner of the bundled library is one ([auth.md](auth.md)).
   Background Apps and Preferences say it.
 - Focus starts on the switch. Escape closes the dialog; sharing stays as it was set.
 
+## Libraries
+
+Designed by `design-gnome-libraries` on 2026-12-30 from
+[interaction.md](interaction.md#several-libraries), and **not built**: the libraries
+this computer is paired with beside its own, switching between them, pairing by a
+link, managing and forgetting them, and what a paired library shows when it cannot be
+reached. Where their tokens are kept and how a link reaches the app are in
+[gnome.md](gnome.md#tokens); what it asks of the core is in
+[core.md](core.md#libraries-on-gnome). Pictures:
+[libraries-switch](mockups/gnome/libraries-switch.png),
+[libraries-pair](mockups/gnome/libraries-pair.png),
+[libraries-manage](mockups/gnome/libraries-manage.png),
+[libraries-states](mockups/gnome/libraries-states.png) and
+[libraries-narrow](mockups/gnome/libraries-narrow.png).
+
+The library on this computer is always there and always first, and the app still
+opens with nothing asked. Until another library is paired, all that shows of this
+section is the library button and the main menu's Libraries.
+
+Paired libraries do not wait for the library on this computer (owner, 2026-12-30):
+while that one is starting, upgrading or could not start, the library button, pairing
+and every paired library work, and it shows its own [starting states](#starting) when
+it is the one shown ([core.md](core.md#libraries-on-gnome)). A paired library that was
+the one last shown is shown from the start.
+
+### The library button
+
+([libraries-switch](mockups/gnome/libraries-switch.png)) The title of the sidebar's
+header is a flat `GtkMenuButton` (1) in place of the word "Hoard": the name of the
+library shown, cut with an ellipsis when it is long, and `pan-down-symbolic` after
+it. Its tooltip is "Libraries". It has no key. It opens a `GtkPopover` (2) that holds
+a `GtkListBox` and, under a separator, two buttons:
+
+- **A row for each library** (3), the one on this computer first, then the paired
+  ones in the order they were paired: the library's name and, under it in the
+  `caption` and `dim-label` styles, "On This Computer", or who this computer is
+  there, "Robin · Editor" ("Admin", "Editor", "Viewer"; the name alone for a role
+  the app does not know). A library that needs pairing again, because its token is
+  gone from this computer or because it stopped accepting this computer, has "Needs
+  pairing again" there in the `warning` style (4). The library shown has
+  `object-select-symbolic` at the end of its row (5). Two libraries of one name are
+  told apart by that second line.
+- **Choosing a row** closes the popover and [shows that library](#switching).
+  Choosing the one shown only closes it.
+- **Pair with Another Library…** (6) opens [pairing](#pairing-with-a-library).
+- **Manage Libraries** (7) opens [the Libraries dialog](#the-libraries-dialog).
+- Focus starts on the row of the library shown. The arrow keys move through the rows
+  and the two buttons, Return chooses, Escape closes.
+
+### Switching
+
+- The sidebar, the grid, the counts, the collections and the slideshows become the
+  new library's, at the place and scroll position it was left, or at All the first
+  time. While it is read the content shows what
+  [a paired library's states](#a-paired-librarys-states) say, or for the library on
+  this computer its [starting states](#starting).
+- The button is in the library page's sidebar, so no viewer and no slideshow is open
+  when it is used. A selection and a search being typed are dropped, and Back's
+  history starts again in the new library.
+- **Files being added go on** (8), and each library's are a batch of their own
+  (owner, 2026-12-30): the progress, the time left, the summary, the list and its
+  Cancel All of [Progress](#progress) count one library's files. The upload line at
+  the sidebar's foot, and the header's button of a narrow window, are of the library
+  shown. While the library shown adds nothing and another does, they are that one's
+  and say so, "Adding 12 files to Atelier" in the line and in the button's tooltip
+  (of two such libraries, the first in the list's order); a click shows that library
+  with its list of files open. A batch that ends in a library not shown names it in
+  its toast and notification, "12 files added to Atelier", and their Show shows that
+  library at its Inbox. What failed there waits in that library's list.
+  [Closing while files are being added](#closing-while-files-are-being-added) counts
+  the files of every library, and the rule that Hoard quits when the library on this
+  computer is stopped ([Background and quitting](#background-and-quitting)) holds only
+  while nothing is being added to another.
+- **Library Settings**, the sign of problems, Manage Tags and every other item of the
+  main menu are of the library shown.
+  [Preferences](#preferences) is of this computer: its Library group's Status and
+  Location and its Background group are about the library on this computer whichever
+  is shown, the Library group's Share row is there only while that library is shown,
+  as that section says, and Show Sensitive Items, which a library keeps for this
+  device, is the shown library's.
+- With the window closed and Run in Background on, Hoard goes on adding to whichever
+  library it was adding to.
+
+### Pairing with a library
+
+([libraries-pair](mockups/gnome/libraries-pair.png)) An `AdwDialog`, 440 sp wide,
+holding an `AdwNavigationView` of two pages. It is opened from the library button,
+from the Libraries dialog, from Pair Again, and by a link opened in another app.
+
+1. **The link** (1), titled "Pair with a Library". An `AdwPreferencesGroup` with the
+   description "Paste the pairing link you were sent. To use a library of your own
+   from here, make a link on a device that has it: Library Settings, Add a Device,
+   Copy Link." and one `AdwEntryRow`, "Pairing Link", with a flat
+   `edit-paste-symbolic` button at its end, tooltip "Paste" (2). The header has
+   "Cancel" at its start and the suggested "Continue" at its end (3), unavailable
+   while the row is empty. A Hoard pairing link that is on the clipboard when the
+   dialog opens is filled in already; the clipboard is read then and at Paste, and
+   never otherwise. Return in the row is Continue. Continue asks the library what
+   the code carries, which uses nothing up, and shows an `AdwSpinner` in the button's
+   place meanwhile.
+2. **Confirmation** (4), pushed, titled "Pair with Atelier?". A group of three
+   `AdwActionRow`s in the `property` style: "Library", "Address" (the one that
+   answered) and "You Will Be", which reads "Robin, an editor" ("an admin", "a
+   viewer"). Under them, as the group's description: "This computer becomes one of
+   Robin's devices in that library." For an invite the third row is "You Will Join
+   As" and the line "Atelier gets a new person, and this computer is their first
+   device." Then an `AdwEntryRow`, "This Computer's Name" (5), filled in with the
+   computer's host name, and under it "How the library lists this computer among its
+   devices." The header has the page's back button and the suggested "Pair" (6),
+   unavailable while the name is empty; Pair uses the code and shows a spinner in its
+   place. When this computer is already paired with that library, a line above the
+   name says "This computer is already paired with Atelier. Pairing again replaces
+   that." (7).
+3. The dialog closes, the window shows the new library at All, and a toast says
+   "Paired with Atelier".
+
+- **A link opened in another app** (`hoard://pair`,
+  [gnome.md](gnome.md#pairing-links)) brings Hoard's window up, starting Hoard or
+  showing its window when it ran without one, and opens the dialog with the link
+  filled in and Continue already pressed. While another dialog is open the link
+  waits until that one closes, and a second link that arrives meanwhile takes the
+  first one's place. With the pairing dialog itself open, the link replaces what the
+  row held and the dialog starts again from step 1, once a Pair that is under way
+  has ended. A `hoard://pair` address the core does not read as a pairing link opens
+  the dialog all the same, with "This isn't a Hoard pairing link" under it. Over the viewer or a slideshow
+  the dialog opens as over anything else, and pairing closes them.
+- **Cancel, Escape and the back button**: back goes from the confirmation to the
+  link; Cancel and Escape close the dialog and leave the library that was shown.
+  Nothing was used.
+
+**What can go wrong** (8) is said in the `error` style under the link's row, which
+takes the `error` style too, with the dialog back at step 1 and the link kept; a
+refusal of the name alone is said under the name, at step 2.
+
+| What happened | Words |
+|---|---|
+| Text that is no Hoard link, or a code the library does not know | This isn't a Hoard pairing link |
+| The code was used | This link was used already. A link works once. |
+| The code has expired | This link has expired. A link works for a short time. |
+| No answer at any address | The library did not answer at 100.101.12.7 or 192.168.1.20, port 4673. Check that it is running and shared, and that this computer is on its network. Continue reads "Try Again"; the code is not used up |
+| The answer to Pair was lost (no answer, and no address named) | The library stopped answering while pairing. Try the link again; if it was used, ask for a new one. |
+| A link of the library on this computer | This link is for the library on this computer, which needs no pairing. |
+| The library is newer than the app | Update Hoard to pair. Atelier is newer than this app. |
+| The library is older than the app | Atelier needs updating. It runs an older version of Hoard than this app works with. |
+| An invite whose name was taken since | Robin is already taken in Atelier. Ask whoever invited you for a new invite. |
+| The library does not take the device's name | Under the name: "Atelier can't use that name. Try another." The code is not used up |
+| This computer could not keep the pairing | Couldn't pair. This computer couldn't save the pairing, and the link is used up: ask for a new one. |
+| Anything else | Couldn't pair, with the reason in a sentence |
+
+Where the library's name is not known yet, "The library" stands for it.
+
+### The Libraries dialog
+
+([libraries-manage](mockups/gnome/libraries-manage.png)) An `AdwPreferencesDialog`
+without search, of one page titled "Libraries" (1). It is opened by Manage Libraries
+in the library button's popover and by Libraries in [the main menu](#the-main-menu),
+under Library Settings. It has no key. It belongs to no library, so it stays open
+through a switch.
+
+- **One group, with no title**: a row for each library, in the popover's order and
+  with its two lines (2). A paired library's row has a chevron and pushes
+  [its page](#a-librarys-page). The row of the library on this computer does nothing:
+  what there is to manage of it is in Library Settings and Preferences. The library
+  shown has `object-select-symbolic` before its chevron.
+- **Pair with Another Library…** (3), a flat button in the group's header with
+  `list-add-symbolic`, opens [pairing](#pairing-with-a-library) over this dialog; when
+  pairing ends well, both close.
+- Switching is not done here: it is the library button's.
+
+#### A library's page
+
+Pushed, titled with the library's name (4).
+
+- **"Signed In As"** (5), an `AdwActionRow` in the `property` style: "Robin · Editor".
+- **"Address"** (6): the address in use, or the first one kept while none is. With
+  more than one kept it is an `AdwExpanderRow` whose rows are every address the
+  library gave, the one in use with `object-select-symbolic`; the text of each can be
+  selected.
+- **"This Computer's Name"** (7), an `AdwEntryRow` with its apply button, holding the
+  name the library has for this computer. Applying saves it to that library, shown or
+  not, with a spinner in the button's place. A failure leaves what was typed, puts
+  the row in the `error` style and says in the dialog's toast "Atelier did not
+  answer", "Atelier can't use that name. Try another." or, for anything else,
+  "Couldn't rename this computer". A library that has gone from the list meanwhile
+  pops its page."
+- **A library that needs pairing again** (8) has, in place of the name's row, a row
+  "This computer is no longer paired" with the button "Pair Again…", which opens
+  pairing at step 1.
+- **Forget This Library…** (9), a button row in the `destructive-action` style in a
+  group of its own at the foot, asks in an `AdwAlertDialog`: "Forget Atelier?", "This
+  computer will no longer be paired with it. Nothing in the library is deleted. To
+  come back you need a new link.", "Cancel" and the destructive "Forget" (10). While
+  files are being added to that library the body ends "The 12 files still being
+  added to it will not be added."
+  - Forgetting pops the page and says in a toast "Atelier forgotten". When the
+    library could not be told, the toast says instead "Atelier couldn't be told. This
+    computer stays in its list of devices until someone removes it."
+  - When the library refuses, nothing is forgotten and the toast says "Couldn't
+    forget Atelier". The page follows the list: a library that has gone from it pops
+    its page, whatever the answer was.
+  - Forgetting needs no token, so it works for a library that needs pairing again
+    and while the keyring cannot be read; the library is then not told.
+  - Forgetting the library being shown shows the library on this computer, at the
+    place it was left.
+
+### A paired library's states
+
+([libraries-states](mockups/gnome/libraries-states.png)) A paired library runs on
+another computer, so [the starting states](#starting) are not its own. In their
+place:
+
+| State | The content shows |
+|---|---|
+| Connecting | Nothing for the first second. After that an `AdwStatusPage` with an `AdwSpinnerPaintable` and "Connecting to Atelier…" (1) |
+| No answer, with nothing on screen | `AdwStatusPage`, `network-offline-symbolic`: "Can't Reach Atelier", "Nothing answered at 100.101.12.7, port 4673", naming every address that was asked as pairing does, a suggested pill "Try Again" (2). The app goes on trying by itself |
+| The connection is lost with a grid on screen | The grid stays under an `AdwBanner`, "Atelier cannot be reached. Trying again…", with no button (3). It goes when the library answers |
+| The library no longer accepts this computer | `AdwStatusPage`, `computer-symbolic`: "This Computer Is No Longer Paired", "Atelier stopped accepting it. It may have been removed from the library's devices.", a suggested pill "Pair Again…" and the button "Forget This Library…" (4) |
+| This computer no longer holds its token for the library | The same page, with "This computer no longer has its key for Atelier." as its body (5) |
+| The keyring cannot be read | `AdwStatusPage`, `dialog-password-symbolic`: "Unlock Your Keyring to Open Atelier", "Hoard keeps its key for Atelier in your keyring, which is locked or cannot be read.", a suggested pill "Try Again" and the button "Forget This Library…" (6) |
+| The library refuses the connection otherwise | `AdwStatusPage`, `dialog-warning-symbolic`: "Couldn't Open Atelier", "The library answered in a way Hoard didn't understand". The app goes on trying |
+
+- In every one of them the sidebar keeps its header, so the library button and the
+  main menu are in reach. In every one but the banner's, the places are listed as
+  far as they were read and are unavailable, as are Add, search and View Options, and
+  Library Settings is absent from the main menu, as with any library that cannot be
+  shown. Under the banner everything stays as it was, and an open Library Settings
+  shows [its own banner](#the-dialog).
+- The mark "Needs pairing again" stays on a library that stopped accepting this
+  computer after another is shown, until it is paired again or forgotten.
+- **Pair Again…** opens [pairing](#pairing-with-a-library). A link of that library
+  replaces its pairing and the page gives way to the library. A link of another
+  library pairs that one and shows it, and this one stays as it was.
+- **Forget This Library…** asks as [its page](#a-librarys-page) does.
+- Tiles already loaded stay, and the viewer says "Couldn't Load This Item" for what
+  it cannot fetch, as for the library on this computer.
+
+### Libraries in a narrow window
+
+([libraries-narrow](mockups/gnome/libraries-narrow.png)) Under 700 sp the sidebar is
+behind its button, and the library button is at the head of it as it is in a wide
+window (1); the content's header names the place alone. The popover is the same. In
+a narrow window the pairing dialog rises from the bottom as a sheet, as every
+`AdwDialog` here does, and the Libraries dialog fills the window (2; the mockup draws
+pairing at the window's full height). The status pages are as above.
+
+### Starting copy of Libraries
+
+| Where | Copy |
+|---|---|
+| The library button's tooltip | Libraries |
+| The popover and the dialog | On This Computer; Needs pairing again; Pair with Another Library…; Manage Libraries |
+| Pairing | Pair with a Library; Pairing Link; Continue; Pair with Atelier?; Library; Address; You Will Be; You Will Join As; This Computer's Name; Pair; Paired with Atelier |
+| A library's page | Signed In As; Address; This Computer's Name; Pair Again…; Forget This Library… |
+| The upload line of another library | Adding 12 files to Atelier; 12 files added to Atelier |
+
+Icons this section adds to [Icons](#icons): `pan-down`, `network-offline`, `computer`,
+`dialog-password` and `edit-paste`, each `-symbolic`; that the runtime's theme holds
+them is checked when they are first used.
+
 ## The main menu
 
 ([menus](mockups/gnome/menus.png) (1 to 3)) A `GtkPopoverMenu` from the button at the
@@ -5307,7 +6175,11 @@ end of the sidebar's header, F10:
 
 There is no Quit ([Background and quitting](#background-and-quitting)). M3 adds, above
 Preferences, Manage Tags, which shows [the tag manager](#the-tag-manager) for someone
-who may create or manage tags, and Library Settings and Libraries.
+who may create or manage tags, then [Library Settings](#library-settings), for
+everyone, and Libraries, which opens [the Libraries dialog](#the-libraries-dialog). With Library Settings built, Share With Other Devices is
+there for everyone and opens Library Settings at [Add a Device](#add-a-device), and
+for an admin the button and the Library Settings item carry
+[the sign of problems](#the-sign-outside).
 
 ## Preferences
 
@@ -5345,7 +6217,9 @@ one page, without search.
   button, tooltip "Copy", toast "Location copied to clipboard". It cannot be changed
   here.
 - **Share With Other Devices** (5): a row that opens that dialog, with "Off" or the
-  address as its subtitle.
+  address as its subtitle. With [Library Settings](#library-settings) built it opens
+  that, at [Add a Device](#add-a-device), and is there only while the library on
+  this computer is the one shown: this group is that library's.
 
 **Sensitive items** (M3; designed by `design-gnome-selection`, not built;
 [selection-sensitive](mockups/gnome/selection-sensitive.png) (6))
@@ -5359,8 +6233,8 @@ one page, without search.
   counts follow, since they now hold other items. The switch shows what the library
   holds: while it waits it is unavailable, and a change that fails puts it back and
   says "Couldn't change whether sensitive items are shown" in a toast.
-- Granting is an admin's, in Library Settings (`design-gnome-library-settings`). Until
-  that is built nothing in the app grants. The library's owner is granted from the
+- Granting is an admin's, on [a person's page](#a-persons-page) of Library Settings.
+  Until that is built nothing in the app grants. The library's owner is granted from the
   start ([auth.md](auth.md#sensitive-items), [decision
   0118](../decisions/0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md)),
   so the group shows on the computer that holds the library, and on the owner's other
@@ -5403,7 +6277,8 @@ What a person sees of it:
 - **Closing the window** hides Hoard when Run in Background is on and the system
   allows it, and quits it otherwise
   ([Closing while files are being added](#closing-while-files-are-being-added)). It quits
-  too while the library is stopped or could not start: nothing runs that is worth keeping,
+  too while the library is stopped or could not start (from M3, unless files are being
+  added to [another library](#switching)): nothing runs that is worth keeping,
   and opening Hoard again starts the library afresh (owner, 2026-12-22, issue #149).
   Playback stops either way.
 - **Without a window**, Hoard is in GNOME's Background Apps list with one line of
@@ -5472,6 +6347,33 @@ code and without blame. They are written to the pattern of these:
 What is built as this file says and nobody has yet seen with the real widget, on a
 desktop.
 
+- Of [Library Settings](#library-settings), designed and not built, nothing has been
+  seen: whether a `GtkOverlay`'s dot on the main menu's `GtkMenuButton` keeps its
+  place in both header styles; whether a `GtkPopoverMenu` item with a custom child
+  (the count's pill) still activates and reads well to a screen reader;
+  `AdwPreferencesDialog` with five pushed pages and its toasts over a pushed page; an
+  `AdwEntryRow`'s apply button beside the `error` style; an `AdwExpanderRow` with two
+  buttons at its end; and an `AdwBanner` inside a preferences dialog's page.
+- Of [Export and Import](#export-and-import) and
+  [Add From an Address](#add-from-an-address), designed and not built, nothing has
+  been seen: whether the bundled server, in the Flatpak's sandbox, can write to and
+  read from a folder the app was given by the system's chooser, which reaches the
+  app through the document portal; `OpenDirectory` on such a folder; a
+  `GtkProgressBar` in an `AdwStatusPage`; and a link dragged from a browser arriving
+  as text the drop target can read; that the free space read at such a folder is its
+  disk's, that a folder can be renamed inside it, and that the folder's own name can
+  be had for the row; and that a second run of the Flatpak reaches the first one's
+  socket, for the wtag tool ([server.md](server.md#wtag-import)).
+- Of [Libraries](#libraries), designed and not built, nothing has been seen: a
+  `GtkMenuButton` as the title of the sidebar's header, with a long name, in both
+  header styles; a `GtkListBox` and buttons in its popover with the keyboard; an
+  `AdwDialog` presented over an `AdwPreferencesDialog`; reading the clipboard as a
+  dialog opens under Wayland; what the desktop does with a `hoard://` link when the
+  Flatpak is installed, and when the development copy is too; and libsecret inside
+  the Flatpak, and what it answers for a keyring that is locked
+  ([gnome.md](gnome.md#tokens)).
+- Of [Fields](#fields), designed and not built: a drag to reorder rows inside an
+  `AdwPreferencesGroup` in a dialog, and an `AdwEntryRow` that is also a drag source.
 - Of [layouts](#layouts), designed and not built, nothing has been seen: whether
   eight `GstPlay` players with `gtk4paintablesink` play at once without stutter on
   the owner's computer, and what to do when they do not; whether a widget's

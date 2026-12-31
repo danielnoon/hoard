@@ -22,7 +22,7 @@ of capabilities; operations check capabilities, never role names. A capability i
 | `define_fields` | Define custom fields | | | yes |
 | `empty_trash` | Empty the Trash; delete trashed items for good | | | yes |
 | `export_import` | Export and import | | | yes |
-| `administer` | Manage users, invites and devices; server settings | | | yes |
+| `administer` | Manage users, invites and devices; server settings: the library's name, sharing, and the jobs that failed | | | yes |
 | `own_account` | See who they are; list and revoke their own devices; add a device for themselves; name this device and turn sensitive items on or off for it | yes | yes | yes |
 
 Tagging an item needs `edit_items`; a name that makes a new tag needs
@@ -39,7 +39,8 @@ also makes a collection and files into it, and needs what those need
 and a collection's items needs `view`, and the sensitive filter applies to a collection's
 items and counts as it does everywhere ([sensitive items](#sensitive-items)).
 
-A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
+Only someone who may `administer` renames a user, themselves included; nobody else
+changes their own name (owner's choice, 2026-12-30). A user's name is unique in the library, ignoring ASCII case (SQLite's `NOCASE`; "Élan"
 and "élan" are two names); a name of a user or a device
 is trimmed, not empty, at most 64 characters and without control characters. A user's
 id is never given to another, even after they are removed. A role change applies from
@@ -99,6 +100,11 @@ revoke any device.
 Every request becomes a **principal** at the boundary, the middleware in
 `hoard_server::api::boundary`: the user and the device asking, as the database has them
 at that moment.
+
+As designed and not built, an operation may also be declared **local only**: the
+boundary then refuses it as `forbidden` unless the connection came over the local
+socket, before the capability is looked at. Export and import are the first
+([server.md](server.md#export-and-import-from-the-app)).
 
 - A connection to the local socket is the owner on the local device. The listener says
   so (`auth::Peer::Local`); a header changes nothing.
@@ -187,7 +193,11 @@ Pairing codes are single-use, short-lived, and consumed atomically.
   [decision 0038](../decisions/0038-a-used-code-is-announced-on-the-event-stream.md)).
   They ask for a code's state (`waiting`, `used` or `expired`) for its expiry or after
   a `reset` or reconnect, when an event may have been missed; only the maker can, and
-  can withdraw an unused code. Rows whose `expires_at` is at least 24 hours in the past
+  can withdraw an unused code. Designed and not built: every admin sees the invites
+  that are waiting and may withdraw one, by `GET /api/invites` and `DELETE
+  /api/invites/{id}`, which show no code (owner's choice, 2026-12-30,
+  [decision 0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md),
+  [server.md](server.md#library-settings)). Rows whose `expires_at` is at least 24 hours in the past
   (`codes::PRUNE_AFTER_MS`, guaranteeing at least 24 hours after both use and expiry)
   are pruned at `Server::open` and on the hourly sweep in `Server::run` (owner's choice,
   2026-12-14, issue #57).
@@ -348,6 +358,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `DELETE /api/users/{id}` | `administer` | Removes a user and their devices |
 | `GET /api/users/{id}/devices` | `administer` | A user's devices |
 | `DELETE /api/users/{id}/devices/{device}` | `administer` | Revokes any user's device |
+| `PATCH /api/library`, `GET /api/invites`, `DELETE /api/invites/{id}`, `/api/problems` | `administer` | Designed, not built: renaming the library, the invites that are waiting, and the jobs that failed ([server.md](server.md#library-settings)) |
 | `GET /api/sharing` | `administer` | Whether the [network listener](#network) is open, and the addresses it can be reached at, Tailscale's first |
 | `PUT /api/sharing` | `administer` | Opens or closes the network listener (`{"on": true}`); `port_in_use` when another program has its port. Answered over the listener it closes too |
 | `POST /api/invites` | `administer` | `{"name", "role"}`: makes an invite for a new user and answers `{id, code, link, expires_at}`, the only time the code is shown. `name_taken`, `not_sharing` |
@@ -367,6 +378,8 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `PATCH /api/collections` | `arrange_collections` | Moves several collections into a parent, or puts them back where they were ([server.md](server.md#several-collections-at-once)). Every collection is seen by whoever may view them |
 | `POST /api/collections/delete` | `arrange_collections` | Deletes several collections with everything beneath them; their items stay |
 | `POST /api/items` | `edit_items` | Commits finished uploads of the caller's, with tags and collections, into an item in the Inbox (201 `added`), or onto the item that holds the file already (200 `existing`, `restored`, or `hidden` naming none) ([server.md](server.md#the-commit)). A tag name no tag has needs `create_tags_and_collections` as well. `upload_expired`, `upload_incomplete` |
+| `POST`, `GET /api/fetches`, `DELETE /api/fetches/{id}` | `edit_items` | Designed, not built: has the library fetch one file from an address, lists the caller's fetches, stops or forgets one. A private address is fetched only for someone who may `administer`, loopback for nobody ([server.md](server.md#fetching-from-an-address)) |
+| `/api/export`, `/api/export/estimate`, `/api/import`, `/api/import/look` | `administer`, over the local socket alone | Designed, not built: export the library to a folder and import an export into an empty library ([server.md](server.md#export-and-import-from-the-app)) |
 | `PATCH /api/items` | `triage` or `edit_items` | Changes one thing for every item of a selection in one write; 200 with `{count, changed}`. `inbox`, `sensitive` and `trashed` need `triage`; `add_tag`, `remove_tag`, `field`, `restore`, `file`, `unfile` and `refile` need `edit_items`, and a tag name no tag has `create_tags_and_collections` as well. Everything in the Trash needs `triage` whatever is changed. An item the caller does not see, a trashed one without `triage` included, is passed over, and nothing in the answer says so. `result_changed` ([server.md](server.md#many-items-at-once)) |
 | `POST /api/items/summary` | `view` | What the items of a selection the caller sees have in common: their count, the tags all of them carry, and each field's value where they agree. The Trash needs `triage`, as above. `result_changed` ([server.md](server.md#many-items-at-once)) |
 | `GET /api/items/processing` | `empty_trash` | The number of items still processing, in every place and whoever may see them: `{count}`, nothing else ([server.md](server.md#items)) |

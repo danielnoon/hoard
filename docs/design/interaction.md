@@ -77,7 +77,8 @@ view-models and in every app.
 - A badge on a tile says what is not a still image: a video's or a sound's length, a
   page count, an animation ([gnome/library](mockups/gnome/library.png) (7)).
 - **Order** is chosen outside the query text, per place, and remembered per place on
-  that device. All, the Inbox and tags start newest added first. A regular
+  that device. A place offers every field but the built-in ones the library
+  [hides](#fields). All, the Inbox and tags start newest added first. A regular
   collection starts in its own order; a smart collection in its saved sort; the Trash
   most recently trashed first. Every search starts newest added first, but one in the
   Trash, which starts most recently trashed first, and an order
@@ -181,7 +182,8 @@ slice, which starts from these.
   library has. Defining fields, filing into collections, and marking an item
   sensitive, triaged or trashed are not edits of the details in M2.
 - **Every field has its place** in the details of someone who may edit, whether the
-  item has a value for it or not, in one order on every item.
+  item has a value for it or not, in one order on every item: the built-in ones, but
+  those the library [hides](#fields), then the custom ones in the library's order.
 - **Each edit saves itself.** Something picked (a rating, a date, a choice, a yes or
   no, a tag added or removed) is saved when it is picked. Text that is typed is saved
   when it is confirmed or left, never half typed. Nothing says that a save worked, and
@@ -418,7 +420,8 @@ is in [gnome-screens.md](gnome-screens.md#the-details-of-a-selection), not built
   the mode, and neither does an edit: the selection stays, to be edited again or
   acted on.
 - **What can be edited.** Tags, and the fields a person sets: the built-in ones
-  (rating, artist, album, source, created) and every custom field. Not the title and
+  (rating, artist, album, source, created), but those the library [hides](#fields),
+  and every custom field. Not the title and
   not the description, which are one item's
   ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
 - **It shows what the selected items have in common, and nothing else**
@@ -1126,13 +1129,238 @@ after slideshows of one view
 - **The limits:** eight views; a view is not split when a half would be too small to
   pick.
 
+### Library settings
+
+The rules every app shares for what belongs to a library as a whole (owner,
+2026-12-30, decisions
+[0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
+[0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)). Designed by
+`design-gnome-library-settings` and not built, but for sharing and adding a device,
+which M2 built in a dialog of their own. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#library-settings); Android's and Windows' are M4's
+design slices, which start from these. What it asks of the library and of the core is
+in [auth.md](auth.md), [server.md](server.md#library-settings) and
+[core.md](core.md#library-settings). Defining fields is there too, by rules of
+[its own](#fields). The libraries a device is paired with, and
+leaving one, are [Libraries](#every-area-of-v1)' (`design-gnome-libraries`).
+
+- **One screen for everyone, cut to the role.** Library settings are of the library
+  being shown. Everyone sees the library's name, who they are there (their name and
+  role), and their own devices. Someone who may administer sees the rest: the name's
+  editing, sharing, people, invites and problems. What a role does not allow is absent
+  ([below](#what-a-role-cannot-do-is-not-shown)), and comes and goes at once when the
+  role changes.
+- **The library's name** is what a person recognises the library by, on every device
+  and in a pairing code. An admin changes it; every device shows the new name when it
+  next hears from the library.
+- **Your devices.** A person sees each device paired as them: its name, when the
+  library last heard from it, and which one is this. They name this device, remove
+  any other, and add one. The computer that holds the library is never removed.
+  Leaving a library from the device in hand is [Libraries](#every-area-of-v1)'.
+- **Adding a device** shows a code as a picture to scan and as a link. It pairs one
+  new device to the same person, works once and for a short time, and is replaced
+  when used or run out; the screen stays and names the device that used it. A code
+  can be made only while the library is shared.
+- **Sharing** is whether the library can be reached from the network, and at which
+  addresses. An admin turns it on and off on the computer that holds the library, and
+  nowhere else: from any other device, turning it off would cut that device off with
+  no way back (owner, 2026-12-30). Other devices of an admin see the addresses. Off, paired devices stay
+  paired and work again when it is back on.
+- **People.** An admin sees everyone in the library, the owner first: name and role.
+  For each they change the name, change the role, say whether the
+  person may see sensitive items, see and remove the person's devices, and remove the
+  person. Each change applies at once, from the person's next request, and is changed
+  back the same way; none has an Undo.
+- **The owner** of the library is always an admin and is never removed
+  ([auth.md](auth.md#the-owner)). Their role is shown, not offered.
+- **An admin who gives up their own admin role is asked first**: the settings they
+  are looking at go with it, and only another admin can give it back.
+- **Removing a person asks first**, saying how many devices stop working, and has no
+  undo. What they added and changed stays in the library. Removing a device asks
+  first too: it must be added again to come back.
+- **Inviting** makes a person: an admin gives a name and a role and gets a code, as a
+  picture and a link, that works once, for a day. Whoever opens it joins under that
+  name with the device in their hand. The screen stays, and says who joined. An invite
+  needs the library shared, as any code does.
+- **Invites that are waiting** are listed with the people, to every admin: the name,
+  the role and when it runs out. Any admin withdraws one. Its link is not shown
+  again, since the library does not keep it: withdraw it and invite again
+  ([decision 0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)).
+- **Sensitive items** are seen by a person an admin has allowed, on the devices where
+  that person turned them on ([auth.md](auth.md#sensitive-items)). The first is here,
+  with the person; the second is in each app's own settings.
+- **Problems** are the library's jobs that failed for good: a thumbnail that could not
+  be made, a file that could not be converted or read, an emptying of the Trash that
+  stopped. An admin sees each with what it was doing, the item it was for where that
+  is still there and they may see it, when, and the error in the library's words.
+  **Try Again** runs the job again, where that can still help: mostly a thumbnail,
+  a reading of an item that is there, or a deletion that stopped. A file the library
+  refused is gone with its item, and its problem is only dismissed. **Dismiss**
+  forgets it; all can be dismissed at once. The library forgets a problem by itself
+  30 days after it failed. Nothing here shows work that is waiting or running.
+- **A sign outside.** While any problem is not dismissed, an admin sees a small sign
+  on the way to library settings, in the main window, so a failure is noticed without
+  being looked for
+  ([decision 0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md)).
+  It says nothing of which, and goes when the last problem is dismissed, tried again
+  or forgotten. Nobody else sees it.
+- **Changes from elsewhere** show at once: another admin's change to people, invites
+  and problems, a device added or removed, the library renamed. Someone who stops
+  being an admin while they look loses the admin's parts at once and is told; someone
+  whose device is removed, or who is removed, has the screen closed.
+
+### Fields
+
+The rules every app shares for defining fields (owner, 2026-12-30,
+[decision 0209](../decisions/0209-a-hidden-built-in-field-keeps-its-values.md)).
+Designed by `design-gnome-fields` and not built, but for the library's side of
+defining a custom field, which is. GNOME's screens are in
+[gnome-screens.md](gnome-screens.md#fields); what it asks of the library and the core
+is in [server.md](server.md#managing-fields) and [core.md](core.md#fields). Giving an
+item its values is [the details'](#editing-in-the-details).
+
+- **Who.** Someone who may define fields, today an admin
+  ([auth.md](auth.md#users-and-roles)), in [library settings](#library-settings). For
+  anyone else none of it shows.
+- **Five built-in fields can be hidden**: rating, artist, album, source and the
+  content date. A library that never rates hides Rating. The title, the description
+  and what the library or the file says of an item (added, changed, kind, size and the
+  rest) are always there.
+- **A hidden field is out of sight on every device**: it has no row in the details of
+  an item or of a selection, is not offered as an order, and is not suggested in
+  search. Nothing is lost by hiding: the values stay, a file that carries one still
+  fills it, and a search or a saved search that names the field by hand still finds
+  by it. A place or a slideshow that is in a hidden field's order stays so, on this
+  visit and the next, and shows that order until another is chosen. Shown again, it is as it was.
+- **A custom field** has a name, a type and, for a single choice, its choices. The
+  types are text, number, date, web address, single choice and yes or no
+  ([data-model.md](data-model.md#fields)).
+- **Its name in searches**, the key, is made from the name as it is typed (lowercase,
+  with `_` for what a query cannot write) and can be set by hand. Renaming the field
+  later leaves it alone, so searches keep working; changing it rewrites the saved
+  searches and orders that name it.
+- **The type is chosen when the field is made** and changes only while no item has a
+  value for it. Where items have, the type is shown, not offered, with how many. A
+  field that becomes a single choice is given its first choice in the same change,
+  and one that stops being one loses its choices.
+- **How many** items have a value, or a choice, counts every item of the library,
+  those in the Trash and those the admin does not see included, and says so: it is
+  what stands in the way, and whoever may define fields may know it.
+- **Choices** are added, renamed, put in order and removed. A rename shows on every
+  item that has the choice. One that items have cannot be removed until they have
+  another or none; the refusal says how many. A choice field keeps at least one.
+- **The order of custom fields is the admin's**: a new field goes last, and any is
+  moved. The details, a selection's details, the orders a place offers and the
+  suggestions all list custom fields in it, after the built-in ones. So do the
+  fields a slideshow can be sorted by.
+- **Deleting a field** takes its value off every item. It asks first, saying how many
+  items have one, and has no undo. A field no item has a value for is deleted without
+  the question. A saved search that names it says so where it is shown, as one that
+  names a deleted tag does.
+- **Changes show at once** on every device: a form that is open gains, loses or
+  reorders its rows in place.
+
+### Adding from an address
+
+Designed by `design-gnome-moving-in` on 2026-12-30
+([gnome-screens.md](gnome-screens.md#add-from-an-address),
+[server.md](server.md#fetching-from-an-address)), not built.
+
+- **One file, by its address.** The person gives the web address of one picture,
+  video or sound, and the library fetches it. A page that shows the file is not the
+  file, and is refused as that.
+- **The library fetches, not the device**: from where the library is, with no sign-in
+  and no cookie. An address only the device can reach is downloaded there and added
+  as a file.
+- **It is added as a file is**: to the place being shown as [adding files](#adding-files)
+  goes there, with the same tags and collections on offer, the same progress in the
+  list of files being added, the same end. It can be stopped while it is fetched.
+- **The item's source is the address without what follows a "?"**, since everyone
+  who sees the item reads it and a link's key is there.
+- **Addresses at home** (the home network, a tailnet) are fetched only for an admin,
+  and the library's own computer for nobody; a public address that redirects to one
+  at home is not followed
+  ([decision 0211](../decisions/0211-the-library-fetches-private-addresses-only-for-an-admin.md)).
+- **No limit of size**, as for a file. A fetch ends when the address stops sending or
+  the library's disk is nearly full.
+
+### Export and import
+
+Designed by `design-gnome-moving-in` on 2026-12-30
+([gnome-screens.md](gnome-screens.md#export-and-import),
+[server.md](server.md#export-and-import-from-the-app)), not built.
+
+- **Where:** in Library settings, for an admin, in the app on the computer that holds
+  the library, and nowhere else.
+- **An export is a folder** at a place the admin chooses, holding the whole library:
+  every item, sensitive ones and the Trash included, unencrypted. The app says so,
+  and how large it will be, before it starts. The library stays in use meanwhile.
+- **People and devices are a choice**, off to start: with them a library that moves
+  keeps its people and its paired devices; whoever holds such an export can act as
+  them, and the app says that too.
+- **An import is taken only by an empty library**: a new one, with no item, nobody
+  but its owner and no device paired. The app shows what an export holds (the
+  library's name, when it was made, how many items, how large, whether it has people
+  and devices) before anything is taken.
+- **While an import runs the library is not used**: the app shows the import alone.
+  Stopping it empties the library again.
+- **Neither is resumed.** One that was cut short is said to have been, and is done
+  again.
+- **The wtag import has no screen**: it is a command
+  ([server.md](server.md#wtag-import)).
+
+### Several libraries
+
+A device can be paired with more than one library, and a desktop app may have its
+own beside them (GNOME's always has; a Windows app may only connect). Android's is [the account list](#browsing) and Windows'
+[its list](#getting-in-and-libraries). GNOME's was designed by `design-gnome-libraries` on 2026-12-30
+([gnome-screens.md](gnome-screens.md#libraries)) and is not built.
+
+- **One window shows one library.** The places, a search, the viewer, a slideshow,
+  Library settings and the sign of problems are all of the library the window names,
+  and its name is on screen wherever the places are listed. Nothing spans libraries:
+  no search, collection or slideshow reaches into another.
+- **Switching** starts from that name. It lists the libraries, the one on this device
+  first where there is one, then the paired ones in the order they were paired, each
+  with who this device is there, and marks the one shown; GNOME and Android also
+  mark one that needs pairing again. Choosing
+  one shows it at the place it was left. What a device keeps per place, it keeps per
+  library.
+- **A switch leaves nothing open** on the library left: a selection, a search being
+  typed and Back's history end with it, without a question.
+- **Adding goes on.** Files being added to one library go on being added while
+  another is shown, and when the window is closed as before. Each library's files
+  are counted by themselves: their progress, their summary and their cancelling. Where the app shows that
+  files are being added, it names the library when that is not the one shown, and
+  leads to it.
+- **The app opens on the library last shown.** One that cannot be reached says so,
+  with the list of libraries still in reach.
+- **Pairing on a desktop is by link**, pasted or opened from another app, never
+  scanned or typed. The app asks the library what the code carries without using it
+  up, shows the library, the address and who this device will be, takes the device's
+  name, and Pair uses the code. The new library is then the one shown, at All.
+  Pairing with a library already paired replaces that pairing.
+- **Managing** a paired library shows who this device is there and at which address,
+  changes the name the library has for this device, and forgets it.
+- **Forgetting** asks first. It tells the library to stop accepting this device when
+  the library can be reached, and says so afterwards when it could not. Nothing in the
+  library is deleted, and files still being added to it are given up. Forgetting the
+  library being shown shows the one on this device, or where there is none the first
+  paired, or with none left the app's first screen. A desktop's own library cannot
+  be forgotten.
+- **A library that no longer accepts this device**, or whose token this device no
+  longer holds, offers forgetting and, on GNOME and Android, pairing again. A store
+  of tokens that cannot be read is said as that, and is not a pairing lost.
+
 ### A library that changes
 
 A grid can be open while another device adds files or an upload finishes.
 
 - Changes to what is already on screen (a title, a badge) appear in place. A tile's
   thumbnail never arrives later: an item enters a grid with its thumbnail made, or with
-  none to make, when the tile shows its kind's icon.
+  none to make, when the tile shows its kind's icon. The one exception is a thumbnail
+  that failed and that an admin had [made again](#library-settings): it appears in
+  place.
 - When the grid's contents or order may have changed and the grid is scrolled to its
   top, it reloads quietly.
 - Scrolled down, or with the viewer open, nothing moves. A "New Items" pill appears
@@ -1206,9 +1434,9 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Collections | Creating, nesting and ordering collections; filing items into them; editing a smart collection | New Collection, at the top level or inside another: M2. Filing, renaming, moving, ordering, deleting, drag and drop: M3 ([Collections](#collections), [gnome-screens.md](gnome-screens.md#collections)). Smart collections: M3 | M4 | New collection: M3. The rest: M4 |
 | Tag manager | Adding, renaming, aliasing, moving, merging and deleting tags, with no items in the way | A page from the main menu, and a tag's own menu: M3 ([Tags](#tags)) | From the account list: M4 | M4 |
 | Slideshow | Playing a place, a search or a selection ([A slideshow](#a-slideshow)), and [saved slideshows](#a-saved-slideshow) with their layouts ([decision 0186](../decisions/0186-a-slideshow-is-a-thing-of-its-own.md)) | A page of its own, started from the header, the action bar, the viewer and a collection's menu; saved ones in the sidebar, each with a page: M3 ([gnome-screens.md](gnome-screens.md#a-slideshow)); layouts of several views after the rest | M4 | M4 |
-| Sharing | Opening the library to the network; adding a device | A switch and a code: M2. Invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
-| Libraries | Pairing with more than one library and switching | M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
-| Library settings | Users and roles, invites, devices, who may see sensitive items, custom fields, export, import, wtag import | M3 | What an admin needs away from the desk: M4 | M4 |
+| Sharing | Opening the library to the network; adding a device | A switch and a code, in a dialog of their own: M2. Both in [library settings](#library-settings), and invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
+| Libraries | Pairing with more than one library and switching ([Several libraries](#several-libraries)) | The library button at the head of the sidebar, pairing by link and a Libraries dialog: M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
+| Library settings | The library's name, people and roles, invites, devices, who may see sensitive items, sharing, problems ([Library settings](#library-settings)); custom fields ([Fields](#fields)); export and import, on the library's computer ([Export and import](#export-and-import)); the wtag import is a command | A dialog from the main menu, for everyone, cut to the role: M3 ([gnome-screens.md](gnome-screens.md#library-settings)) | What an admin needs away from the desk: M4 | M4 |
 | App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
 
 ### Collections and the tag manager
@@ -1252,7 +1480,8 @@ from the narrowest window to the widest, its states and its copy are in
   on the Collections heading makes a collection (9).
 - **Sidebar header:** the main menu (3): Share With Other Devices, Preferences,
   Keyboard Shortcuts, About Hoard. M3 adds Manage Tags, Library Settings and Libraries
-  to it.
+  to it, and Share With Other Devices then opens
+  [Library Settings](gnome-screens.md#library-settings).
 - **Content header:** the add button (4), the search entry, always visible in a
   window wide enough for it (5), and view options (6), under the stock sort icon (`view-sort-descending-symbolic`), not
   one that reads as a filter.
@@ -1465,8 +1694,12 @@ Share With Other Devices, from the main menu
   time, and is replaced when used or expired. The dialog stays open and names the
   device that used it (6).
 
-Inviting another person, the list of devices and revoking one stay in M3. The dialog's
-detail is in [gnome-screens.md](gnome-screens.md#share-with-other-devices).
+Inviting another person, the list of devices and revoking one are M3's, designed in
+[Library settings](#library-settings), which takes the switch and the code into its own
+screen ([decision 0207](../decisions/0207-sharing-and-adding-a-device-are-in-library-settings.md)):
+the dialog described here is what M2 built and stays until `gnome-settings-devices`
+replaces it. Its detail is in
+[gnome-screens.md](gnome-screens.md#share-with-other-devices).
 
 ## Android: the M2 flows
 
@@ -2078,6 +2311,52 @@ Nothing of the list is kept on disk. An upload interrupted by the app being quit
 not resumed when it is next opened (owner, 2026-12-08); the app warns before a quit
 that would interrupt one.
 
+### Fields (M3)
+
+Designed by `design-gnome-fields`, not built ([core.md](core.md#fields)).
+
+- The custom fields in the library's order (name, key, type) and which built-in
+  fields are hidden; both follow the library.
+- One field in full: its choices, how many items have a value for it and for each
+  choice, read again when fields change and when a command is refused.
+- The key a name would be given, as it is typed.
+- Commands: make a field (name, key, type, choices); rename it; change its key; change
+  its type, with the first choice when it becomes a single choice; move it before
+  another or last; delete it, either only if no item has a value or whatever has;
+  add, rename, order and remove a choice; hide or show a built-in field. Each says
+  why when it fails: no answer, not allowed, gone, which of the name, the key or a
+  choice is taken or refused, or in use by how many items.
+- The core leaves hidden fields out of the details, the orders and the suggestions.
+
+### Library settings (M3)
+
+Designed by `design-gnome-library-settings`, not built
+([core.md](core.md#library-settings)). All of it is of the library being shown.
+
+- Who the person is there: name, role, and whether they may administer, which the
+  shell has already, and whether they are the library's owner, which it gains.
+- Their devices: name, when last seen, which is this one and which is the computer
+  that holds the library; commands to name this device and to remove another. The
+  list follows the library.
+- An add-a-device code for the library shown, kept ready while a screen watches, as
+  sharing keeps one today, and whether one can be made (the library is shared).
+- For an admin: the people (name, role, whether the owner, whether this person,
+  whether they may see sensitive items), a person's devices, and
+  the invites that are waiting (name, role, when each runs out, who made it); that an
+  invite being shown was used, withdrawn or ran out; commands
+  to rename the library, to rename a person, change their role, allow or stop
+  sensitive items, remove them, remove a device of theirs, make an invite (answering
+  with its link and when it runs out, and then who used it) and withdraw one. Each
+  answers once the library has, or says why not: no answer, not allowed any more, a
+  name that is taken or not valid, gone already, an invite used meanwhile, the
+  library not shared.
+- For an admin: how many problems there are, for the sign outside, which the shell
+  holds; the list of them (what the job was doing, the item it was for and its title
+  where the person may see it, when it failed, the library's error, whether it can
+  be tried again); commands to try one again, dismiss one, and dismiss all.
+- On the computer that holds the library, for an admin: the switch of sharing and the
+  addresses, as built. On another device of an admin: the addresses alone.
+
 ### Libraries and pairing
 
 - The paired libraries: name, the address in use and all that are kept, the user and
@@ -2089,7 +2368,7 @@ that would interrupt one.
   for the others' too
   ([windows-screens.md](windows-screens.md#what-this-adds-to-what-the-core-and-the-server-are-asked-for)),
   which is not built.
-- Pairing (Android M2, and Windows by link alone): take a scanned code or a link; **look at it without using it**,
+- Pairing (Android M2; Windows, and GNOME in M3, by link alone): take a scanned code or a link; **look at it without using it**,
   which asks the library (library name, user, role, whether it adds a user or a device,
   when it runs out; the addresses are in the code, the look says which answered, and
   which paired library pairing would replace, if any);
@@ -2105,6 +2384,23 @@ that would interrupt one.
   is on and the screen is watching, an add-a-device code is kept ready (as a link; the
   app draws the QR) with the time it runs out; a new one replaces it when it is used or
   runs out, or when asked for. The screen learns which device used a code.
+
+- Several libraries on a desktop (GNOME M3, designed, not built;
+  [core.md](core.md#libraries-on-gnome)): the libraries are listed, and paired ones
+  shown, before the library on this device has answered; a library whose token cannot
+  be read is told from one whose token is gone, and from one that stopped accepting
+  this device, which stays marked; forgetting needs no token and gives up the files
+  still being added to that library; a link of the device's own library is known as
+  that; and [the upload list](#the-upload-list-gnome-m2) counts each library's files
+  by themselves.
+
+- Moving in (M3, designed, not built; [core.md](core.md#moving-in)): add a file by
+  its address, which is then a row of [the upload list](#the-upload-list-gnome-m2)
+  like any other, with what it has received, its end and its stopping; for an admin
+  on the library's computer, how large an export would be, start one into a folder
+  with or without people and devices, its progress and end, stop it; look at an
+  export, start its import, its progress and end, stop it; and that the library is
+  importing, told to every screen.
 
 ## Findings that bear on this
 

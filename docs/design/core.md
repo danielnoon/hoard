@@ -2709,6 +2709,385 @@ pub enum SlideshowError {
 **What stays in the app:** the rectangles, the picked view, the dividers' drag
 until it ends, the players and their mixing.
 
+### Library settings
+
+Designed for every app by `design-gnome-library-settings` on 2026-12-30
+([interaction.md](interaction.md#library-settings), decisions
+[0206](../decisions/0206-an-admin-sees-a-sign-of-failed-jobs-outside-library-settings.md) to
+[0208](../decisions/0208-every-admin-sees-the-invites-that-are-waiting.md)), and **not
+built**: the signatures below are the design, and the slices that build them may
+change their spelling, not what they hold. GNOME is the first user
+([gnome-screens.md](gnome-screens.md#library-settings)). What it asks of the library
+is in [server.md](server.md#library-settings) and [auth.md](auth.md#the-api).
+Everything here is of the active library and follows a switch as the shell does.
+
+```rust
+pub struct DeviceRow {
+    pub id: i64,
+    pub name: String,
+    /// The device this core runs on.
+    pub is_this: bool,
+    /// The computer that holds the library, which is never removed.
+    pub is_local: bool,
+    pub last_seen_at: Option<i64>,
+}
+
+pub struct PersonRow {
+    pub id: i64,
+    pub name: String,
+    pub role: Role,
+    pub is_owner: bool,
+    pub is_me: bool,
+    pub sensitive_granted: bool,
+}
+
+pub struct InviteRow {
+    pub id: i64,
+    pub name: String,
+    pub role: Role,
+    pub expires_at: i64,
+    pub made_by: String,
+}
+
+pub enum ProblemItem {
+    None,
+    /// `title` is the item's title, or its file's name where it has none.
+    Seen { id: i64, title: String },
+    Hidden,
+    Gone,
+}
+
+pub struct ProblemRow {
+    pub id: i64,
+    pub kind: JobKind, // Probe, Convert, Thumbnails, Purge, Reconcile, Other { name }
+    pub item: ProblemItem,
+    pub failed_at: i64,
+    pub error: String,
+    pub can_retry: bool,
+}
+
+pub enum ListState { Reading, Ready, Failed { reason: LoadFailure } }
+
+pub enum SettingsFailure { NoAnswer, NotAllowed, NameTaken, NameRefused, Gone, Used, NotSharing, NotRetryable, Failed }
+
+#[uniffi::export]
+impl ShellModel {
+    /// The asking person's devices, the local one first. Read when made and again
+    /// at `devices_changed`, a reconnect and a `reset`.
+    pub fn my_devices(&self, observer: Arc<dyn ListObserver>) -> Arc<DeviceList>;
+    /// For someone who may administer: everyone, the owner first, and the invites
+    /// that are waiting. Read again at `people_changed`; an invite is dropped at
+    /// its `expires_at` by the core's clock.
+    pub fn people(&self, observer: Arc<dyn ListObserver>) -> Arc<PeopleList>;
+    /// Read again at `people_changed`.
+    pub fn devices_of(&self, person: i64, observer: Arc<dyn ListObserver>) -> Arc<DeviceList>;
+    /// For an admin on a device that does not hold the library: the addresses of
+    /// `GET /api/sharing`, read again at `sharing_changed`.
+    pub fn sharing_addresses(&self, observer: Arc<dyn ListObserver>) -> Arc<AddressList>;
+    /// The library's failed jobs, the latest to fail first, a page after another
+    /// as `more()` asks; at `problems_changed` it reads again as many as it held.
+    pub fn problems(&self, observer: Arc<dyn ListObserver>) -> Arc<ProblemList>;
+
+    pub async fn rename_library(&self, name: String) -> Result<(), SettingsFailure>;
+    pub async fn rename_person(&self, person: i64, name: String) -> Result<(), SettingsFailure>;
+    pub async fn set_role(&self, person: i64, role: Role) -> Result<(), SettingsFailure>;
+    pub async fn grant_sensitive(&self, person: i64, granted: bool) -> Result<(), SettingsFailure>;
+    pub async fn remove_person(&self, person: i64) -> Result<(), SettingsFailure>;
+    /// `person` is `None` for a device of one's own.
+    pub async fn remove_device(&self, person: Option<i64>, device: i64) -> Result<(), SettingsFailure>;
+    pub async fn make_invite(&self, name: String, role: Role, observer: Arc<dyn InviteObserver>)
+        -> Result<Arc<Invite>, SettingsFailure>;
+    pub async fn withdraw_invite(&self, invite: i64) -> Result<(), SettingsFailure>;
+    pub async fn retry_problem(&self, problem: i64) -> Result<(), SettingsFailure>;
+    pub async fn dismiss_problem(&self, problem: i64) -> Result<(), SettingsFailure>;
+    /// Every problem that had failed by the list's last read (its `as_of`), the
+    /// pages not yet fetched included. Answers how many.
+    pub async fn dismiss_problems(&self) -> Result<u64, SettingsFailure>;
+    /// An add-a-device code for the active library, kept as `SharingModel` keeps
+    /// the bundled library's: made while watched, renewed when used or run out,
+    /// withdrawn when the last listener goes.
+    pub fn device_code(&self) -> Arc<DeviceCodeModel>;
+}
+
+#[uniffi::export]
+impl Invite {
+    pub fn link(&self) -> String;
+    pub fn expires_at(&self) -> i64;
+}
+
+#[uniffi::export(with_foreign)]
+pub trait InviteObserver: Send + Sync {
+    /// The invite was used: the new person's device, by its name.
+    fn on_used(&self, device_name: String);
+    /// It was withdrawn, by any admin, or ran out, unused.
+    fn on_gone(&self, reason: InviteGone); // Withdrawn, Expired
+}
+```
+
+- **`ShellState` gains** `is_owner`, from `me`'s user, and `problem_count`, `None`
+  for someone who may not administer
+  and until read: from `GET /api/me` and each `problems_changed`. `Abilities` are as
+  they are: `administer` is what shows the admin's groups.
+- **Renaming this device** is `rename_this_device`, built
+  ([Bindings](#bindings)); `ShellState`'s `name` follows a `library_changed` by reading
+  `server-info` again, and the library's entry keeps the new name.
+- **Each list** has `state()`, `rows()` and `reload()`, as [a tag list](#tags) has, and
+  tells its observer when either changes. `PeopleList` has `people()` and `invites()`;
+  `ProblemList` has `more()` and `total()`. A list is held by the app while it shows
+  it, and holds a share of the active library's event stream meanwhile.
+- **A command's failure** is one of `SettingsFailure`: `NoAnswer` (may pass),
+  `NotAllowed` (a 403: the person is no admin any more), `NameTaken` and
+  `NameRefused`, `Gone` (the person, device, invite or problem is there no more; a
+  removal of something gone succeeds instead), `Used` (withdrawing an invite that was
+  used meanwhile: the library's `code_used`), `NotSharing` (a code or an invite
+  while the listener is closed), `NotRetryable`, and `Failed`. A command already
+  sent is carried through whatever the app shows next.
+- **`Invite`** holds the link, which the library gives once. The app keeps it until
+  its screen of settings closes, so that it hears of a use after the invite's page
+  was left; dropped, the invite stays waiting in the library, and the observer is
+  told nothing more. The observer hears of a use from `code_used`, and of a
+  withdrawal or the end of its time from `people_changed` and the core's clock. The
+  core does not keep links.
+- **`DeviceCodeModel`** has `SharingModel`'s `code`, `new_code()`, `watch` and
+  `unwatch`, and `can_make`: on the computer that holds the library it is
+  `SharingState`'s `on`, and anywhere else true. A `not_sharing` while that says a
+  code can be made (the listener is open with no address to give) is `CodeView::Failed`.
+  On the
+  computer that holds the library the app shows `SharingModel` for the switch and
+  the addresses, as built, and this for the code; `SharingModel`'s own code goes when
+  `gnome-settings-devices` is built. On another device of an admin the addresses are
+  `GET /api/sharing`'s, read by `sharing_addresses(observer)`, a `ListObserver` list
+  of strings.
+
+### Fields
+
+Designed for every app by `design-gnome-fields` on 2026-12-30
+([interaction.md](interaction.md#fields)), and **not built**. What it asks of the
+library is in [server.md](server.md#managing-fields).
+
+```rust
+pub enum FieldType { Text, Number, Date, Url, Choice, YesNo, Other { name: String } }
+
+pub struct FieldRow {
+    pub id: i64,
+    pub name: String,
+    pub key: String,
+    pub field_type: FieldType,
+}
+
+pub struct ChoiceRow { pub id: i64, pub name: String, pub value_count: u64 }
+
+pub struct FieldDetail {
+    pub row: FieldRow,
+    pub choices: Vec<ChoiceRow>,
+    /// Items with a value: the type changes only at zero.
+    pub value_count: u64,
+}
+
+pub struct NewField { pub name: String, pub key: String, pub field_type: FieldType, pub choices: Vec<String> }
+
+pub enum FieldFailure {
+    NoAnswer, NotAllowed, Gone,
+    NameTaken, KeyTaken, KeyRefused, NameRefused, ChoiceTaken,
+    InUse { items: u64 },
+    Failed,
+}
+
+#[uniffi::export]
+impl ShellModel {
+    /// The custom fields in the library's order and the hidden built-in keys; read
+    /// again at `fields_changed`.
+    pub fn field_list(&self, observer: Arc<dyn ListObserver>) -> Arc<FieldList>;
+    pub async fn field(&self, id: i64) -> Result<FieldDetail, FieldFailure>;
+    /// The key New Field proposes for a name.
+    pub fn key_for(&self, name: String) -> String;
+    pub async fn add_field(&self, field: NewField) -> Result<FieldRow, FieldFailure>;
+    pub async fn rename_field(&self, id: i64, name: String) -> Result<(), FieldFailure>;
+    pub async fn set_field_key(&self, id: i64, key: String) -> Result<(), FieldFailure>;
+    /// `choices` is the first choice or more when the type becomes `Choice`, sent
+    /// with it in one request; empty otherwise.
+    pub async fn set_field_type(&self, id: i64, field_type: FieldType, choices: Vec<String>)
+        -> Result<(), FieldFailure>;
+    /// Before another field, or last.
+    pub async fn move_field(&self, id: i64, before: Option<i64>) -> Result<(), FieldFailure>;
+    /// With `only_unused`, a field that items have a value for is `InUse` and
+    /// stays. A field already gone is deleted: success.
+    pub async fn delete_field(&self, id: i64, only_unused: bool) -> Result<(), FieldFailure>;
+    pub async fn add_choice(&self, field: i64, name: String) -> Result<(), FieldFailure>;
+    pub async fn rename_choice(&self, field: i64, choice: i64, name: String) -> Result<(), FieldFailure>;
+    pub async fn order_choices(&self, field: i64, choices: Vec<i64>) -> Result<(), FieldFailure>;
+    pub async fn remove_choice(&self, field: i64, choice: i64) -> Result<(), FieldFailure>;
+    pub async fn set_hidden(&self, key: String, hidden: bool) -> Result<(), FieldFailure>;
+}
+```
+
+- `FieldList` has `state()`, `rows()`, `hidden()` and `reload()`.
+- **`field(id)`** is read by the app when a field's page opens, and again at each
+  `fields_changed` and after a command of that field is refused. Its counts are as
+  of the read: `delete_field` with `only_unused` and the library's `in_use` are what
+  decide.
+- **`key_for`** lowercases the name and turns each run of characters a query cannot
+  write (`hoard_query::is_valid_key`) into one `_`; takes `-` and `_` off the start
+  and `_` off the end; cuts it to 64 characters and takes `_` off the end again; and
+  gives a result that is a built-in key, a query keyword or a sort word `_field`
+  after it. A name with nothing left gives an empty key. It does not look at the
+  other fields: a key one has is proposed all the same. The library still decides:
+  a key it refuses is `KeyRefused`, one another field has `KeyTaken`.
+- **Which part a refusal is of** comes from the library's `field`
+  ([server.md](server.md#managing-fields)): `name_taken` is `NameTaken`, `KeyTaken`
+  or `ChoiceTaken`, and `invalid_request` `NameRefused` or `KeyRefused`, or `Failed`
+  where it names neither.
+- **Hidden fields are left out by the core**, so each app need not: the details'
+  rows ([Editing an item](#editing-an-item)) and a selection's, the orders a grid
+  offers (`sortable`) and a slideshow's `sorts`, but for the one in force or saved,
+  and the suggestions of keys and values. `sortable` is then what is offered, not
+  what is taken: `set_order` takes any built-in field, hidden or not, so an order
+  remembered for a place is put back on a new grid. A typed
+  query is parsed as before. The details, grids and suggestions already read again
+  at `fields_changed`, and read the hidden list with the fields.
+- **The order** needs nothing new of them: they list custom fields "as `GET
+  /api/fields` orders them", which is no longer by name; `vm-fields` strikes "(by
+  name)" where [Editing an item](#editing-an-item) says it.
+- **`set_hidden`** sends the one key, as `hide` or `show`.
+
+### Libraries on GNOME
+
+Designed by `design-gnome-libraries`
+([gnome-screens.md](gnome-screens.md#libraries)), not built. The paired libraries,
+`look`, `pair`, `switch`, `rename_this_device` and `forget` are built, as `HoardCore`
+is described below, and are what the screens use. Asked beyond them:
+
+- **The core is made without the bundled library's answer** (owner, 2026-12-30).
+  Making `HoardCore` no longer reads the bundled server and no longer fails with
+  `NoAnswer`: the bundled entry is listed first at once, with the name last read (kept
+  in the store directory; the app's name for it until one was) and its role unknown,
+  and is filled in when the server answers. The shell shows the bundled library's
+  connection as it shows any, and the app goes on driving the server's start. Paired
+  libraries, `look` and `pair` work meanwhile.
+- **Tokens are read after the core is made.** Whether each paired library's token is
+  held is read on the core's own thread once `HoardCore` exists, so a store that is
+  slow or waits holds nothing up; until it is known a library is neither
+  `needs_pairing` nor `store_failed`, its client waits for the read, and the result is
+  announced to the listeners.
+- **A store that fails is told apart from a token that is not there.**
+  `SecretStore::get` already answers an error or no value. A `LibraryEntry` gains
+  `store_failed`, true while the last read of its token ended in the store's error,
+  with `needs_pairing` then false; the shell's connection for it ends as
+  `Ended { StoreFailed }`, and `retry_now()` reads the store again. `ConnectionEnd`
+  gains that variant for every app: Android shows it as its page for a library that
+  refuses the connection otherwise, in the slice that adds it.
+- **`forget` reads no token to forget.** With no token to be had (`needs_pairing`,
+  `store_failed`) it forgets without telling the library and answers that it did not.
+- **A library that stopped accepting this device is marked.** `needs_pairing` is
+  also set when a library's connection ends as `DeviceRevoked`, is saved, and stays
+  until that library is paired again.
+- **A link of the bundled library is known.** `CodeLook` gains `this_device`, true
+  when the link's library is the bundled one, and `pair` refuses such a link with
+  `PairingError::OwnLibrary` without using the code.
+- **Adding is counted per library** (owner, 2026-12-30). `UploadRow` gains `library`,
+  the id of the library entry it was added under. `UploadListState` holds a batch for
+  each library with rows in place of the one: its `BatchProgress`, its rows' order
+  and its `busy`. `on_batch_finished` names the library whose batch ended, and
+  `cancel_all` takes a library. Files added to a library join that library's batch
+  and no other's.
+- **Forgetting gives up that library's adds.** `forget(id)` cancels the rows of that
+  library that are not finished and removes all its rows, before the entry goes.
+
+The state of the connection is known for the library shown alone, which with the
+mark above is all these screens show.
+
+### Moving in
+
+Designed by `design-gnome-moving-in`
+([gnome-screens.md](gnome-screens.md#add-from-an-address),
+[server.md](server.md#fetching-from-an-address)), not built.
+
+```rust
+impl UploadQueue {
+    /// Asks the active library to fetch `address`. The row it makes is in the
+    /// list at once.
+    pub fn add_address(&self, address: String, options: AddOptions) -> Result<(), AddressError>;
+}
+
+pub enum AddressError { NoLibrary, NotAnAddress, NotWeb, HasSignIn, TooLong }
+
+/// Why the library did not fetch: a variant of `UploadFailure`, `Fetch { why }`.
+pub enum FetchFailure {
+    Nobody, AdminOnly, NoAnswer { host: String }, Status { host: String, code: u16 },
+    Page, Stalled { host: String }, NoSpace, Redirects, Stopped, Failed,
+}
+
+pub enum TransferPhase { None, Running, Done, Cancelled, Failed }
+
+pub struct TransferState {          // an export's, or an import's
+    pub phase: TransferPhase,
+    pub folder: Option<String>,
+    pub done: u64,
+    pub total: u64,
+    pub failure: Option<TransferFailure>,
+}
+
+pub enum TransferFailure {
+    NoSpace { needed: u64, free: u64 }, FolderRefused, Busy, NotEmpty, NotAnExport,
+    Incomplete, UpdateServer, Stopped, NotAllowed, NoAnswer, Failed { detail: String },
+}
+
+pub struct Estimate { pub items: u64, pub bytes: u64 }
+
+pub struct ExportLook {
+    pub library: String, pub exported_at: i64, pub version: String,
+    pub items: u64, pub bytes: u64, pub people: Option<u32>, pub devices: Option<u32>,
+}
+
+pub struct MovingState { pub export: TransferState, pub import: TransferState }
+
+pub trait MovingListener: Send + Sync { fn on_change(&self, state: MovingState); }
+
+impl MovingModel {                  // HoardCore::moving(), of the bundled library
+    pub fn state(&self) -> MovingState;
+    pub fn watch(&self, listener: Arc<dyn MovingListener>) -> u64;
+    pub fn unwatch(&self, id: u64);
+    pub async fn estimate(&self) -> Result<Estimate, TransferFailure>;
+    pub async fn export(&self, folder: String, people: bool) -> Result<(), TransferFailure>;
+    pub async fn cancel_export(&self) -> Result<(), TransferFailure>;
+    pub async fn look(&self, folder: String) -> Result<ExportLook, TransferFailure>;
+    pub async fn import(&self, folder: String, people: bool) -> Result<(), TransferFailure>;
+    pub async fn cancel_import(&self) -> Result<(), TransferFailure>;
+}
+```
+
+- **A fetch is a row.** `add_address` checks only what the library would refuse at
+  once (the `AddressError`s), sends `POST /api/fetches` and makes an `UploadRow` in
+  the active library's batch ([Libraries on GNOME](#libraries-on-gnome)), whose
+  `name` is the address until the library says the file's, whose `size` may be
+  unknown (`UploadRow::size` becomes an `Option`, and a batch with such a row has no
+  time left), and which carries `address`. `Uploading { sent }` is what it has
+  received, and `Processing` follows the item the fetch names. The row follows the
+  library's `fetches_changed`. Its `Failed` carries `UploadFailure::Fetch`, with
+  `can_retry` true for `NoAnswer`, `Status`, `Stalled`, `NoSpace`, `Stopped` and
+  `Failed`. Cancelling it is the list's cancel; retrying asks for the fetch anew.
+  The library's reasons map: `not_allowed` to `Nobody`, `admin_only`, `no_answer`,
+  `status`, `page`, `stalled`, `no_space`, `redirects`, `stopped` and `failed` to
+  their namesakes, and `refused` to the reason an upload's refusal has.
+- **Fetches outlive the app, and are the person's.** When the list is first watched
+  for a library, and at each `fetches_changed`, the core reads `GET /api/fetches`.
+  A fetch this device did not ask for in this run (one from before a restart, or
+  one the same person asked for on another device) is a row only while it is
+  waiting, fetching or processing; it joins the batch's count, and when it ends it
+  raises no summary of its own and is forgotten by the device that asked. Removing
+  a finished row of this device's forgets it at the library.
+- **`moving()`** answers `SharingError::NotBundled`'s like without a bundled
+  library, and its commands `NotAllowed` to someone who may not administer. Its
+  state follows `export_changed` and `import_changed`. The library's `reason`s map:
+  `no_space`, `folder` to `FolderRefused`, `stopped`, and `failed` to `Failed`.
+- **The shell says when the library is importing**: `ShellConnection` gains
+  `Importing { done, total }`, from `server-info` and `import_changed`, and every
+  other model treats the library as not ready meanwhile. A device that is not on
+  the local socket learns it from `server-info` when a request is answered
+  `importing`, and asks again as it does for a library that does not answer;
+  Android shows it as its page for a library that cannot be reached, in the slice
+  that adds the variant.
+
 ## What stays out
 
 - **Rendering and navigation.** Each UI owns its screens, routes and lifecycle.
@@ -2742,7 +3121,8 @@ until it ends, the players and their mixing.
   that needs a token: socket commands need none. Android's is
   `KeystoreSecretStore`, over the Keystore ([android.md](android.md#platform-pieces)).
   The GNOME app of M2 shows only its bundled library, which needs no token; its store
-  comes in M3, with pairing with another library (issue #72). The Windows app's will be
+  comes in M3, with pairing with another library (issue #72), and is libsecret
+  ([gnome.md](gnome.md#tokens), designed). The Windows app's will be
   Windows Credential Manager ([windows.md](windows.md#tokens)).
 - **A per-device store** for what is kept between uses and is not secret (the place
   last shown, the order chosen per place, recent searches, the list of paired

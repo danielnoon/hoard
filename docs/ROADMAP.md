@@ -99,6 +99,13 @@ in its own session; how many run at once is the owner's call.
 | `gnome-saved-slideshows` | `gnome-slideshows-list`, `gnome-saved-slideshow-page`, `gnome-save-slideshow` | `core-saved-slideshows`, `gnome-slideshows` |
 | `core-slideshow-layouts` | `slideshow-views`, `vm-slideshow-views`, `vm-layout-edit` | `core-saved-slideshows` |
 | `gnome-slideshow-layouts` | `gnome-layout-playing`, `gnome-layout-edit`, `gnome-layout-saved` | `core-slideshow-layouts`, `gnome-saved-slideshows` |
+| `server-library-settings` | `library-people`, `library-problems` | `design-gnome-library`, `backlog-server` |
+| `core-library-settings` | `vm-settings-people`, `vm-settings-problems`, `vm-device-code` | `server-library-settings`, `core-selection` |
+| `gnome-library-settings` | `gnome-settings-dialog`, `gnome-settings-devices`, `gnome-settings-people`, `gnome-settings-problems` | `core-library-settings`, `gnome-selection` |
+| `custom-fields` | `manage-fields`, `vm-fields`, `gnome-fields` | `gnome-library-settings` |
+| `gnome-libraries` | `vm-libraries-desktop`, `gnome-token-store`, `gnome-libraries-window`, `gnome-pairing` | `gnome-library-settings` |
+| `add-address` | `fetch-address`, `vm-fetches`, `gnome-add-address` | `gnome-libraries` |
+| `gnome-export-import` | `vm-moving`, `gnome-export-import` | `server-export`, `gnome-libraries` |
 | `gnome-publishing` | `gnome-icon`, `gnome-metainfo` | nothing |
 | `server-on-windows` | `server-on-windows`, `core-on-windows` | nothing |
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
@@ -167,14 +174,14 @@ Approving it cuts the slices that build it.
   slideshow, each view with a source of its own; how a layout is made and changed, how
   free it is, and what plays sound. Built after slideshows of one view, and may move to
   a later milestone.
-- [ ] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
-  who may see sensitive items, and failed jobs. Takes issue #41.
-- [ ] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
+- [x] `design-gnome-library-settings`: the library's name, users, roles, invites, devices,
+  who may see sensitive items, and failed jobs. Designs issue #41, which `library-problems` closes.
+- [x] `design-gnome-fields` (after `design-gnome-library-settings`): defining custom fields,
   and hiding built-in ones. Takes issue #49.
-- [ ] `design-gnome-libraries` (after `design-gnome-library-settings`): pairing the desktop
+- [x] `design-gnome-libraries` (after `design-gnome-library-settings`): pairing the desktop
   with other libraries, switching between them, and where their tokens are kept. Takes
   issue #72.
-- [ ] `design-gnome-moving-in` (after `design-gnome-library-settings`): adding by URL and
+- [x] `design-gnome-moving-in` (after `design-gnome-library-settings`): adding by URL and
   its limits, and the screens of export, import and the wtag import.
 
 Built from `design-gnome-selection`
@@ -602,6 +609,135 @@ after everything above, and free to move to a later milestone
   `gnome-save-slideshow`): a saved slideshow's page with Views and the picture of
   the layout, Edit Layout… from the page, and Save Slideshow… for several views.
 
+Built from `design-gnome-library-settings`
+([interaction.md](design/interaction.md#library-settings),
+[gnome-screens.md](design/gnome-screens.md#library-settings)), approved on 2026-12-30:
+
+- [ ] `library-people` (large): `PATCH /api/library` with the name kept in the
+  library, `GET /api/invites` and `DELETE /api/invites/{id}` for any admin, and the
+  notices `people_changed`, `devices_changed` and `library_changed`
+  ([server.md](design/server.md#library-settings)). Large for notices sent by what a
+  stream's holder may do, asked again for each stream, which is a security check.
+- [ ] `library-problems` (large; after `library-people`): `GET /api/problems`, retrying,
+  dismissing one and all, forgetting after 30 days, `problem_count` in `me`,
+  `problems_changed`, and a retried `thumbnails` announcing its item. Large for a
+  retry that races the runner and a job's own recovery. Closes issue #41.
+- [ ] `vm-settings-people` (medium; after `library-people`): the lists of one's own
+  devices, of people with the invites that are waiting and of a person's devices, and
+  their commands with `SettingsFailure`, `rename_library` with the name following
+  `library_changed`, and `is_owner` in the shell's state
+  ([core.md](design/core.md#library-settings)); their commands in the developer
+  client.
+- [ ] `vm-settings-problems` (medium; after `vm-settings-people` and
+  `library-problems`): the list of problems, its commands, `problem_count` in the
+  shell's state, and a grid asking again for the thumbnail of an item a notice
+  names.
+- [ ] `vm-device-code` (medium; after `vm-settings-people`): the add-a-device code of
+  the active library, and an admin's read of the addresses from another device.
+- [ ] `gnome-settings-dialog` (large; after `vm-settings-people`): Library Settings and
+  the ways to it, the library's name, You, and Your Devices with renaming this device
+  and removing another. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of a preferences
+  dialog with pushed pages, and comes back to the owner where the design does not
+  hold.
+- [ ] `gnome-settings-devices` (medium; after `gnome-settings-dialog` and
+  `vm-device-code`): the Sharing group and the Add a Device page; the dialog Share
+  With Other Devices goes, and the menu's item and Preferences' row open Library
+  Settings.
+- [ ] `gnome-settings-people` (medium; after `gnome-settings-devices`): People, a
+  person's page with its questions, Invite Someone and the invites that are waiting.
+- [ ] `gnome-settings-problems` (medium; after `gnome-settings-dialog` and
+  `vm-settings-problems`): the Problems page and the sign on the main menu.
+
+Built from `design-gnome-fields`
+([interaction.md](design/interaction.md#fields),
+[gnome-screens.md](design/gnome-screens.md#fields)), approved on 2026-12-30, one track
+through the server, the core and the app:
+
+- [ ] `manage-fields` (medium): the order of fields with `before`, `order_choices`,
+  `GET /api/fields/{id}` with its counts, `items` in `in_use`, `if_unused`, `field` in
+  a refusal, and the hidden built-in fields
+  ([server.md](design/server.md#managing-fields)). Whichever of this and `export` is
+  built second makes the export carry the order and the hidden list. Closes issue
+  #49.
+- [ ] `vm-fields` (medium; after `manage-fields`): the list of fields and its
+  commands, `key_for`, and hidden fields left out of the details, the orders and the
+  suggestions ([core.md](design/core.md#fields)), the suggested values of
+  `vm-suggest-values` included, whichever of the two is built second; their commands
+  in the developer client.
+- [ ] `gnome-fields` (large; after `vm-fields` and `gnome-settings-people`): the
+  Fields group and page, a field's page and New Field, reordering fields and
+  choices, Delete Field. Large because it first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of rows dragged
+  inside a preferences group, and comes back to the owner where the design does not
+  hold.
+
+Built from `design-gnome-libraries`
+([interaction.md](design/interaction.md#several-libraries),
+[gnome-screens.md](design/gnome-screens.md#libraries)), approved on 2026-12-30, one
+track through the core and the app:
+
+- [ ] `vm-libraries-desktop` (large): everything
+  [core.md](design/core.md#libraries-on-gnome) asks: the core made without the bundled
+  library's answer, tokens read after it is made, a store that fails told apart from
+  a missing token, forgetting without a token, the mark on a library that stopped
+  accepting the device, a link of the bundled library, adding counted per library,
+  and forgetting giving up a library's adds; their commands in the developer client;
+  the GNOME app made to start its core this way, and the Android app's page for
+  `StoreFailed`. Large because forgetting races the upload worker and the core's
+  start changes under every app.
+- [ ] `gnome-token-store` (large; after `vm-libraries-desktop`): `KeyringSecretStore`
+  over libsecret ([gnome.md](design/gnome.md#tokens),
+  [decision 0210](decisions/0210-the-gnome-app-keeps-device-tokens-with-libsecret.md)),
+  with its build dependencies and its tests against a stand-in Secret Service. Large
+  because it holds the tokens, and because it first shows, with a throwaway Flatpak
+  as the spikes of 2026-12-06 did, that a token written inside the sandbox is read
+  back after a restart and what a locked keyring answers, and comes back to the
+  owner if either is not as designed. Closes issue #72.
+- [ ] `gnome-libraries-window` (medium; after `gnome-token-store`): the library
+  button and its list, switching, a paired library's states, adding per library in
+  the sidebar's foot, the toast and the list, what Preferences and closing do with
+  a paired library, and the network's change told to the core. Tried with a library
+  paired through the developer client's commands until `gnome-pairing` is built.
+- [ ] `gnome-pairing` (medium; after `gnome-libraries-window`): Libraries in the main
+  menu and its dialog, pairing with a link and each of its failures, a library's
+  page with this computer's name and Forget, and `hoard://pair` opened from another
+  app ([gnome.md](design/gnome.md#pairing-links)).
+
+Built from `design-gnome-moving-in`
+([interaction.md](design/interaction.md#adding-from-an-address),
+[gnome-screens.md](design/gnome-screens.md#add-from-an-address) and
+[its Export and Import](design/gnome-screens.md#export-and-import)), approved on
+2026-12-30, two tracks. The export, the import and the wtag tool themselves are
+`server-export`'s (below, with what needs no such design), whose `export` and
+`import` also answer the app. Track `add-address`:
+
+- [ ] `fetch-address` (large): `POST`, `GET` and `DELETE /api/fetches`, the `fetch`
+  job and `fetches_changed` ([server.md](design/server.md#fetching-from-an-address)).
+  Large for the check of which addresses are fetched for whom
+  ([decision 0211](decisions/0211-the-library-fetches-private-addresses-only-for-an-admin.md)),
+  a security check: the server's own interfaces, resolved addresses, redirects, and
+  the connection made only to an address that was judged. It first puts to the owner
+  the server's TLS library, its certificate roots and a resolver whose answer can be
+  pinned (issue #31).
+- [ ] `vm-fetches` (medium; after `fetch-address`): `add_address` and a fetch as a
+  row of the upload list, restored from the library
+  ([core.md](design/core.md#moving-in)); its command in the developer client.
+- [ ] `gnome-add-address` (medium; after `vm-fetches`): Add From an Address, a
+  fetch's row and its failures, a pasted or dropped address, and a fetch in the
+  closing question.
+
+Track `gnome-export-import`:
+
+- [ ] `vm-moving` (medium): `moving()` with export and import, and the shell's
+  `Importing`, with Android's page for it ([core.md](design/core.md#moving-in));
+  their commands in the developer client.
+- [ ] `gnome-export-import` (medium; after `vm-moving`): the Export and Import group
+  and pages, the window's importing page, and Import a Library… on an empty
+  library's page. It first confirms what
+  [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of a folder the
+  system's chooser gave the app.
+
 What needs no such design:
 
 - [ ] `gnome-icon` (extra large; a design slice): the app's icon, in the shapes the Flatpak,
@@ -609,13 +745,20 @@ What needs no such design:
   which `backlog-android` leaves alone. Takes issue #46.
 - [ ] `gnome-metainfo` (medium; after `gnome-icon`): the Flatpak's AppStream metainfo, so
   that a software centre shows the app properly. Takes issue #126.
-- [ ] `export` (medium): the server writes a library out as
-  [server.md](design/server.md#export) describes, from its command line.
+- [ ] `export` (large): the server writes a library out as
+  [server.md](design/server.md#export) describes, from its command line and, for the
+  app, over the local socket
+  ([Export and import from the app](design/server.md#export-and-import-from-the-app)).
+  Large because it copies a library that is in use: one read of the database, and
+  files held against a purge meanwhile.
 - [ ] `import` (large; after `export`): a server takes in an export, users and device
-  enrolments included when they were exported. Large for the enrolments, which are a
+  enrolments included when they were exported, into an empty library only, from its
+  command line and over the local socket, the library answering nothing else
+  meanwhile. Large for the enrolments, which are a
   security check.
 - [ ] `wtag-import` (medium; after `import`): the tool that brings a wtag library in, as
-  [server.md](design/server.md#wtag-import) describes. Takes issue #42: it is built if
+  [server.md](design/server.md#wtag-import) describes. The Flatpak ships it as a second
+  command. Takes issue #42: it is built if
   two heavy kinds of job do compete, and closed if not.
 
 ### Windows basic

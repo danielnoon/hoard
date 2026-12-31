@@ -834,6 +834,178 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <ol><li>A layout is shares of the page, so it plays in any window as it was made.</li>
   <li>Under 500 sp a view's options are a sheet from the bottom, and the toolbar drops its count.</li></ol>
 </section>
+<section><h3>GNOME: Library Settings, its first page<small>gnome/settings-library.html</small></h3>
+<div class="pic"><img src="gnome/settings-library.png" alt="GNOME: Library Settings, its first page" loading="lazy"></div>
+<ol><li>An <code>AdwPreferencesDialog</code> from the main menu, of the library being shown. Everything deeper is a page pushed onto it.</li>
+  <li>The library's name: an entry with an apply button for an admin.</li>
+  <li>Who the person is here: name and role. For an admin the row opens their own page.</li>
+  <li>The devices paired as this person. This one can be renamed, another removed; the last row adds one.</li>
+  <li>Sharing, for an admin: the switch, on the computer that holds the library, and the addresses.</li>
+  <li>People, for an admin: everyone in the library, the owner first. A row opens the person's page.</li>
+  <li>Problems, for an admin: how many of the library's jobs failed; the row opens the list.</li>
+  <li>Invite… makes a new person.</li>
+  <li>An invite that is waiting, seen by every admin, with Withdraw.</li>
+  <li>Someone who is not an admin sees the name without an entry, who they are, and their own devices. Nothing else is there.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, a person&#x27;s page<small>gnome/settings-person.html</small></h3>
+<div class="pic"><img src="gnome/settings-person.png" alt="GNOME: Library Settings, a person&#x27;s page" loading="lazy"></div>
+<ol><li>Pushed from People, with the dialog's back button, and titled with the person's name.</li>
+  <li>Their name. A name someone else has is refused in the row.</li>
+  <li>Their role. Choosing another changes it at once.</li>
+  <li>Whether they may see sensitive items. They still turn them on for each device, in that app's own settings.</li>
+  <li>Their devices, each with Remove Device.</li>
+  <li>Remove From Library…, absent for the owner and on one's own page.</li>
+  <li>The library's owner is always an admin: the role is shown, not offered. The computer that holds the library is never removed.</li>
+  <li>Removing a person asks, saying how many devices stop working. It has no undo.</li>
+  <li>Removing a device asks too.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, inviting someone<small>gnome/settings-invite.html</small></h3>
+<div class="pic"><img src="gnome/settings-invite.png" alt="GNOME: Library Settings, inviting someone" loading="lazy"></div>
+<ol><li>A name and a role, then Create Invite. A name someone in the library has is refused in the row.</li>
+  <li>The invite as a code to scan and a link to copy. It works once, for 24 hours. The link is shown only now.</li>
+  <li>Going back leaves the invite waiting, listed under People to every admin, where it can be withdrawn.</li>
+  <li>When the person joins while the page shows, it says so and with which device.</li>
+  <li>A code needs the library shared. The owner turns sharing on from here.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, devices and sharing<small>gnome/settings-devices.html</small></h3>
+<div class="pic"><img src="gnome/settings-devices.png" alt="GNOME: Library Settings, devices and sharing" loading="lazy"></div>
+<ol><li>This device, which can be renamed.</li>
+  <li>When the library last heard from a device, by the day.</li>
+  <li>Remove Device, on any other device. It asks first.</li>
+  <li>Add a Device pushes its page.</li>
+  <li>The page M2's dialog held: a code as a QR code and a link, kept fresh, and a toast naming the device that used it.</li>
+  <li>With sharing off there is no code: the page says so, with the button that turns sharing on. Only the owner, at the library's computer, sees this.</li>
+  <li>Sharing, as M2's dialog had it: the switch, and a row for each address.</li>
+  <li>Anywhere else an admin sees the addresses and no switch: turning sharing off from here would cut this device off.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, problems<small>gnome/settings-problems.html</small></h3>
+<div class="pic"><img src="gnome/settings-problems.png" alt="GNOME: Library Settings, problems" loading="lazy"></div>
+<ol><li>A job that failed for good: what it was doing, the item it was for, and when. An item the person does not see, or that is gone, is not named.</li>
+  <li>Try Again, where running the job again can still help, and Dismiss. A file the library refused is gone with its item: Dismiss alone.</li>
+  <li>Opened, a row shows the error in the library's own words, with Copy.</li>
+  <li>Dismiss All forgets every problem. The library forgets one by itself after 30 days.</li>
+  <li>Nothing has failed.</li>
+  <li>While the library holds a problem, an admin sees a dot on the main menu's button and the count beside Library Settings.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings in a narrow window<small>gnome/settings-narrow.html</small></h3>
+<div class="pic"><img src="gnome/settings-narrow.png" alt="GNOME: Library Settings in a narrow window" loading="lazy"></div>
+<ol><li>In a narrow window the dialog fills the window and scrolls; rows keep their shape.</li>
+  <li>Questions are sheets from the bottom.</li>
+  <li>The code keeps its size, which 360 sp holds.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, the Fields page<small>gnome/fields-page.html</small></h3>
+<div class="pic"><img src="gnome/fields-page.png" alt="GNOME: Library Settings, the Fields page" loading="lazy"></div>
+<ol><li>The built-in fields a library may hide, each with a switch. A hidden field leaves the details, the orders and the suggestions on every device; its values are kept.</li>
+  <li>The custom fields, in the order the admin gave them. A row opens the field's page.</li>
+  <li>New… makes a field.</li>
+  <li>A row's handle, drawn here as three dots. With the keyboard, Ctrl+Shift+Up and Down move the row.</li>
+  <li>Dragged, a row lifts and the others part. The order is saved as the row is dropped, and every list of fields follows it.</li>
+  <li>For an admin the first page of Library Settings has a Fields row, saying how many custom fields there are and how many built-in ones are hidden.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, a field&#x27;s page<small>gnome/fields-one.html</small></h3>
+<div class="pic"><img src="gnome/fields-one.png" alt="GNOME: Library Settings, a field&#x27;s page" loading="lazy"></div>
+<ol><li>New Field is a field's page with Add Field at its foot. Nothing is saved until it is used.</li>
+  <li>The field's name, shown in the details.</li>
+  <li>Its name in searches. It follows the name as that is typed, until it is edited by hand; the line under the group shows a search that uses it.</li>
+  <li>The type: Text, Number, Date, Web address, Single choice, or Yes or no.</li>
+  <li>Once items have a value, the type is shown and not offered, with how many.</li>
+  <li>A choice field's choices: each renamed in its row, moved by its handle, removed by its button; Add Choice adds a row.</li>
+  <li>Delete Field… deletes at once a field no item has a value for.</li>
+  <li>Otherwise it asks, saying how many items lose a value. It has no undo.</li>
+  <li>Removing a choice that items have is refused, saying how many.</li></ol>
+</section>
+<section><h3>GNOME: Fields in a narrow window<small>gnome/fields-narrow.html</small></h3>
+<div class="pic"><img src="gnome/fields-narrow.png" alt="GNOME: Fields in a narrow window" loading="lazy"></div>
+<ol><li>The page fills the window with the rest of Library Settings and scrolls.</li>
+  <li>A field's page keeps its rows; the handles stay, and the keys move a row where there is no pointer.</li></ol>
+</section>
+<section><h3>GNOME: Libraries, the library button<small>gnome/libraries-switch.html</small></h3>
+<div class="pic"><img src="gnome/libraries-switch.png" alt="GNOME: Libraries, the library button" loading="lazy"></div>
+<ol><li>The sidebar's header names the library shown, as a button. The app's own library is always there and always first.</li>
+  <li>It lists the libraries this computer can show.</li>
+  <li>Each has who this computer is there under its name: On This Computer, or the person and their role.</li>
+  <li>A library whose pairing was lost says so.</li>
+  <li>The one shown has a check mark. Choosing another shows it where it was left.</li>
+  <li>Pair with Another Library… takes a pairing link.</li>
+  <li>Manage Libraries opens the Libraries dialog, which the main menu has too.</li>
+  <li>Files being added to one library go on while another is shown. The line at the sidebar's foot names that library, and a click shows it.</li></ol>
+</section>
+<section><h3>GNOME: Libraries, pairing with a link<small>gnome/libraries-pair.html</small></h3>
+<div class="pic"><img src="gnome/libraries-pair.png" alt="GNOME: Libraries, pairing with a link" loading="lazy"></div>
+<ol><li>Pairing asks for a link. One opened in another app arrives here already filled in and continued.</li>
+  <li>Paste puts the clipboard's link in. A Hoard link on the clipboard when the dialog opens is there already.</li>
+  <li>Continue asks the library what the link carries. That uses nothing up.</li>
+  <li>What the library answered: its name, the address that answered, and who this computer will be there.</li>
+  <li>The name the library lists this computer under, filled in with the computer's own.</li>
+  <li>Pair uses the link. The window then shows the new library.</li>
+  <li>When this computer is paired with that library already, pairing again replaces that.</li>
+  <li>What goes wrong is said under the link, which stays. When nothing answered, the link is not used up and Try Again can succeed.</li></ol>
+</section>
+<section><h3>GNOME: Libraries, the dialog<small>gnome/libraries-manage.html</small></h3>
+<div class="pic"><img src="gnome/libraries-manage.png" alt="GNOME: Libraries, the dialog" loading="lazy"></div>
+<ol><li>The Libraries dialog, from Manage Libraries and from the main menu.</li>
+  <li>A row for each library, as the library button lists them. A paired one opens its page; the one on this computer has nothing to manage here.</li>
+  <li>Pair with Another Library… opens pairing.</li>
+  <li>A paired library's page.</li>
+  <li>Who this computer is signed in as there.</li>
+  <li>The address in use. A library with several lists them all when the row is opened, the one in use marked.</li>
+  <li>The name that library has for this computer. Changing it saves it to the library.</li>
+  <li>A library that lost its pairing offers Pair Again… in the name's place.</li>
+  <li>Forget This Library… ends the pairing.</li>
+  <li>It asks first. The library is told to stop accepting this computer; nothing in it is deleted.</li></ol>
+</section>
+<section><h3>GNOME: Libraries, a paired library&#x27;s states<small>gnome/libraries-states.html</small></h3>
+<div class="pic"><img src="gnome/libraries-states.png" alt="GNOME: Libraries, a paired library&#x27;s states" loading="lazy"></div>
+<ol><li>A paired library is on another computer. Nothing shows for the first second, then this.</li>
+  <li>When nothing answers, the page says where it asked. Hoard goes on trying; Try Again tries at once. The library button stays in reach.</li>
+  <li>With a grid on screen, the grid stays under a banner until the library answers.</li>
+  <li>A library that stopped accepting this computer offers pairing again and forgetting.</li>
+  <li>So does one whose token this computer has lost.</li>
+  <li>A keyring that is locked or cannot be read is said as that: the pairing is not lost. The mockup's icon stands in for the keyring's.</li></ol>
+</section>
+<section><h3>GNOME: Libraries in a narrow window<small>gnome/libraries-narrow.html</small></h3>
+<div class="pic"><img src="gnome/libraries-narrow.png" alt="GNOME: Libraries in a narrow window" loading="lazy"></div>
+<ol><li>Under 700 sp the sidebar slides over the grid, and the library button is at its head as in a wide window.</li>
+  <li>The Libraries dialog fills a narrow window. Pairing rises from the bottom as a sheet; it is drawn here at the window's full height.</li></ol>
+</section>
+<section><h3>GNOME: Adding from an address<small>gnome/moving-address.html</small></h3>
+<div class="pic"><img src="gnome/moving-address.png" alt="GNOME: Adding from an address" loading="lazy"></div>
+<ol><li>Add From an Address…, in the add menu, asks for one address.</li>
+  <li>The address of one file. One on the clipboard is filled in; Paste puts it in.</li>
+  <li>Tags and collections for the new item, as Add With Options offers them.</li>
+  <li>Add closes the dialog. The library fetches the file, from where the library is.</li>
+  <li>What the library would refuse at once is said here, and nothing is sent.</li>
+  <li>A fetch is a row like a file's: what has arrived, of how much when the address says, and a button that stops it.</li>
+  <li>A fetch that fails says why, with Try Again where that can help. An address on the home network is fetched only for an admin.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, export<small>gnome/moving-export.html</small></h3>
+<div class="pic"><img src="gnome/moving-export.png" alt="GNOME: Library Settings, export" loading="lazy"></div>
+<ol><li>For an admin, in the app on the library's computer, Library Settings ends with Export and Import.</li>
+  <li>Import is offered only to a new, empty library.</li>
+  <li>What an export will hold: the whole library, unencrypted.</li>
+  <li>The folder it is written into, chosen with the system's chooser.</li>
+  <li>People and devices are left out unless this is on: with them, whoever has the export can act as them.</li>
+  <li>Export starts it.</li>
+  <li>While it runs the page shows how far it is. Hoard can be used meanwhile; Cancel removes what was written.</li>
+  <li>When it ends a toast, or a notification with the window closed, leads to the folder.</li>
+  <li>What stops an export is said above the button.</li></ol>
+</section>
+<section><h3>GNOME: Library Settings, import<small>gnome/moving-import.html</small></h3>
+<div class="pic"><img src="gnome/moving-import.png" alt="GNOME: Library Settings, import" loading="lazy"></div>
+<ol><li>Import asks for an export's folder.</li>
+  <li>What the export says of itself is shown before anything is taken.</li>
+  <li>An export that has people and devices can bring them.</li>
+  <li>Import starts it. The library takes the export's name, tags, collections and fields.</li>
+  <li>A folder that cannot be imported is said as that.</li>
+  <li>While an import runs the window shows it in place of the library, and nothing else is done.</li>
+  <li>Stopping an import empties the library again, and asks first.</li>
+  <li>A new, empty library's first page leads to Import too.</li></ol>
+</section>
+<section><h3>GNOME: Moving in, in a narrow window<small>gnome/moving-narrow.html</small></h3>
+<div class="pic"><img src="gnome/moving-narrow.png" alt="GNOME: Moving in, in a narrow window" loading="lazy"></div>
+<ol><li>Add From an Address rises from the bottom as a sheet; it is drawn here by itself.</li>
+  <li>Export and Import are pages of Library Settings and fill the window with it.</li></ol>
+</section>
 <h2 id="android">Android</h2>
 <section class="phone"><h3>Android: pairing with a library<small>android/pairing.html</small></h3>
 <div class="pic"><img src="android/pairing.png" alt="Android: pairing with a library" loading="lazy"></div>

@@ -893,8 +893,11 @@ impl Selected {
 10. **Everything means the grid as it was last read.** `selected()` of "everything"
     takes the grid's place or search, its sort and the snapshot of its last first read
     that answered, and for a
-    smart collection the query the grid was read by, so what the last reload brought
-    in is named and what was added since is not. While a new order has not answered, they
+    smart collection the query the items of that read were read by, which the range
+    says (`GridRange.query`) and never the one the collection's own read answered, which
+    another device may have changed in between; so what the last reload brought
+    in is named and what was added since is not. A library too old to say the query
+    is named without one, which it refuses. While a new order has not answered, they
     are the old order's, which names the same items. It is `None` until the grid has been
     read once, a collection's kind and query included.
 

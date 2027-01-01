@@ -583,6 +583,7 @@ impl World {
                 .collect(),
             orders: None,
             unseen: None,
+            query: None,
         };
         let asked = (read.generation, read.departures);
         let early = |notice: &Notice| notice.untold && notice.at <= computed.at;
@@ -1624,6 +1625,7 @@ fn an_item_that_comes_back_elsewhere_may_have_changed_the_grid() {
         tiles,
         orders: None,
         unseen: None,
+        query: None,
     };
     let read = world.reads.iter().find(|read| read.page == 0);
     let asked = read.map(|read| (read.generation, read.departures));
@@ -1801,6 +1803,7 @@ fn a_reload_under_a_viewer_keeps_the_departed_and_a_new_order_or_search_forgets_
         tiles: vec![tile(9)],
         orders: None,
         unseen: None,
+        query: None,
     };
     data.search_answered(job.seq, SearchOutcome::Found(read, answer));
     assert!(departed(data).is_empty());
@@ -1844,6 +1847,7 @@ fn a_departed_item_past_a_shortened_end_moves_up_to_it() {
                 .collect(),
             orders: None,
             unseen: None,
+            query: None,
         };
         let asked = (world.data.generation, *departures);
         world.data.answered(asked, ListKind::Items, 0, Ok(answer));
@@ -1895,6 +1899,7 @@ fn a_departed_item_the_library_has_again_is_departed_no_more() {
                         tiles: list[from..to].iter().map(|n| tile(*n)).collect(),
                         orders: None,
                         unseen: None,
+                        query: None,
                     };
                     let asked = (world.data.generation, departures);
                     world
@@ -1962,6 +1967,7 @@ fn the_pages_read_before_a_departed_item_was_found_again_are_read_again() {
                 tiles: (offset..to).map(|n| tile(n as usize)).collect(),
                 orders: None,
                 unseen: None,
+                query: None,
             };
             let asked = (data.generation, departures);
             data.answered(asked, ListKind::Items, page, Ok(answer));
@@ -1984,6 +1990,7 @@ fn the_pages_read_before_a_departed_item_was_found_again_are_read_again() {
         tiles: (0..99).map(tile).collect(),
         orders: None,
         unseen: None,
+        query: None,
     };
     let asked = (world.data.generation, departures);
     world.data.answered(asked, ListKind::Items, 0, Ok(answer));
@@ -2276,6 +2283,7 @@ fn an_item_that_only_moved_departs_from_nothing_and_may_have_changed_the_grid() 
             tiles: list[..100].iter().map(|n| tile(*n)).collect(),
             orders: None,
             unseen: None,
+            query: None,
         };
         let asked = (1, departures);
         (world.data).answered(asked, ListKind::Items, 0, Ok(answer));

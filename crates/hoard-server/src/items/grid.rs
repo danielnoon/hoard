@@ -390,6 +390,7 @@ pub fn grid(
         until,
         items: vec![],
         unseen: None,
+        query: None,
     };
     // No snapshot: the place is empty.
     let Some(until) = until else {

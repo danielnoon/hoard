@@ -1076,6 +1076,56 @@ async fn too_many_items_and_a_collection_of_another_query_change_nothing() {
 }
 
 #[tokio::test]
+async fn everything_of_a_smart_collection_is_of_the_query_its_items_were_read_by() {
+    let harness = filled(Harness::local_only(0).await, 10).await;
+    let owner = harness.owner();
+    let query = |text: &str| SmartQuery {
+        query: text.into(),
+        sort: None,
+    };
+    let red = NewCollection {
+        name: "Red".into(),
+        parent: None,
+        smart: Some(query("title:red")),
+    };
+    let red = owner.make_collection(red).await.unwrap().id;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.core.shell();
+    // Without the event of the change, by which the grid would read again by itself.
+    let _opens = desktop.gate.hold_opens();
+    // The items are answered, and the collection is read only after another device has
+    // changed its query.
+    let path = format!("/api/collections/{}", red.0);
+    let held = desktop.gate.hold(HttpMethod::Get, &path, At::Send);
+    let place = Place::Collection { id: red.0 };
+    let grid = desktop.core.grid(place, 0, TextUnits::Utf8).unwrap();
+    // A grid with tiles shown reads its items without waiting for its collection.
+    grid.show(0, 20);
+    until("the items are counted", || {
+        grid.state().item_count.is_some()
+    })
+    .await;
+    held.reached(1).await;
+    let other = hoard_api::CollectionChange {
+        query: Some("title:blue".into()),
+        ..Default::default()
+    };
+    owner.change_collection(red, other).await.unwrap();
+    held.open();
+    until("the collection is read", || {
+        grid.state().collection_kind.is_some()
+    })
+    .await;
+
+    grid.select_all();
+    let selected = grid.selected().unwrap();
+    let answer = trashing(&shell, selected).await;
+    assert_eq!(answer, Err(StateError::ResultChanged));
+    assert!(trashed(&harness).await.is_empty());
+    harness.stop().await;
+}
+
+#[tokio::test]
 async fn a_grid_shows_the_change_at_its_answer_and_under_a_viewer_catches_up_after_it() {
     const COUNT: u64 = 300;
     let harness = filled(Harness::local_only(0).await, COUNT).await;

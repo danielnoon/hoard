@@ -68,6 +68,8 @@ pub(in crate::grid) struct World {
     pub(in crate::grid) reads: Vec<(u64, Job)>,
     /// The ranges asked for and not answered.
     pub(in crate::grid) ranges: Vec<Weak<RangeRead>>,
+    /// The query a smart collection's items are read by.
+    query: Option<String>,
 }
 
 impl World {
@@ -77,6 +79,11 @@ impl World {
 
     /// `data` over `count` items, whose first pages are loaded.
     fn of(data: Data, count: usize) -> World {
+        World::read_by(data, count, None)
+    }
+
+    /// As [`World::of`], the items read by a smart collection's `query`.
+    fn read_by(data: Data, count: usize, query: Option<String>) -> World {
         let mut world = World {
             data,
             items: (0..count).collect(),
@@ -84,6 +91,7 @@ impl World {
             run: Vec::new(),
             reads: Vec::new(),
             ranges: Vec::new(),
+            query,
         };
         world.show(0);
         world
@@ -147,6 +155,7 @@ impl World {
                 .collect(),
             orders: Some((sort, "added:desc".into())),
             unseen: None,
+            query: self.query.clone(),
         };
         let first = generation == self.data.generation && !self.data.items.learned;
         let asked = (generation, departures);
@@ -786,17 +795,27 @@ fn everything_is_of_the_grid_as_it_was_last_read_through_a_new_order() {
 }
 
 #[test]
-fn everything_of_a_smart_collection_waits_for_the_query_it_is_read_by() {
-    let mut world = World::of(Data::new(Place::Collection { id: 4 }, None), 300);
-    world.land_all();
+fn everything_of_a_smart_collection_is_named_with_the_query_its_items_were_read_by() {
+    let smart = ShellCollectionKind::Smart;
+    let place = || Data::new(Place::Collection { id: 4 }, None);
+    let read_by = Some("title:red".to_owned());
+    let other = Some("title:blue".to_owned());
+
+    // The items answer, and then the collection, whose query another device has changed.
+    let mut world = World::read_by(place(), 300, read_by.clone());
     world.data.select_all();
     // Its items were read, and not what kind it is.
     assert!(world.data.selected().is_none());
-    let smart = ShellCollectionKind::Smart;
-    (world.data).learn_collection(smart, Some("title:red".into()));
+    (world.data).learn_collection(smart, other.clone());
     world.data.note_everything();
-    let read = everything(&world.data).unwrap();
-    assert_eq!(read.query.as_deref(), Some("title:red"));
+    assert_eq!(everything(&world.data).unwrap().query, read_by);
+
+    // The other order.
+    let mut data = place();
+    data.learn_collection(smart, other);
+    let mut world = World::read_by(data, 300, read_by.clone());
+    world.data.select_all();
+    assert_eq!(everything(&world.data).unwrap().query, read_by);
 }
 
 /// A library whose requests the test sees as they come, and answers one by one.
@@ -920,6 +939,7 @@ fn a_new_search_ends_the_selection_and_a_new_order_does_not() {
             tiles: (0..9).map(|n| tile(n, false)).collect(),
             orders: None,
             unseen: None,
+            query: None,
         };
         data.search_answered(job.seq, SearchOutcome::Found(read, answer));
     };

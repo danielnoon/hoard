@@ -101,6 +101,8 @@ pub(super) struct AskedOf {
     pub search: Option<SearchRead>,
     pub sort: Option<String>,
     pub until: Option<i64>,
+    /// A smart collection's query, by which the items were read.
+    pub query: Option<String>,
 }
 
 /// What "everything" names: a grid as it was last read.
@@ -285,6 +287,7 @@ impl RangeReader {
             search,
             sort,
             until,
+            query: _,
         } = of;
         if let Some(read) = search {
             let query = SearchQuery {
@@ -1003,7 +1006,7 @@ impl Data {
         };
         self.everything_of = of.until.map(|until| EverythingOf {
             search: of.search.clone(),
-            query: self.saved_query.clone(),
+            query: of.query.clone(),
             sort: of.sort.clone(),
             until,
         });

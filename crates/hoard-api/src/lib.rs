@@ -320,6 +320,9 @@ pub struct GridRange {
     /// ready, that they do not see. Left out everywhere else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen: Option<bool>,
+    /// A smart collection's query, by which its items were read; left out everywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
 }
 
 /// What a range answers when it is asked for its IDs alone (`only=ids`).

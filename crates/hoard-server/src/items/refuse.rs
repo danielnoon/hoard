@@ -110,8 +110,8 @@ pub struct RefusedPages {
 }
 
 impl RefusedPages {
-    /// What announces it, naming `device`, the one that committed `item` or added the page: the item's
-    /// refusal alone when it went whole, else one notice a page.
+    /// What announces it, naming `device`, the one that committed `item` or added the page:
+    /// the item's refusal alone when it went whole, else one notice a page.
     pub fn notices(&self, item: ItemId, device: Option<i64>) -> Vec<Notice> {
         let hidden = self.sensitive;
         if let Some(reason) = self.item {

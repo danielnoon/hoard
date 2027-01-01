@@ -117,9 +117,10 @@ built, except a sound's embedded cover, which the probe saves today as the item'
 - A page holds at most a number of versions the library sets, not under 32, and an
   item at most a number of attachments, not under 100.
 
-Reshaping, designed by `design-gnome-pages` on 2026-12-28 and not built
+Reshaping, designed by `design-gnome-pages` on 2026-12-28
 ([interaction.md](interaction.md#an-item-of-several-pages),
-[server.md](server.md#pages)):
+[server.md](server.md#pages)). In the library, adding pages and the most pages an item
+holds are built; the rest is not:
 
 - **An item's pages are put in any order.** The item's kind, and the fields it takes
   from its first page (media type, size, width, height, duration), follow the page
@@ -494,7 +495,7 @@ changes by hand ([decision
   media, or that the server cannot read or convert, never becomes ready: it is refused
   and removed ([server.md](server.md#from-a-file-to-a-ready-item)). Becoming ready is
   not an edit: the changed date and changed by stay.
-- A page added to an item that is already ready (M3, designed and not built) is
+- A page added to an item that is already ready is
   judged as a new file is, and is [pending](#adding-and-reshaping) meanwhile: the item
   stays ready and shows as it did, and the page joins when it is ready or never, if
   its file is refused. A version added to a page is pending the same way

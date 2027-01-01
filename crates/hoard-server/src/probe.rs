@@ -6,8 +6,8 @@
 //! ([`crate::formats`]): a page whose file is neither in it nor convertible, or that it
 //! cannot read, is refused by itself, deleted with the blobs nothing else names and
 //! announced; the item is refused when no page is left, and when the probe itself fails for
-//! good and no page is pending. For the pages left the probe sets a version's kind, media type, width, height and duration, overriding
-//! what the commit guessed, and fills the item's content date, title, description, artist
+//! good and no page is pending. For the pages left the probe sets a version's kind, media
+//! type, width, height and duration, overriding what the commit guessed, and fills the item's content date, title, description, artist
 //! and rating where they are empty, from the first of those pages' default version: a picture's,
 //! an animation's or a video's from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
 //! fills its album too. A new sound's embedded cover becomes the item's `cover`
@@ -326,7 +326,8 @@ impl Job for Probe {
     }
 }
 
-/// Refuses `pages` of a processing item, or a pending page of any, each for its reason: deletes them in one write,
+/// Refuses `pages` of a processing item, or a pending page of any, each for its reason:
+/// deletes them in one write,
 /// and the item when none is left, with the `blobs` rows nothing else names, keeping their
 /// refusals, then removes those blobs' files and thumbnails, holding the store's `Removal`
 /// from before the write until they are gone, and publishes a `page_refused` a page, or

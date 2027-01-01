@@ -380,6 +380,7 @@ matter here; [server.md](server.md#http-api) has the rest.
 | `GET /api/items/{id}/files/{blob}` | `view` | One of the item's files, byte for byte, with single-range requests; `HEAD` too ([server.md](server.md#media)) |
 | `GET /api/items/{id}/files/{blob}/thumbnails/{size}` | `view` | The thumbnail made from the file, `image/avif`, `size` 256 or 512; `not_found` for an item that has none, and for a processing item until it is made |
 | `GET /api/items/{id}/pages/{page}` | `view` | What became of a page: `{"state"}`, `pending` or `joined`; 410 with `not_media` or `not_convertible` for one refused in the last 30 days; `not_found` for an item the caller may not see ([server.md](server.md#pages)) |
+| `POST /api/items/{id}/pages` | `edit_items` | Adds finished uploads of the caller's to an item as pages, each pending until it is ready; 201 with `{pages}`, their IDs. Needs `reshape` as well. `invalid_request` for an item in the Trash, `too_many_pages`, `upload_expired`, `upload_incomplete` ([server.md](server.md#pages)) |
 | `GET /api/tags?text=` | `view` | The tags anywhere in the tree with a name or alias that matches the text ([server.md](server.md#managing-tags)) |
 | `PATCH /api/tags` | `manage_tags` | Moves several tags under a parent, or puts them back where they were |
 | `POST /api/tags/merge` | `manage_tags` | Merges tags into another, over every item that carries one, those the caller does not see included ([server.md](server.md#managing-tags)) |

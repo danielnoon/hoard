@@ -54,7 +54,7 @@ screenshot:
       changed. Select the items again.", nothing changed, and the grid reloaded.
 - [x] Out of the mode, one item's actions, toasts, Undo and questions are as before.
 
-- [x] CI's run on the pull request passes.
+- [ ] CI's run on the pull request passes.
 
 ## Out of scope
 

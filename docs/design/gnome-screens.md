@@ -2850,9 +2850,10 @@ answered after that says what it did without a button.
 
 Built (`item_states.rs`, `selection_actions.rs`, `action_bar.rs`, `grid/tile.rs`,
 `grid/tile_menu.rs`, `viewer/`): the entries, the tile's badge and the viewer's mark,
-the toasts and the failures. More Actions holds these entries
-alone so far, and is there while one of them is offered. The tile tells a screen reader
-"Sensitive". Seen under a nested compositor; the selection's two cases of
+the toasts, which lose their button or go as sensitive items stop showing, and the
+failures. More Actions holds these entries alone so far, and is there while one of them
+is offered. The tile tells a screen reader "Sensitive". Seen under a nested compositor;
+the selection's two cases of
 [More items than have an Undo](#more-items-than-have-an-undo) by their tests alone.
 
 ### Combining
@@ -6248,7 +6249,9 @@ one page, without search.
   (`PATCH /api/me/device`); when it has answered, every grid reloads and the sidebar's
   counts follow, since they now hold other items. The switch shows what the library
   holds: while it waits it is unavailable, and a change that fails puts it back and
-  says "Couldn't change whether sensitive items are shown" in a toast.
+  says "Couldn't change whether sensitive items are shown" in a toast. The app keeps
+  what is on its way, so a dialog closed and opened again meanwhile shows the switch
+  unavailable, at what was asked.
 - Granting is an admin's, on [a person's page](#a-persons-page) of Library Settings.
   Until that is built nothing in the app grants. The library's owner is granted from the
   start ([auth.md](auth.md#sensitive-items), [decision

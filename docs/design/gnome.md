@@ -270,7 +270,8 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
   it. Opening it asks the portal, so that a permission changed in Settings shows. Show
   Sensitive Items is the core's (`ShellModel::show_sensitive`) and is drawn from its
-  state, unavailable from a press until a state says the value asked for. Flipping Run in Background stores it (turning it off also turns Start at Login
+  state, unavailable from a press until a state says the value asked for; the app holds
+  that, not the dialog. Flipping Run in Background stores it (turning it off also turns Start at Login
   off) and asks the portal again; flipping Start at Login stores it and asks, and turns it
   off again if the answer to that latest flip does not grant `autostart` and it is still
   on; an answer to an earlier flip changes nothing.
@@ -1025,7 +1026,7 @@ Trash, restoring and deleting for good (`gnome-selection-actions`;
   stay in this sense (`add_progress`), so that another toast does not take its Cancel.
 - **The bar** (`action_bar.rs`) is the content's bottom bar, shown by
   `Content::refresh_selecting` with what `item_states::offered` gives the run, the role,
-  whether sensitive items are shown here (`Sight`) and what is known of the items,
+  whether sensitive items show here and what is known of the items,
   which the tile's menu and the keys use too. Its More Actions is a `GtkMenuButton`
   that opens upwards.
 - **Sending** (`selection_actions.rs`). `SelectionActions` takes the `Selected` from the

@@ -183,7 +183,6 @@ pub fn key_actions(
         }
     } else {
         // No key marks sensitive.
-        // No key marks sensitive.
         state_actions(state, abilities, false, run)
     }
 }

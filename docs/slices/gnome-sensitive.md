@@ -139,37 +139,16 @@ orchestrator and not the implementer.
 
 main (d6aa4676) is merged in; this track's decision 0212 is now 0213.
 
-Steps 1 to 10 are done: `cargo test -p hoard-gnome` (709) and clippy are clean, and each flow of
-"Seen in the real app" was driven under a nested compositor on 2027-01-01. The scripts are in
-`/tmp/claude-1000/s/819548084022/scratchpad/sensitive` (`env.sh`, `start.sh`, `stop.sh`, `drive.py`,
-`waittoast.py`), the screenshots in its `shots/`. "Another device" withdrawing the grant was
-`hoard-dev` over the local socket, not a second paired device.
+Steps 1 to 10 are built, and then the replanned round (decision 0215, and the first review's findings):
+`cargo test -p hoard-gnome` (712) and clippy are clean. Seen again under the nested compositor on 2027-01-01: no
+mark offered with the switch off or without the grant; a standing mark toast taken down by the switch and by the
+grant, another action's left; mark and Undo from a tile, the viewer and a selection; Preferences closed and opened
+during a pending change. The scripts are in `/tmp/claude-1000/s/819548084022/scratchpad/sensitive`, this round's
+screenshots in its `shots2/`, the first round's in `shots/`. The grant was withdrawn by `hoard-dev` over the local
+socket, not from a second paired device.
 
-The independent review has run once (2027-01-01); its findings are in "Next step". Its two on a hide overtaken by the
-switch went with decision 0215. All 79 screenshots were compared with the checks by the orchestrator.
+The independent review ran once (2027-01-01), before the round above, which holds what came of its findings.
 
 ## Next step
 
-One round for the implementer. Nothing in the core, the server or Android's code changes (generated strings aside).
-
-1. **The pivot.** Remove `Change::HideAsSensitive`, `StateActions::hide_as_sensitive`, `StateChangeAsked`'s one,
-   the action and its menu entries, `sensitive_question` in both files, their strings and tests, and whatever only they
-   used (dimming, `leaves`, the viewer's advance, the `BeyondUndo` exception). `Sight` becomes a plain "sensitive
-   items show here" (`sensitive_granted` and `shows_sensitive`), false until a state says so. `offered` gives neither
-   mark without it, whatever `Acted` holds. `ask_first` stays only if something else still needs it under that name.
-2. **Toasts.** When the value goes from true to false, a standing toast of a mark, of one item or a selection, that has a button is
-   taken down; a mark answered while it is false gets its toast without a button, a failure without Try Again. Ctrl+Z
-   then finds nothing of it. Other actions' toasts stay. Where toasts are decided, a pure function with a test.
-3. **The switch's pending change** is lost when Preferences is closed and opened again while the library has not
-   answered: keep what is pending with the app, not the dialog, so the row opens unavailable and at the value asked for. Test.
-4. **`Acted::read`** can clear the mask early after a mark and a quick Undo: clear only once its command has been
-   answered and the item read says what was asked. Test the sequence mark, Undo, an old read, a new read.
-5. **The Trash row's end** (`GridPage::show_row`, `!unseen && count`) becomes a pure function; test 0 and 214 items with and
-   without hidden ones.
-6. **Which question a selection asks** (`SelectionActions::act`) becomes a pure function; test `TooMany`, delete for good,
-   `BeyondUndo` and none, for each action.
-7. **See again**, with the scripts in the scratch directory: the checks "Not seeing them", the switch taking a toast down,
-   one mark and unmark from a tile, the viewer and a selection with Undo, and Preferences closed and opened during a pending change. Stop
-   every process started.
-8. **Documents**: gnome-screens.md "Marking sensitive" and gnome.md (`Sight`, and whatever describes the removed parts)
-   say what is then built.
+The orchestrator's: push, CI, review.

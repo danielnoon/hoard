@@ -16,29 +16,29 @@ collections.
 Each test is against a real `hoard-server`, in `crates/hoard-core/tests/tag_lists.rs`,
 unless it says otherwise.
 
-- [ ] A list of the top level, and one of a tag's children, become `Ready` with every row
+- [x] A list of the top level, and one of a tag's children, become `Ready` with every row
   in the library's order: name, aliases, `item_count` (a tag beneath counted),
   `has_children`, an empty `path` and no `matched_alias`.
-- [ ] A list of more than 500 tags is read whole, in pages of one snapshot (the requests
+- [x] A list of more than 500 tags is read whole, in pages of one snapshot (the requests
   show `offset=500` with an `until`), and the listener is told `Ready` only once it is.
-- [ ] A search finds tags anywhere in the tree by name and by alias, each with its path,
+- [x] A search finds tags anywhere in the tree by name and by alias, each with its path,
   and `matched_alias` only where the alias matched and the name did not. Blank text, and
   text over 128 characters, are `Ready` with no rows.
-- [ ] A tag made, renamed, moved and deleted by another client reaches a list with no call
+- [x] A tag made, renamed, moved and deleted by another client reaches a list with no call
   to `reload`, and the state stays `Ready` meanwhile.
-- [ ] Notices that come while a read is out cost one read more, not one each.
-- [ ] Tagging an item reads nothing again; `reload` then brings the new count.
-- [ ] A first read that gets no answer is `Failed { NoAnswer }` with no rows; `reload` takes
+- [x] Notices that come while a read is out cost one read more, not one each.
+- [x] Tagging an item reads nothing again; `reload` then brings the new count.
+- [x] A first read that gets no answer is `Failed { NoAnswer }` with no rows; `reload` takes
   it to `Reading`, then `Ready`. A later read that fails leaves the rows as they were and
   says `Failed`.
-- [ ] A list whose parent is deleted becomes `Failed { Gone }` with no rows.
-- [ ] A list reads again when the event stream connects again, so that what changed
+- [x] A list whose parent is deleted becomes `Failed { Gone }` with no rows.
+- [x] A list reads again when the event stream connects again, so that what changed
   meanwhile is in it.
-- [ ] Dropping the list stops it: its share of the stream is let go.
-- [ ] `tag_list` and `tag_search` with no library are `ShellError::NoLibrary`.
-- [ ] `Abilities` has `manage_tags` and `arrange_collections`: unit test over
+- [x] Dropping the list stops it: its share of the stream is let go.
+- [x] `tag_list` and `tag_search` with no library are `ShellError::NoLibrary`.
+- [x] `Abilities` has `manage_tags` and `arrange_collections`: unit test over
   `Abilities::of`, and the admin's and viewer's in `tests/shell.rs`.
-- [ ] `hoard-dev tags --text` prints the tags a text finds. It was built by `manage-tags`:
+- [x] `hoard-dev tags --text` prints the tags a text finds. It was built by `manage-tags`:
   nothing to build; shown by its `--help` and the client test that covers `text`.
 
 ## Out of scope
@@ -123,10 +123,13 @@ unless it says otherwise.
 
 ## State
 
-Built, 2027-01-01: every step of the plan, with `tests/tag_lists.rs` (11 tests) and
-`tests/shell.rs` passing and clippy clean on `hoard-core`. `hoard-gnome`'s and
-Android's literals are changed and not built here; CI builds them.
+Built, 2027-01-01 (fe0ddf14). Step 1 of `finish-slice`: every check shown by
+`cargo test -p hoard-core --test tag_lists` (11 passed), `--test shell` and
+`capabilities_make_the_abilities`; no client test sent `text` before, the search test now
+does. Step 2: CI runs on fe0ddf14. Step 3: done; the one file the plan does not list is a
+test's literal of `Abilities` in `hoard-gnome`'s `place_row.rs`. Step 4: done, with
+decision 0214. Step 5: the review is out.
 
 ## Next step
 
-The orchestrator pushes, reads CI and reviews.
+Sort the review's findings.

@@ -1653,7 +1653,8 @@ pub enum TagError {
   not found does; an app that did it shows another place first.
 
 **The tag manager in Back.** It has no grid, so it is not a place, and the history is
-the app's: an app makes the manager a stop in it, and calls `keep_last_shown` with the
+the app's ([decision 0214](../decisions/0214-back-is-kept-by-the-app-not-the-core.md)): an
+app makes the manager a stop in it, and calls `keep_last_shown` with the
 top level of Tags for it. The core has nothing for it. What the manager shows (the rows
 open, the selection, the scroll) is the app's too.
 

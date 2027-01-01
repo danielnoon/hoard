@@ -299,8 +299,9 @@ slices, which start from these. What it asks of the library and of the core is i
   0113](../decisions/0113-a-plain-click-toggles-a-tile-while-items-are-selected.md)).
   While it lasts, a plain click or tap on a tile selects it or takes it out again, the
   screen says how many are selected, and the actions are within reach. A click does not
-  open an item meanwhile; an app keeps another way to look at one. The mode can hold
-  nothing selected, and then offers nothing to do but select.
+  open an item meanwhile; an app keeps another way to look at one. The mode can
+  begin with nothing selected, by a button that begins it, and then offers nothing to do
+  but select.
 - **What it is made of.** Items, not positions: either the items picked, or
   **everything in the result** less the items taken out again, which is what Select All
   makes ([decision 0108](../decisions/0108-a-selection-is-made-of-items.md)). So an
@@ -316,8 +317,9 @@ slices, which start from these. What it asks of the library and of the core is i
   changes: the message afterwards gives the number changed.
 - **It lasts** through a reload, the grid's own or the person's, through a new order,
   a new tile size and a resized window, and under a viewer opened from it.
-- **It ends** when the mode is left, when an action of the table below is taken, with
-  a new search (its text or its scope), and with leaving the place. An
+- **It ends** when the mode is left, when the last selected item is taken out again
+  ([decision 0212](../decisions/0212-selecting-ends-with-the-last-item-taken-out.md)), when
+  an action of the table below is taken, with a new search (its text or its scope), and with leaving the place. An
   [edit](#edits-over-a-selection) does not end it. Nothing asks first: a selection is
   cheap to make again, and nothing was done.
 - **An item this device takes out of the result by acting on that one item** (moved

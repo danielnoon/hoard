@@ -2381,7 +2381,7 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
 |---|---|
 | Ctrl+click a tile | It is selected |
 | Shift+click a tile | Every tile from the focused one to it is selected |
-| Drag from between the tiles, or from beside or beneath them | A rubber band: every tile it touches is selected ([selection](mockups/gnome/selection.png) (6)) |
+| Drag from between the tiles, or from beside or beneath them | A rubber band: every tile it covers enough of is selected ([selection](mockups/gnome/selection.png) (6)) |
 | Space | The focused tile is selected |
 | Shift with an arrow, Home, End, Page Up or Page Down | The tiles the focus passes are selected |
 | Ctrl+A | Everything in the grid is selected |
@@ -2394,7 +2394,10 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
   folder tile is selected among its own kind
   ([Selecting collections](#selecting-collections)), and what this section says of a
   folder tile holds for it while items are selected.
-- **It ends** with Escape, with Cancel in the header, when an action of the action
+- **It ends** with Escape, with Cancel in the header, when the last selected tile is taken
+  out again, by a click, Space or the viewer's taking its item out of the grid
+  ([decision 0212](../decisions/0212-selecting-ends-with-the-last-item-taken-out.md); begun
+  by Select Items, the mode waits for the first tile), when an action of the action
   bar or of a selected tile's menu is taken (an
   [edit in the details](#the-details-of-a-selection) does not end it, nor does
   [playing the selection](#starting-one)), with a
@@ -2459,7 +2462,7 @@ The content header shows these and nothing else
 |---|---|
 | Select a tile, or take it out again | A click or a tap; Ctrl+click; Space on the focused tile |
 | Select from the focused tile to this one | Shift+click |
-| Select what a rubber band touches | A drag that begins off the tiles |
+| Select what a rubber band covers | A drag that begins off the tiles |
 | Move the focus without selecting | Arrow keys, Home, End, Page Up, Page Down |
 | Select what the focus passes | Shift with those keys |
 | Select everything | Ctrl+A; Select All |
@@ -2480,9 +2483,11 @@ The content header shows these and nothing else
   passed over.
 - **The rubber band** is the grid view's own (`enable-rubberband`), and scrolls the
   grid when it reaches an edge. It begins only where there is no tile: in a gap, in
-  the margin, or beneath the last row. The wells of the tiles it touches are tinted as
-  it goes, and they get their marks when it is released (owner, 2026-12-31); one that
-  touched nothing does not begin the mode. A drag that begins on a tile does nothing here,
+  the margin, or beneath the last row. It takes a tile when it
+  covers at least a fifth of the tile's width and a fifth of its height, so that a tile it
+  only brushes is left (owner, 2027-01-01). The wells of the tiles it takes, and no others,
+  are tinted as it goes, and they get their marks when it is released (owner, 2026-12-31);
+  one that took nothing does not begin the mode. A drag that begins on a tile does nothing here,
   and is kept for [dragging](#dragging), which selects the tile and carries the
   selection. A
   touch screen has no rubber band: a drag there scrolls.

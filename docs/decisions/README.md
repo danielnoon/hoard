@@ -253,3 +253,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0209](0209-a-hidden-built-in-field-keeps-its-values.md) | A hidden built-in field keeps its values | Accepted |
 | [0210](0210-the-gnome-app-keeps-device-tokens-with-libsecret.md) | The GNOME app keeps device tokens with libsecret | Accepted |
 | [0211](0211-the-library-fetches-private-addresses-only-for-an-admin.md) | The library fetches private addresses only for an admin | Accepted |
+| [0212](0212-selecting-ends-with-the-last-item-taken-out.md) | Selecting ends when the last selected item is taken out again | Accepted |

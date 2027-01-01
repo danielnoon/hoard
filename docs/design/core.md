@@ -716,7 +716,7 @@ search it shows.
 pub struct GridState {
     // …
     /// `None` while nothing is being selected. `Some` with a count of 0 is the mode
-    /// with nothing selected yet.
+    /// begun with nothing selected yet.
     pub selection: Option<SelectionState>,
     /// In the Trash, for someone who may empty it: it holds items hidden from them.
     pub unseen: bool,
@@ -773,7 +773,8 @@ impl GridModel {
     /// selection if there is none. Positions are the grid's own; folder tiles among
     /// them are passed over.
     pub fn select(&self, first: u64, last: u64, selected: bool);
-    /// Selects the tile if it is not selected, and takes it out if it is.
+    /// Selects the tile if it is not selected, and takes it out if it is. Taking out the
+    /// last one ends the selection.
     pub fn toggle(&self, position: u64);
     /// Selects everything in the result.
     pub fn select_all(&self);
@@ -872,8 +873,10 @@ impl Selected {
    from a loaded tile, or whose tile has loaded since, and they agree, and
    `SomeOrUnknown` otherwise. A tile read again brings its item's value up to date.
 7. **It lasts** through a reload, whoever asked for it, a new order, and a viewer
-   opened and closed over the grid. It ends with `end_selecting`, with a new search
-   text or scope, with the end of a search, and when the model is dropped. One begun while
+   opened and closed over the grid. It ends with `end_selecting`, when a call that takes
+   items out (`toggle`, `select`) or rule 9 leaves a `count` of 0
+   ([decision 0212](../decisions/0212-selecting-ends-with-the-last-item-taken-out.md)), with a
+   new search text or scope, with the end of a search, and when the model is dropped. One begun while
    a new search's first read is out is of the items still shown, and ends when the
    results take their place.
 8. **Its size** is `TooMany` for a set of more IDs than a request can name

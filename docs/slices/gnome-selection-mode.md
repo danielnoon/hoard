@@ -55,6 +55,15 @@ and key events (step 8), each with a screenshot:
 - [x] Every point of "Not confirmed" about selecting that this slice meets is written down as
       confirmed, or as found otherwise, with the date.
 
+Added by the owner's feedback, 2027-01-01 (step 11), with tests and a screenshot of each that shows:
+
+- [ ] A rubber band takes a tile from 20% of its width and 20% of its height and not under, on
+      either axis alone neither; what is tinted while it goes is what is selected on release, also
+      after the grid scrolled under it.
+- [ ] Taking out the last selected item, by a click, Ctrl+click or Space, ends the mode, with the
+      focus on its tile; so does moving the only selected item to the Trash from the viewer. Select
+      Items begins with nothing selected and stays. After Select All, taking out every tile ends it.
+
 - [ ] CI's run on the pull request passes.
 
 ## Out of scope
@@ -65,7 +74,7 @@ and key events (step 8), each with a screenshot:
 - The sensitive badge and marking: `gnome-sensitive`. F9, Ctrl+T, Details and the pane:
   `gnome-selection-details`; F9 keeps toggling the narrow sidebar until then.
 - Selecting collections: `gnome-select-collections`. Dragging a tile: `gnome-collections-drag`.
-- Any change to `hoard-core` or the server.
+- Any change to the server, or to `hoard-core` but step 11's.
 
 ## Plan
 
@@ -183,6 +192,25 @@ What GTK 4.24.1's source says (read 2026-12-31: `gtklistbase.c`, `gtkgridview.c`
     is not yet; what GTK does (above) goes in gnome-screens.md's "Findings this rests on"; the
     selecting entry of "Not confirmed" keeps only what is still unconfirmed.
 
+11. **The owner's feedback** (2027-01-01).
+   - *The mode's end*, in `crates/hoard-core/src/grid/selection.rs`: `toggle`, `select` with
+     `selected` false, and `leave_selection` end the selection when they changed it and its `count`
+     is then 0 (rule 7 of core.md). `begin_selecting`, a call that changed nothing and a range given
+     up do not. `version` goes on rising. Model and property tests there follow the rule. GNOME
+     follows by `follow_selection` and `refresh_selecting`; the focus stays on the tile. The second
+     press of a double-click on the only selected tile does not open it.
+   - *The rubber band*, in `grid/selection.rs` and `grid/view.rs`. GTK's own stays: its gesture, its
+     drawing, its scrolling at an edge. What it swept is narrowed by a pure function that takes the
+     band's rectangle, the tiles' geometry (one tile's place and position, the width and height of a tile, the gaps,
+     the columns) and a list position, and says whether the band covers at least 0.2 of the
+     tile on each axis. The band's rectangle is the bounds, in the view, of the view's child whose CSS
+     name is `rubberband`; GTK allocates it whole, the part scrolled away included, and it is still there
+     when `set_selection` is called. Rows off the screen are found by arithmetic, all tiles being of one
+     size. The tint is no longer `:active`'s: while that child exists a tick callback puts a class on the
+     tiles the same function takes, and takes it off when the band goes. Released, what is tinted
+     is what is selected.
+   - gnome-screens.md's "Findings this rests on" and gnome.md's "Selection" follow.
+
 ## Decisions made here
 
 - A double-click while selecting toggles once; tiles under a rubber band get their mark on
@@ -192,6 +220,10 @@ What GTK 4.24.1's source says (read 2026-12-31: `gtklistbase.c`, `gtkgridview.c`
   exists: a smart collection's range answers the query it was read by (owner, 2026-12-31).
 - The development copy may be shown on the owner's desktop after each slice, by the
   orchestrator and not the implementer (owner, 2026-12-31).
+- A rubber band takes a tile it covers a fifth of on each axis, and taking out the last selected
+  item ends the mode (owner, 2027-01-01, after trying the development copy): gnome-screens.md,
+  interaction.md, core.md, decision 0212.
+
 ## State
 
 Built, 2026-12-31: steps 1 to 10. The crate's tests pass and the mode was seen under a
@@ -212,10 +244,8 @@ Fix round after the review, 2026-12-31: its three items are done (the drag thres
 as doubles, the second press claimed for the primary button alone, the two passages of
 gnome-screens.md). The crate's tests and clippy pass; not run again in the app.
 
+CI passed on 918c4954. The owner tried the development copy on 2027-01-01: step 11 comes from it.
+
 ## Next step
 
-CI on the pushed head, then close.
-
-Not fixed here: a selection begun while a search is still being answered ends when the results
-arrive (a choice of behaviour: an issue); a touch drag in a grid too short to scroll may start a
-rubber band (unverified, needs a touch screen: an issue).
+The implementer builds step 11. Then CI, a review of its diff, the development copy again, and close.

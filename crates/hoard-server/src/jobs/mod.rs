@@ -167,6 +167,11 @@ impl Failure {
         self.reason == Reason::Permanent
     }
 
+    /// Whether the job gave up because the server is stopping ([`Failure::stopped`]).
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.reason == Reason::Stopped
+    }
+
     /// The job gave up because the server is stopping ([`Context::is_stopping`]). It
     /// goes back to the queue and the attempt does not count. Returned when the server is
     /// not stopping, it is a failure to retry.

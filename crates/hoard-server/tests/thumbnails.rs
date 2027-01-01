@@ -1,4 +1,4 @@
-//! The `thumbnails` job through the API: a committed file's first page gets AVIF
+//! The `thumbnails` job through the API: every page of a committed item gets AVIF
 //! thumbnails of 256 and 512 px (docs/design/server.md#derivatives). The media is made at
 //! test time with `ffmpeg`, which these tests need; ffprobe and ffmpeg read the results.
 
@@ -216,7 +216,7 @@ async fn probed(server: &TestServer) {
         .expect("the job finished");
 }
 
-/// The thumbnails of the blob the item's first page holds, if made: (256, 512).
+/// The thumbnail files of `blob`, if made: (256, 512).
 fn thumbnail_files(server: &TestServer, blob: &str) -> [PathBuf; 2] {
     let hex = blob.strip_prefix("b3:").expect("a b3 blob");
     let dir = server
@@ -752,4 +752,124 @@ async fn a_second_item_whose_first_page_shares_a_blob_is_announced_too() {
             "device": device,
         })
     );
+}
+
+/// Commits `files` as the pages of one item, waits for its jobs, and returns its ID and
+/// each page's default version's blob.
+async fn committed_pages(server: &TestServer, files: &[&[u8]]) -> (String, Vec<String>) {
+    let mut uploads = Vec::new();
+    for bytes in files {
+        uploads.push(upload(server, bytes, &[]).await);
+    }
+    let reply = commit_body(server, json!({"uploads": uploads})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    probed(server).await;
+    let item = server.get(&format!("/api/items/{id}")).await.json();
+    assert_eq!(item["processing"], false, "{item}");
+    let blobs = item["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["versions"][0]["blob"].as_str().unwrap().to_owned())
+        .collect();
+    (id, blobs)
+}
+
+/// The status the API answers for each size of `blob`'s thumbnail of `item`.
+async fn served(server: &TestServer, item: &str, blob: &str) -> [u16; 2] {
+    let mut statuses = [0; 2];
+    for (status, size) in statuses.iter_mut().zip([256, 512]) {
+        *status = server
+            .get(&format!("/api/items/{item}/files/{blob}/thumbnails/{size}"))
+            .await
+            .status;
+    }
+    statuses
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_page_of_an_item_gets_both_sizes() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let (first, second, third) = (
+        png(&dir, "1.png", "64x48"),
+        png(&dir, "2.png", "48x64"),
+        png(&dir, "3.png", "64x64"),
+    );
+    let (id, blobs) = committed_pages(&server, &[&first, &second, &third]).await;
+    assert_eq!(blobs.len(), 3);
+    for blob in &blobs {
+        assert_eq!(served(&server, &id, blob).await, [200, 200], "{blob}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_with_no_picture_leaves_the_other_pages_their_thumbnails() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let sound = make(
+        &dir,
+        "p.ogg",
+        &["-f", "lavfi", "-i", "sine=d=1", "-c:a", "libvorbis"],
+    );
+    let (first, third) = (png(&dir, "1.png", "64x48"), png(&dir, "3.png", "48x64"));
+    let (id, blobs) = committed_pages(&server, &[&first, &sound, &third]).await;
+    assert_eq!(served(&server, &id, &blobs[0]).await, [200, 200]);
+    assert_eq!(served(&server, &id, &blobs[1]).await, [404, 404]);
+    assert_eq!(served(&server, &id, &blobs[2]).await, [200, 200]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_converted_page_gets_its_thumbnails_whichever_page_it_is() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let first = png(&dir, "1.png", "64x48");
+    // A TIFF becomes a PNG, whose picture the thumbnails are made of.
+    let tiff = make(
+        &dir,
+        "2.tiff",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=1:duration=1",
+            "-frames:v",
+            "1",
+        ],
+    );
+    // AC-3 becomes Opus, which carries no picture: the original's cover is used.
+    png(&dir, "cover.png", "300x300");
+    let cover = dir.path().join("cover.png");
+    let sound = make(
+        &dir,
+        "3.m4a",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-i",
+            cover.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            "ac3",
+            "-c:v",
+            "png",
+            "-disposition:v",
+            "attached_pic",
+        ],
+    );
+    let (id, blobs) = committed_pages(&server, &[&first, &tiff, &sound]).await;
+    let item = server.get(&format!("/api/items/{id}")).await.json();
+    for page in [1, 2] {
+        let versions = item["pages"][page]["versions"].as_array().unwrap();
+        assert_eq!(versions.len(), 2, "converted: {item}");
+    }
+    for blob in &blobs {
+        assert_eq!(served(&server, &id, blob).await, [200, 200], "{blob}");
+    }
 }

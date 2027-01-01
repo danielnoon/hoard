@@ -98,8 +98,9 @@ library already holds included, and refuses to make an item of more than
 
 ## State
 
-Approved by the owner, 2027-01-01.
+Approved by the owner, 2027-01-01. Step 1 is done: the job makes every page's thumbnails,
+with its tests (`tests/thumbnails.rs`, the module's tests).
 
 ## Next step
 
-Step 1, test first.
+Step 2, test first.

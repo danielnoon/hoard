@@ -371,7 +371,7 @@ fn apply(
 
 /// Queues the background jobs of a new item, each a line, in the write that makes the
 /// item: the probe, which reads its files and judges them, and whose ending write queues
-/// what its findings call for (the thumbnails of the first page). The item is ready once
+/// what its findings call for (the thumbnails of every page). The item is ready once
 /// those have ended, and its notice names `device`, the one that committed the item.
 pub fn enqueue_jobs(
     tx: &Transaction<'_>,

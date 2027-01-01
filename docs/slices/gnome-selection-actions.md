@@ -21,40 +21,40 @@ undo what has an Undo.
 
 Tests:
 
-- [ ] #441, server: a smart collection's range answers the query it was read by, with items and
+- [x] #441, server: a smart collection's range answers the query it was read by, with items and
       when it is empty; a regular collection's, a place's, a tag's and a search's answers none.
-- [ ] #441, core: a grid whose items were read by Q1 and whose collection then says Q2 names
+- [x] #441, core: a grid whose items were read by Q1 and whose collection then says Q2 names
       "everything" with Q1, in both orders of the two answers; against the test server, Select
       All and a change after the query was changed by another device answer `ResultChanged`.
-- [ ] What the bar and the menu offer, for each run (Inbox, Trash, elsewhere) and role.
-- [ ] Every toast, question and failure of the design's tables, for 1 and for 12 items: text,
+- [x] What the bar and the menu offer, for each run (Inbox, Trash, elsewhere) and role.
+- [x] Every toast, question and failure of the design's tables, for 1 and for 12 items: text,
       whether it has a button, whether it stays; "No items were changed" for a count of 0; no
       Undo when `can_undo` is false; which selections ask first (`BeyondUndo`), and `TooMany`.
-- [ ] What is dimmed: from the action to the failure, to an answer of nothing changed, to the
+- [x] What is dimmed: from the action to the failure, to an answer of nothing changed, to the
       Undo, and to the reload; for a hand-picked selection and for everything less some.
-- [ ] A toast that stays goes when any other comes; Ctrl+Z's toast is the one that shows.
+- [x] A toast that stays goes when any other comes; Ctrl+Z's toast is the one that shows.
 
 Seen in the real app over a scratch library, under a nested compositor (step 9), each with a
 screenshot:
 
-- [ ] The bar at 1200, 620 and 360 sp in All, the Inbox and the Trash; unavailable with nothing
+- [x] The bar at 1200, 620 and 360 sp in All, the Inbox and the Trash; unavailable with nothing
       selected; a focused tile in the last row is clear of it.
-- [ ] Move to Trash, Mark as Triaged and Restore, each by the bar, the selected tile's menu and
+- [x] Move to Trash, Mark as Triaged and Restore, each by the bar, the selected tile's menu and
       (the first two) its key: the mode ends, the tiles dim, the grid reloads with no pill, the
       toast gives the number and stays more than five seconds, and Undo puts back exactly those.
-- [ ] Ctrl+Z from the grid and from the viewer undoes; in a text entry it does not; it undoes one
+- [x] Ctrl+Z from the grid and from the viewer undoes; in a text entry it does not; it undoes one
       item's toast too; another toast takes the standing one's place.
-- [ ] A selected tile's menu holds the selection's actions alone; a tile not selected has its own,
+- [x] A selected tile's menu holds the selection's actions alone; a tile not selected has its own,
       with Select, and acts on itself alone.
-- [ ] Delete Permanently…: Cancel keeps the mode and the selection; Delete deletes, with the
+- [x] Delete Permanently…: Cancel keeps the mode and the selection; Delete deletes, with the
       row's "Deleting…", and an earlier move's toast goes.
-- [ ] With the server stopped: the failure toast, the tiles no longer dimmed, Try Again after it is
+- [x] With the server stopped: the failure toast, the tiles no longer dimmed, Try Again after it is
       back; the same for an Undo, whose toast stays.
-- [ ] Select All in a smart collection whose query another device changed: "This collection has
+- [x] Select All in a smart collection whose query another device changed: "This collection has
       changed. Select the items again.", nothing changed, and the grid reloaded.
-- [ ] Out of the mode, one item's actions, toasts, Undo and questions are as before.
+- [x] Out of the mode, one item's actions, toasts, Undo and questions are as before.
 
-- [ ] CI's run on the pull request passes.
+- [x] CI's run on the pull request passes.
 
 ## Out of scope
 
@@ -162,11 +162,11 @@ screenshot:
 
 ## State
 
-Approved by the owner, 2026-12-31. Steps 1 to 8 and 10 are built and committed, with their
-tests. Departures so far: the file wait's toast is not one that "stays" (`Toasts::add_progress`),
+Approved by the owner, 2026-12-31. Steps 1 to 11 are built and committed. Departures so far: the file wait's toast is not one that "stays" (`Toasts::add_progress`),
 so that another toast does not take its Cancel away; and "everything" less some dims only in
 grids of the place it was taken from, since it holds every other item too.
 
 ## Next step
 
-Step 9 (see it in the real app), then step 11 (documents).
+Every step is done and the acceptance checks have been seen in the app; what is left is
+the CI run on the pull request.

@@ -281,7 +281,8 @@ slice, which starts from these.
 The rules every app shares for acting on many items (owner, 2026-12-28, decisions
 [0108](../decisions/0108-a-selection-is-made-of-items.md) to
 [0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)). Designed by
-`design-gnome-selection`. On GNOME the mode is built, and no action on a selection yet
+`design-gnome-selection`. On GNOME the mode is built, with marking as triaged, moving to
+the Trash, restoring, deleting for good and their Undo
 ([gnome-screens.md](gnome-screens.md#selecting)); Android's and Windows' are M4's design
 slices, which start from these. What it asks of the library and of the core is in
 [server.md](server.md#many-items-at-once) and [core.md](core.md#a-selection).

@@ -2358,13 +2358,16 @@ search. The rules every app shares are in [interaction.md](interaction.md#a-sele
 [0108](../decisions/0108-a-selection-is-made-of-items.md) to
 [0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)).
 Designed by `design-gnome-selection`. **Built by `gnome-selection-mode`**: entering and
-leaving, the header, the tiles, and the pointer and keys but Delete, Ctrl+M, F9 and
-Ctrl+T (`grid/selection.rs`, `grid/view.rs`, `grid/tile.rs`, `selection_header.rs`,
-`window.rs`). Nothing acts on a selection yet: until the next slices, Delete and Ctrl+M
-do nothing while items are being selected, F9 does what it does out of the mode, and a
-selected tile's menu is one item's, without Select. **Not built**: the rest of this
-section, of which [Not confirmed](#not-confirmed) lists what the design leans on without
-a source.
+leaving, the header, the tiles, and the pointer and keys but F9 and Ctrl+T
+(`grid/selection.rs`, `grid/view.rs`, `grid/tile.rs`, `selection_header.rs`,
+`window.rs`). **Built by `gnome-selection-actions`**: the action bar with Mark as
+Triaged, Move to Trash, Restore and Delete Permanently…; the same in a selected tile's
+menu and on Delete and Ctrl+M; what follows, Ctrl+Z, the failures and the two cases of
+[More items than have an Undo](#more-items-than-have-an-undo) that these actions have
+(`action_bar.rs`, `selection_actions.rs`, `toasts.rs`, `item_states.rs`). **Not built**:
+More Actions and what it holds, marking sensitive, Details, Add to Collection, Remove From
+Collection, Move to Start and End, Combine and Play; F9 does what it does out of the
+mode. [Not confirmed](#not-confirmed) lists what the design leans on without a source.
 
 The selection is the core's ([core.md](core.md#a-selection)): the grid view's
 `GtkSelectionModel` is the app's own, holds nothing, and answers GTK from the core's
@@ -2545,8 +2548,9 @@ nothing is selected.
 - **Play**, at the bar's end before Details, plays the selection as a slideshow
   ([Starting one](#starting-one); [slideshow-start](mockups/gnome/slideshow-start.png)
   (2)). It is not in the Trash's bar, and the selection stays when it is taken.
-- The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it,
-  and a toast shows above it.
+- The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it
+  (`GtkGridView` does this itself as its view shrinks), and a toast shows above it (a
+  bottom margin by the class `hoard-over-action-bar` on the window's toast overlay).
 
 ### The tile's menu and the keys while selecting
 
@@ -4117,7 +4121,7 @@ focus goes to the grid.
   ([server.md](server.md#jobs)).
 - **The library then empties it in the background**, a batch at a time
   ([server.md](server.md#trash)). While it does, the row shows progress where the
-  button was (2): an `AdwSpinner` and "Emptying… 500 of 2140", or "Emptying…" until the
+  button was (2): an `AdwSpinner` and "Deleting… 500 of 2140", or "Deleting…" until the
   first batch is counted. The grid reloads, in place, as each batch goes. With a
   viewer open over the Trash nothing moves, as for any change then: an item deleted
   meanwhile is [This Item Is Gone](#states-1) when stepped to, and the grid offers
@@ -4128,12 +4132,12 @@ focus goes to the grid.
   Permanently… keep working meanwhile, and an item restored before its batch is kept.
 - **When it ends** the row is as before: the button again if anything is left (an item
   trashed after the emptying began), and "Trash Is Empty" beneath the row otherwise.
-  Nothing says that it worked. From M3 the grid reloads in place when it ends
-  (designed, not built; [A selection in the Trash](#a-selection-in-the-trash)).
+  Nothing says that it worked. The grid reloads in place when it ends
+  ([A selection in the Trash](#a-selection-in-the-trash)).
 - **When it fails:** a request the library did not take says "Couldn't empty the
   Trash" in a toast, with Try Again where that can help, which does not ask again, and
   which goes when the Trash is being emptied after all. An
-  emptying that began and then failed says "The Trash could not be emptied completely"
+  emptying that began and then failed says "Some items in the Trash could not be deleted"
   in a toast to an admin, with no button; the row has Empty Trash… again.
 - Quitting Hoard while the Trash is emptied stops the library between two batches.
   The emptying is not given up: the library goes on with it when it next starts

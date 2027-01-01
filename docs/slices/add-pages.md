@@ -127,8 +127,8 @@ is read, converted and thumbnailed, and then joins at the item's end.
 
 ## State
 
-Planned, waiting for the owner.
+Approved by the owner, 2027-01-01.
 
 ## Next step
 
-The owner's approval.
+Implement, from step 1.

@@ -2090,7 +2090,10 @@ adopt, one write.
 - A refused page is deleted and announced by `page_refused`, as above; the item is
   not touched.
 - `converting` carries `page` beside `item`, as it does for an item's own pages.
-- A processing item takes pages the same way: they are judged with its own. An item
+- A processing item takes pages the same way: it becomes ready once they are judged too,
+  and they are its pages then. When its own files are all refused, it is made of the
+  added pages that are fine, with no fields from a file (owner's choice, 2027-01-01);
+  it is refused when none is. An item
   in the Trash takes none (`invalid_request`), and one that would pass `ITEM_PAGES`,
   its pending pages counted, takes none (`too_many_pages`): the uploads stay claimed
   by nothing, as after any commit that failed. An item purged meanwhile takes its

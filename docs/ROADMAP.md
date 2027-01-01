@@ -304,7 +304,7 @@ Built from `design-gnome-tags`
 - [x] `vm-tag-lists` (medium; after `manage-tags`): the lists of tags read whole
   and the search of tags ([core.md](design/core.md#tags)), and the abilities
   `manage_tags` and `arrange_collections`; `hoard-dev tags --text`.
-- [ ] `vm-tag-commands` (medium; after `vm-tag-lists` and `merge-tags`): a tag's
+- [x] `vm-tag-commands` (medium; after `vm-tag-lists` and `merge-tags`): a tag's
   commands with their errors and the undo of a move; their commands in the developer
   client.
 - [ ] `gnome-tag-manager` (large; after `vm-tag-lists` and `gnome-collections-page`): the

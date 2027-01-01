@@ -263,8 +263,8 @@ Built from `design-gnome-collections`
   before the library answers and go back when it refuses.
 - [ ] `vm-collections` (medium; after `arrange-collections` and `vm-item-order`): a collection's commands
   (`collection`, `rename_collection`, `move_collections` with its undo,
-  `delete_collections`) and the children's order changed by hand; their commands in
-  the developer client.
+  `delete_collections`) and the children's order changed by hand. The developer
+  client has their commands already.
 - [ ] `vm-select-collections` (large; after `vm-collections` and `vm-filing`): the
   selection that holds collections in the core's grid. Large for the state it shares
   with the selection of items.

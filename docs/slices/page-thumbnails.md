@@ -98,7 +98,7 @@ library already holds included, and refuses to make an item of more than
 
 ## State
 
-Waiting for the owner's approval.
+Approved by the owner, 2027-01-01.
 
 ## Next step
 

@@ -211,7 +211,7 @@ Built from `design-gnome-selection`
   one item sensitive, which can take it out of a run; the device's switch; the Trash's
   grid reloading when a `purge` job ends; their commands in the developer client. Large
   for the ordering and the departures.
-- [ ] `gnome-selection-mode` (large; after `vm-selection-commands`): the grid's selection
+- [x] `gnome-selection-mode` (large; after `vm-selection-commands`): the grid's selection
   model over the core's, every way into the mode and out of it, the header, the tiles'
   marks, the keys and the rubber band. Large because it first confirms what
   [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of `GtkGridView`, and

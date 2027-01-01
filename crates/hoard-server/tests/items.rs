@@ -445,6 +445,46 @@ async fn a_refused_item_is_gone_with_its_reason_to_whoever_could_have_seen_it() 
 }
 
 #[tokio::test]
+async fn a_page_is_pending_then_joined_and_only_for_who_sees_its_item() {
+    let server = TestServer::start().await;
+    let viewer = server.pair("Vic", Role::Viewer).await;
+    let waiting = server.add_item(ItemSpec::default().processing()).await;
+    let ready = server.add_item(ItemSpec::default()).await;
+    let hidden = server.add_item(ItemSpec::default().sensitive()).await;
+    let trashed = server.add_item(ItemSpec::default().trashed_at(5)).await;
+    // One page each, made in that order.
+    let path = |item: ItemId, page: i64| format!("{}/pages/{page}", item_path(item));
+    let reply = server.get(&path(waiting, 1)).await;
+    assert_eq!(reply.status, 200, "{reply:?}");
+    assert_eq!(reply.json(), json!({"state": "pending"}));
+    let as_viewer = server.device(&viewer).get(&path(ready, 2)).await;
+    assert_eq!(as_viewer.json(), json!({"state": "joined"}));
+    // Another item's page, one no item had, one of an item not seen and of none.
+    for (item, page) in [(ready, 1), (ready, 99), (hidden, 3)] {
+        assert_error(&server.get(&path(item, page)).await, 404, "not_found");
+    }
+    let never = ItemId::new_v7(1, [3; 10]);
+    assert_error(&server.get(&path(never, 1)).await, 404, "not_found");
+    assert_eq!(
+        server.get(&path(trashed, 4)).await.json(),
+        json!({"state": "joined"})
+    );
+    let as_viewer = server.device(&viewer).get(&path(trashed, 4)).await;
+    assert_error(&as_viewer, 404, "not_found");
+    let as_nobody = server.network(None).get(&path(ready, 2)).await;
+    assert_error(&as_nobody, 401, "unauthenticated");
+    let no_page = server
+        .get(&format!("{}/pages/first", item_path(ready)))
+        .await;
+    assert_error(&no_page, 400, "invalid_request");
+
+    // Deleted for good, the item answers for no page.
+    let reply = server.request(Method::DELETE, &item_path(trashed)).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert_error(&server.get(&path(trashed, 4)).await, 404, "not_found");
+}
+
+#[tokio::test]
 async fn an_item_is_answered_with_everything_known_about_it() {
     let server = TestServer::start().await;
     let id = server
@@ -475,6 +515,10 @@ async fn an_item_is_answered_with_everything_known_about_it() {
         (json!(true), json!(false), Value::Null, json!(500))
     );
     assert_eq!(item["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        (&item["pages"][0]["id"], &item["pages"][1]["id"]),
+        (&json!(1), &json!(2))
+    );
     let version = &item["pages"][1]["versions"][0];
     assert_eq!(version["is_default"], true);
     assert_eq!(version["file_name"], "a.png");

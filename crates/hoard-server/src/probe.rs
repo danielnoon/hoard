@@ -2340,4 +2340,208 @@ mod tests {
             }
         );
     }
+
+    /// A processing item whose pages' files are `files`, and an `ffprobe` that goes by what
+    /// a file holds: "stuck" ends it by a signal, "text" is no media to it, and anything
+    /// else is a PNG titled by what it holds.
+    #[cfg(unix)]
+    struct Judged {
+        scratch: crate::scratch::Scratch,
+        database: crate::db::Database,
+        item: ItemId,
+        pages: Vec<i64>,
+        programs: Programs,
+    }
+
+    #[cfg(unix)]
+    impl Judged {
+        async fn new(files: &[&str]) -> Judged {
+            use crate::blobs::BlobStore;
+            use crate::db::{self, Database};
+            use crate::items::{NewItem, NewVersion};
+
+            let scratch = crate::scratch::Scratch::new();
+            let database = Database::open(&scratch.path().join(db::FILE)).unwrap();
+            let blobs = BlobStore::open(scratch.path()).unwrap();
+            let mut pages = Vec::new();
+            for file in files {
+                let mut writer = blobs.writer().await.unwrap();
+                writer.write_all(file.as_bytes()).await.unwrap();
+                pages.push(NewVersion {
+                    blob: writer.finish().await.unwrap(),
+                    file_name: None,
+                    media_type: None,
+                    kind: Kind::Image,
+                });
+            }
+            let (item, pages) = database
+                .write(move |tx| {
+                    let new = NewItem {
+                        pages,
+                        attachments: vec![],
+                    };
+                    let item = items::create(tx, &new, 1).unwrap();
+                    Ok::<_, db::Error>((item, items::page_ids(tx, item)?))
+                })
+                .await
+                .unwrap();
+            let ffprobe = scripted(
+                &scratch,
+                "ffprobe",
+                r#"for file; do :; done
+held=$(cat "$file")
+case $held in
+    stuck*) kill -9 $$ ;;
+    text*) exit 1 ;;
+esac
+echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "height": 1}],
+       "format": {"format_name": "png_pipe", "tags": {"title": "'$held'"}}}'"#,
+            );
+            Judged {
+                scratch,
+                database,
+                item,
+                pages,
+                programs: Programs {
+                    ffprobe: ffprobe.leak(),
+                    ..Programs::default()
+                },
+            }
+        }
+
+        /// Runs the probe at its `attempt`th attempt; how it ended and what it published.
+        async fn run(&self, attempt: u32) -> (Result<(), Failure>, Vec<hoard_api::ServerEvent>) {
+            use crate::blobs::BlobStore;
+            use crate::events::{Events, Next};
+            use crate::thumbnails::Thumbnails;
+            use hoard_api::ServerEvent;
+
+            let hub = Events::new();
+            let mut stream = hub.subscribe(None);
+            let (context, _events, _stop) = Context::for_test(
+                self.database.clone(),
+                BlobStore::open(self.scratch.path()).unwrap(),
+                Thumbnails::open(self.scratch.path()).unwrap(),
+                hub.clone(),
+            );
+            let ended = Probe {
+                item: self.item,
+                time_zone: None,
+                device: Some(4),
+            }
+            .run(context.at_attempt(attempt, self.programs))
+            .await;
+            // What it published is here already; a last one marks the end.
+            hub.tags_changed(None);
+            let mut published = Vec::new();
+            while let Some(Next::Event(next)) = stream.next().await {
+                if matches!(next.event, ServerEvent::TagsChanged { .. }) {
+                    break;
+                }
+                published.push(next.event);
+            }
+            (ended, published)
+        }
+
+        async fn found(&self) -> Option<items::Item> {
+            let item = self.item;
+            self.database
+                .read(move |connection| items::find(connection, item, SEES_ALL))
+                .await
+                .unwrap()
+        }
+
+        /// What became of each page the item was made with.
+        async fn states(&self) -> Vec<Result<hoard_api::PageState, RefusalReason>> {
+            let (item, pages) = (self.item, self.pages.clone());
+            self.database
+                .read(move |connection| {
+                    pages
+                        .iter()
+                        .map(|&page| {
+                            items::refuse::page_state(connection, item, page, SEES_ALL, true)
+                                .map(|state| state.expect("a page the item had"))
+                        })
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .await
+                .unwrap()
+        }
+
+        fn refusal(&self, page: usize, reason: RefusalReason) -> hoard_api::ServerEvent {
+            hoard_api::ServerEvent::PageRefused {
+                item: self.item,
+                page: self.pages[page],
+                reason,
+                device: Some(4),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_file_ffprobe_keeps_failing_on_is_refused_by_itself_at_the_last_attempt() {
+        use hoard_api::PageState;
+
+        let judged = Judged::new(&["stuck", "text", "Second", "Third"]).await;
+        // While the file may yet be read nothing is refused, the text included.
+        let (ended, published) = judged.run(Probe::MAX_ATTEMPTS - 1).await;
+        let failure = ended.unwrap_err();
+        assert!(!failure.is_permanent(), "{failure}");
+        assert_eq!(published, []);
+        assert_eq!(judged.states().await, [Ok(PageState::Pending); 4]);
+        assert_eq!(judged.found().await.unwrap().title, None);
+
+        let (ended, published) = judged.run(Probe::MAX_ATTEMPTS).await;
+        ended.unwrap();
+        assert_eq!(
+            published,
+            [
+                judged.refusal(0, RefusalReason::NotConvertible),
+                judged.refusal(1, RefusalReason::NotMedia),
+            ]
+        );
+        assert_eq!(
+            judged.states().await,
+            [
+                Err(RefusalReason::NotConvertible),
+                Err(RefusalReason::NotMedia),
+                Ok(PageState::Pending),
+                Ok(PageState::Pending),
+            ]
+        );
+        // The item is of the files that are fine, its title the first of them's.
+        let found = judged.found().await.unwrap();
+        assert_eq!(found.title.as_deref(), Some("Second"));
+        let pages: Vec<_> = found
+            .pages
+            .iter()
+            .map(|page| (page.id, page.position))
+            .collect();
+        assert_eq!(pages, [(judged.pages[2], 0), (judged.pages[3], 1)]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn with_no_page_fine_the_last_attempt_fails_and_each_page_keeps_its_own_reason() {
+        let judged = Judged::new(&["text", "stuck"]).await;
+        let (ended, published) = judged.run(Probe::MAX_ATTEMPTS).await;
+        ended.unwrap_err();
+        assert_eq!(
+            published,
+            [hoard_api::ServerEvent::ItemRefused {
+                item: judged.item,
+                reason: RefusalReason::NotMedia,
+                device: Some(4),
+            }]
+        );
+        assert!(judged.found().await.is_none());
+        assert_eq!(
+            judged.states().await,
+            [
+                Err(RefusalReason::NotMedia),
+                Err(RefusalReason::NotConvertible)
+            ]
+        );
+    }
 }

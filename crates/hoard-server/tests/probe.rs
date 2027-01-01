@@ -620,15 +620,137 @@ async fn a_file_with_no_picture_or_sound_and_one_ffprobe_cannot_read_are_refused
     ready_with_thumbnails(&server, &id, &png).await;
 }
 
+/// The state of a page of `id`: its `state`, or the code it is gone with.
+async fn page_state(server: &TestServer, id: &str, page: &Value) -> String {
+    let reply = server.get(&format!("/api/items/{id}/pages/{page}")).await;
+    let said = match reply.status {
+        200 => "state",
+        410 => "code",
+        _ => panic!("{reply:?}"),
+    };
+    reply.json()[said].as_str().unwrap().to_owned()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn an_item_of_a_picture_and_a_text_file_is_refused_whole() {
+async fn an_item_of_two_pictures_and_a_text_file_is_made_of_the_pictures() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
     let mut events = server.events(None).await;
-    let png = picture(&dir, "page.png", 1);
-    let text = b"The second page is no picture.\n".repeat(20);
-    let committed = commit_pages(&server, &mut events, &[&png, &text], false).await;
-    refused(&server, committed, &[&png, &text]).await;
+    let (first, second) = (picture(&dir, "a.png", 1), picture(&dir, "b.jpg", 1));
+    let text = b"The second file is no picture.\n".repeat(20);
+    let mut uploads = Vec::new();
+    for file in [&first, &text, &second] {
+        uploads.push(upload(&server, file, &[]).await);
+    }
+    let reply = commit_body(&server, json!({"uploads": uploads})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    let pages = reply.json()["pages"].as_array().unwrap().clone();
+    assert_eq!(pages.len(), 3);
+
+    // The refusal first, then the item ready without that page.
+    assert_eq!(
+        notices_until(&mut events, &["probe", "thumbnails"]).await,
+        vec![
+            json!({
+                "type": "page_refused", "item": id, "page": pages[1], "reason": "not_media",
+                "device": device,
+            }),
+            json!({
+                "type": "items_changed", "items": [id], "places": ["all", "inbox"],
+                "device": device,
+            }),
+        ]
+    );
+    ready_with_thumbnails(&server, &id, &first).await;
+    ready_with_thumbnails(&server, &id, &second).await;
+    let found = item(&server, &id).await;
+    let kept: Vec<_> = found["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| {
+            let blob = page["versions"][0]["blob"].as_str().unwrap().to_owned();
+            (page["id"].clone(), page["position"].clone(), blob)
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (
+                pages[0].clone(),
+                json!(0),
+                BlobId::of(&first[..]).to_string()
+            ),
+            (
+                pages[2].clone(),
+                json!(1),
+                BlobId::of(&second[..]).to_string()
+            ),
+        ]
+    );
+    let blob = BlobId::of(&text);
+    let rows = server
+        .sql_integer(&format!("SELECT count(*) FROM blobs WHERE id = '{blob}'"))
+        .await;
+    assert_eq!(rows, 0);
+    assert!(server.state().blobs.local_path(&blob).is_none());
+    for size in Size::ALL {
+        assert!(server.state().thumbnails.path(&blob, size).is_none());
+    }
+    assert_eq!(page_state(&server, &id, &pages[0]).await, "joined");
+    assert_eq!(page_state(&server, &id, &pages[1]).await, "not_media");
+    assert_eq!(page_state(&server, &id, &pages[2]).await, "joined");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_of_no_file_that_is_fine_is_refused_whole_and_announced_once() {
+    let server = TestServer::start().await;
+    let mut events = server.events(None).await;
+    let (a, b) = (b"No picture.\n".repeat(20), b"Nor this.\n".repeat(20));
+    let committed = commit_pages(&server, &mut events, &[&a, &b], false).await;
+    let id = committed.0.clone();
+    refused(&server, committed, &[&a, &b]).await;
+    for page in [1, 2] {
+        assert_eq!(page_state(&server, &id, &json!(page)).await, "not_media");
+    }
+    let never = server.get(&format!("/api/items/{id}/pages/3")).await;
+    assert_eq!(never.status, 404, "{never:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_items_fields_and_cover_come_from_its_first_page_that_is_fine() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let jpeg = picture(&dir, "cover.jpg", 1);
+    let text = b"The first file is no media.\n".repeat(20);
+    let song = sound_with_cover(&dir, "a.mp3", "libmp3lame", "cover.jpg", "Song");
+    make_tag(&server, "Test Keyword 1", &[]).await;
+    let photo = sample("photoshop.jpg");
+    for (good, title, tags) in [
+        (&song, "Song", vec![]),
+        (&photo, "", vec!["Test Keyword 1"]),
+    ] {
+        let mut uploads = Vec::new();
+        for file in [&text, good, &jpeg] {
+            uploads.push(upload(&server, file, &[]).await);
+        }
+        let reply = commit_body(&server, json!({"uploads": uploads})).await;
+        assert_eq!(reply.status, 201, "{reply:?}");
+        let id = reply.json()["item"].as_str().unwrap().to_owned();
+        probed(&server).await;
+        let found = item(&server, &id).await;
+        assert_eq!(found["pages"].as_array().unwrap().len(), 2, "{found}");
+        assert_eq!(tag_names(&found), tags);
+        if title.is_empty() {
+            assert!(found["title"].is_string(), "{found}");
+            assert!(found["content_at"].is_i64(), "{found}");
+        } else {
+            assert_eq!(found["title"], title);
+            has_cover(&server, &id, &jpeg, "image/jpeg", "cover.jpg").await;
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -711,7 +833,7 @@ async fn notices_until(events: &mut support::EventStream, kinds: &[&str]) -> Vec
     while !waiting.is_empty() {
         let event = events.data().await;
         match event["type"].as_str().unwrap() {
-            "items_changed" | "item_refused" => notices.push(event),
+            "items_changed" | "item_refused" | "page_refused" => notices.push(event),
             "job" if event["happened"]["state"] == "succeeded" => {
                 if let Some(at) = waiting.iter().position(|kind| event["kind"] == *kind) {
                     waiting.remove(at);

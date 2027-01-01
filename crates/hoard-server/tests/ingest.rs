@@ -273,6 +273,15 @@ async fn several_uploads_are_the_pages_of_one_item_in_the_order_given() {
     assert_eq!(outcome(&reply), "added");
     assert_ne!(id_of(&reply), old_item);
     let item = owner.item(&id_of(&reply)).await;
+    // The answer names the pages in the order of the uploads.
+    let ids: Vec<&Value> = item["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| &page["id"])
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(reply.json()["pages"], json!(ids));
     let names: Vec<&str> = item["pages"]
         .as_array()
         .unwrap()
@@ -456,6 +465,7 @@ async fn bytes_that_back_a_page_apply_the_commit_to_that_item() {
     assert_eq!(count(&server, "items").await, 1);
     let found = owner.item(&item).await;
     assert_eq!(found["tags"][0]["name"], "Cats");
+    assert_eq!(reply.json()["pages"], json!([found["pages"][0]["id"]]));
     assert_eq!(found["collections"][0]["id"], shelf);
     assert_eq!(owner.head(&upload).await.status, 404);
     assert!(!server.upload_file(&upload).exists());
@@ -485,6 +495,7 @@ async fn a_match_in_the_trash_is_restored() {
     let found = owner.item(&item).await;
     assert_eq!(found["trashed_at"], Value::Null);
     assert_eq!(found["tags"][0]["name"], "Back");
+    assert_eq!(reply.json()["pages"], json!([found["pages"][0]["id"]]));
     assert_eq!(count(&server, "items").await, 1);
 }
 
@@ -551,7 +562,10 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
         .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
-    assert_eq!(reply.json(), json!({"outcome": "hidden", "item": null}));
+    assert_eq!(
+        reply.json(),
+        json!({"outcome": "hidden", "item": null, "pages": []})
+    );
     assert_eq!(count(&server, "items").await, 1);
     assert_eq!(count(&server, "item_tags").await, 0);
     assert_eq!(count(&server, "collection_items").await, 0);
@@ -589,9 +603,10 @@ async fn of_several_holders_an_untrashed_one_comes_first_then_the_oldest() {
     // Another item holding the same bytes as one of its pages.
     let first = owner.upload(&media(b"shared"), &[]).await;
     let other = owner.upload(&media(b"other"), &[]).await;
-    let reply = owner.commit(json!({"uploads": [first, other]})).await;
+    let reply = owner.commit(json!({"uploads": [other, first]})).await;
     assert_eq!(outcome(&reply), "added");
     let newer = id_of(&reply);
+    let holding = reply.json()["pages"][1].clone();
     assert!(older < newer);
 
     let trash = |id: &str, trashed: bool| {
@@ -608,6 +623,7 @@ async fn of_several_holders_an_untrashed_one_comes_first_then_the_oldest() {
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "existing");
     assert_eq!(id_of(&reply), newer);
+    assert_eq!(reply.json()["pages"], json!([holding]));
 
     trash(&older, false).await;
     let upload = owner.upload(&media(b"shared"), &[]).await;

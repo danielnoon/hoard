@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use hoard_api::{ItemId, Place, RefusalReason, Role};
 use hoard_server::connections::HEADER_READ_TIMEOUT;
-use hoard_server::events::{BUFFER, Events, ItemsChange, KEEP_ALIVE, Refusal};
+use hoard_server::events::{BUFFER, Events, ItemsChange, KEEP_ALIVE, PageRefusal, Refusal};
 use hyper::Method;
 use serde_json::{Value, json};
 use support::{EventStream, ItemSpec, Paired, TestServer};
@@ -345,6 +345,21 @@ async fn a_sensitive_items_refusal_reaches_only_the_streams_that_see_sensitive_i
     let (hidden, plain) = (ItemId::new_v7(1, [1; 10]), ItemId::new_v7(1, [2; 10]));
     server.hub().item_refused(refusal(hidden, true));
     server.hub().item_refused(refusal(plain, false));
+    assert_eq!(seeing.data().await, refused(hidden));
+    assert_eq!(seeing.data().await, refused(plain));
+    assert_eq!(not_seeing.data().await, refused(plain));
+
+    // A page's refusal as its item's.
+    for (item, hidden) in [(hidden, true), (plain, false)] {
+        server.hub().page_refused(PageRefusal {
+            item,
+            page: 7,
+            reason: RefusalReason::NotMedia,
+            device: Some(2),
+            hidden,
+        });
+    }
+    let refused = |item: ItemId| json!({"type": "page_refused", "item": item.to_string(), "page": 7, "reason": "not_media", "device": 2});
     assert_eq!(seeing.data().await, refused(hidden));
     assert_eq!(seeing.data().await, refused(plain));
     assert_eq!(not_seeing.data().await, refused(plain));

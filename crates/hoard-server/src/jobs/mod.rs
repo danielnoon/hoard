@@ -326,6 +326,16 @@ impl Context {
         };
         (context, received, stop)
     }
+
+    /// The same context at its `attempt`th attempt, running `programs`.
+    #[cfg(unix)]
+    pub(crate) fn at_attempt(self, attempt: u32, programs: Programs) -> Context {
+        Context {
+            attempt,
+            programs,
+            ..self
+        }
+    }
 }
 
 /// Something that happened to a job, published to [`Jobs::subscribe`]rs once it is

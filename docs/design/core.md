@@ -35,7 +35,7 @@ platform, and leaves rendering and navigation to each toolkit.
   `vm-libraries`). One method per operation of the
   OpenAPI document, the tus uploads included; the event stream
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
-  disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now, kept for an operation
+  disagrees with `api::OPERATIONS` and `api::NOT_HERE` (`page_state` now, which `vm-upload-pages` calls; kept for an operation
   a later slice owns).
   Every request has a 30-second limit, or 3 seconds when it is part of
   [choosing an address](#addresses), and the `ApiClient` retries none (the `Uploader`

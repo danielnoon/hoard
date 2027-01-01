@@ -17,32 +17,32 @@ refused by itself, announced and readable afterwards.
 
 ## Acceptance checks
 
-- [ ] An item committed of a picture, a file that is not media and a second picture
+- [x] An item committed of a picture, a file that is not media and a second picture
   becomes ready with the two pictures, at positions 0 and 1; the refused file's blob row,
   file and thumbnails are gone.
-- [ ] That refusal is published as `page_refused` with the item, the page, `not_media` and
+- [x] That refusal is published as `page_refused` with the item, the page, `not_media` and
   the committing device, before the item's `items_changed`, to those streams only that an
   `item_refused` of the same item would reach.
-- [ ] `POST /api/items` answers `pages`, the IDs of the pages in the order of the uploads,
+- [x] `POST /api/items` answers `pages`, the IDs of the pages in the order of the uploads,
   for `added`; the one page whose version has the bytes for `existing` and `restored`;
   and none for `hidden`. `GET /api/items/{id}` gives each page's `id`.
-- [ ] `GET /api/items/{id}/pages/{page}` answers `pending` while the item is processing,
+- [x] `GET /api/items/{id}/pages/{page}` answers `pending` while the item is processing,
   `joined` once it is ready, 410 `not_media` or `not_convertible` for a page refused in
   the last 30 days, its item refused too or not, and 404 for a page the item never had,
   for an item that is purged and for one the caller may not see.
-- [ ] A page whose `convert` fails for good goes by itself, as `not_convertible`, whether
+- [x] A page whose `convert` fails for good goes by itself, as `not_convertible`, whether
   it ends before or after the item's other converts; the item becomes ready with the rest.
-- [ ] When every file is refused there is no item: one `item_refused`, no `page_refused`,
+- [x] When every file is refused there is no item: one `item_refused`, no `page_refused`,
   and each page's own reason read from its state.
-- [ ] A file whose `ffprobe` keeps failing is refused by itself at the probe's last
+- [x] A file whose `ffprobe` keeps failing is refused by itself at the probe's last
   attempt when another page is fine; with no page fine the job fails and the item is
   refused, as today.
-- [ ] A `convert` the runner failed at recovery costs its page only: the ready sweep, or
+- [x] A `convert` the runner failed at recovery costs its page only: the ready sweep, or
   the item's last `convert`, refuses that page and goes on with the rest.
-- [ ] The item's title, date, keywords and cover come from the first page that was not
+- [x] The item's title, date, keywords and cover come from the first page that was not
   refused by the probe.
-- [ ] An ID of a refused page is never given to another page.
-- [ ] `converting` names the page being converted.
+- [x] An ID of a refused page is never given to another page.
+- [x] `converting` names the page being converted.
 - [ ] CI passes on the pushed head.
 
 ## Out of scope
@@ -112,9 +112,9 @@ refused by itself, announced and readable afterwards.
 
 ## State
 
-Approved by the owner, 2027-01-01. Built: steps 1, 2, 4, 5, and the code of 3 and 6, with
-the unit tests of the migration, the refusals, the endings and the sweep.
+Approved by the owner, 2027-01-01. Built, steps 1 to 7. Every acceptance check but the CI
+run was shown by tests on the owner's machine.
 
 ## Next step
 
-Tests of the probe (step 3) and of the API (step 6), `cargo xtask openapi`, then step 7.
+Push, read the run, and review.

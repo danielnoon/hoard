@@ -64,9 +64,8 @@ The structure drawn above, pages holding versions, is the one the owner confirme
   as one item.
 - A file is judged by what it holds, not by its name: the server reads it and finds its
   format in the set, convertible, or neither ([server.md](server.md#formats)). A file
-  that is neither is refused, and whoever added it is told why. Files added as the pages
-  of one item are refused together when one of them is: that is what is built. As
-  designed on 2026-12-28 and not built, the item is made of the files that are fine,
+  that is neither is refused, and whoever added it is told why. When files are added as the
+  pages of one item, the item is made of the files that are fine,
   in their order, and only the others are refused; when none is fine there is no item
   ([decision 0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
 

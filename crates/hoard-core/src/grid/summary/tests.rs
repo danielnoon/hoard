@@ -157,6 +157,7 @@ fn what_is_shown_stays_until_a_read_for_another_reason_than_the_selection_answer
 #[test]
 fn an_answer_from_before_an_edits_or_the_selections_change_is_dropped() {
     let changed = SelectionChanged {
+        collections: Vec::new(),
         count: 1,
         items: None,
     };
@@ -188,6 +189,7 @@ fn an_answer_from_before_an_edits_or_the_selections_change_is_dropped() {
 #[test]
 fn an_edit_reads_the_grid_again_in_place_and_takes_nothing_out_of_the_selection() {
     let of = |ids: Vec<ItemId>| SelectionChanged {
+        collections: Vec::new(),
         count: ids.len() as u64,
         items: Some(ids.into_iter().collect()),
     };
@@ -637,6 +639,7 @@ fn whatever_is_done(seed: u64) -> (usize, usize) {
             18 if !both.edits.is_empty() => {
                 both.edited = both.edits.remove(0);
                 let done = SelectionChanged {
+                    collections: Vec::new(),
                     count: 1,
                     items: Some([ItemId::from_bytes([255; 16])].into()),
                 };

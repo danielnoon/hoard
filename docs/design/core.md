@@ -176,7 +176,8 @@ built by `vm-item-editing`; what was built is described beside the viewer under
 [Bindings](#bindings), and this section keeps the rules. GNOME's details pane is its first user
 ([gnome-screens.md](gnome-screens.md#editing-the-details)). Android's details, designed
 in M4, are to need nothing more of the core. The server is used as it is,
-`PATCH /api/items/{id}/tags` and `PATCH /api/items/{id}/fields`
+`PATCH /api/items/{id}/tags`, `PATCH /api/items/{id}/fields`, `PATCH
+/api/collections/{id}/items` ([Collections](#collections))
 ([server.md](server.md#fields)), which takes the source as any text.
 
 **The commands** are the `ItemViewer`'s, async and answering a typed error as the
@@ -196,6 +197,9 @@ impl ItemViewer {
     pub async fn set_field(&self, item: String, key: String, value: DetailsValue)
         -> Result<(), EditError>;
     pub async fn clear_field(&self, item: String, key: String) -> Result<(), EditError>;
+    /// Files the item in a regular collection, or takes it out ([Collections](#collections)).
+    pub async fn file(&self, item: String, collection: i64) -> Result<(), EditError>;
+    pub async fn unfile(&self, item: String, collection: i64) -> Result<(), EditError>;
 }
 
 #[derive(uniffi::Error)]
@@ -723,14 +727,19 @@ pub struct GridState {
 }
 
 pub struct SelectionState {
-    /// The items picked; or, with `everything`, the grid's count less those taken out.
+    /// What is selected, which `count` counts. `Nothing` while the count is 0.
+    pub holds: Selecting,
+    /// The collections picked; or the items picked; or, with `everything`, the grid's
+    /// count less those taken out.
     pub count: u64,
     /// Everything in the result is selected, less what was taken out again.
     pub everything: bool,
-    /// The items of a range made over tiles that are not loaded are still being read.
+    /// The items of a range made over tiles that are not loaded are still being read; or,
+    /// of collections, the place's children are, which show whether each is still there.
     pub reading: bool,
-    /// A range could not be read as the person made it, and was given up (rule 3).
-    /// True until the next call that changes the selection.
+    /// A range could not be read as the person made it, and was given up (rule 3), or a
+    /// collection selected was not found again. True until the next call that changes the
+    /// selection.
     pub range_lost: bool,
     /// What acting on a selection of this size takes.
     pub size: SelectionSize,
@@ -776,7 +785,8 @@ impl GridModel {
     /// Selects the tile if it is not selected, and takes it out if it is. Taking out the
     /// last one ends the selection.
     pub fn toggle(&self, position: u64);
-    /// Selects everything in the result.
+    /// Selects everything in the result, or every collection among the children
+    /// ("A selection of collections", below).
     pub fn select_all(&self);
     /// The selected positions among `count` from `first`, as runs in order.
     pub fn selected_in(&self, first: u64, count: u64) -> Vec<Run>;
@@ -800,12 +810,13 @@ impl Selected {
 
 **How it is held.**
 
-1. **As items.** Either a set of item IDs, or "everything" with a set of IDs taken
-   out. Positions are how an app says what a person pointed at; nothing is kept as a
-   position but a range whose items are not yet known (rule 3). With each ID the core
-   also keeps the position its tile had when it was picked, which says in what order
-   [a slideshow](#a-slideshow) plays them, and until a range over tiles that are not
-   loaded has answered, which of them `count` is not to count twice, or not at all. The
+1. **As items**, or in their place as collections, which [A selection of
+   collections](#collections) says; these rules are of items. Either a set of item IDs, or
+   "everything" with a set of IDs taken out. Positions are how an app says what a person
+   pointed at; nothing is kept as a position but a range whose items are not yet known
+   (rule 3). With each ID the core also keeps the position its tile had when it was picked,
+   which says in what order [a slideshow](#a-slideshow) plays them, and until a range over
+   tiles that are not loaded has answered, which of them `count` is not to count twice, or not at all. The
    last call that names an item decides, whatever the order in which ranges answer. A call
    that can change nothing does nothing: one that takes tiles out with no item picked and
    no range held that may bring one, or selects them with "everything" and none taken out,
@@ -872,10 +883,11 @@ impl Selected {
 6. **`sensitive`** is `All` or `None` when the selection is a set of IDs each picked
    from a loaded tile, or whose tile has loaded since, and they agree, and
    `SomeOrUnknown` otherwise. A tile read again brings its item's value up to date.
-7. **It lasts** through a reload, whoever asked for it, a new order, and a viewer
+7. **It lasts**, whichever kind it holds, through a reload, whoever asked for it, a new
+   order, and a viewer
    opened and closed over the grid. It ends with `end_selecting`, when a call that takes
    items out (`toggle`, `select`) or rule 9 leaves a `count` of 0
-   ([decision 0212](../decisions/0212-selecting-ends-with-the-last-item-taken-out.md)), with a
+   ([decision 0213](../decisions/0213-selecting-ends-with-the-last-item-taken-out.md)), with a
    new search text or scope, with the end of a search, and when the model is dropped. One begun while
    a new search's first read is out is of the items still shown, and ends when the
    results take their place.
@@ -1144,13 +1156,17 @@ that ask first.
 Designed for every app by `design-gnome-collections` on 2026-12-28
 ([interaction.md](interaction.md#collections), decisions
 [0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
-to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)), and **not
-built**: the signatures below are the design, and the slices that build them may
-change their spelling, not what they hold. GNOME is the first user
-([gnome-screens.md](gnome-screens.md#collections)). What it asks of the library is in
-[server.md](server.md#arranging-and-filing-many). `make_collection` and
-`collection_tree` are built, and are what the New Collection form, the chooser and
-the details' popover use.
+to [0142](../decisions/0142-the-chooser-of-collections-can-make-one.md)). GNOME is the
+first user ([gnome-screens.md](gnome-screens.md#collections)). What it asks of the
+library is in [server.md](server.md#arranging-and-filing-many).
+
+Built: `make_collection` and `collection_tree`, which the New Collection form, the
+chooser and the details' popover use, filing (`vm-filing`, `hoard_core::shell`), the
+order of items changed by hand (`vm-item-order`, `hoard_core::grid::placing`), and a
+collection's own commands and the order of a place's children (`vm-collections`, the same
+two), and the selection of collections (`vm-select-collections`,
+`hoard_core::grid::selection::collections`): what follows is as the code has it, but for
+what it says is not built.
 
 **Filing** is the `ShellModel`'s, for the reason a selection's commands are: a
 `Selected` outlives its grid, and a drag hands one back after the place has changed.
@@ -1179,49 +1195,69 @@ impl ShellModel {
     pub async fn undo_filing(&self, filed: Arc<Filed>) -> Result<u64, FilingError>;
 }
 
-/// What a filing or a reorder changed, with what it takes to reverse it.
+/// What a filing changed, or a reorder, with what it takes to reverse it.
 #[derive(uniffi::Object)]
 pub struct Filed { /* … */ }
 
 #[uniffi::export]
 impl Filed {
-    /// The items added, taken out or moved.
+    /// The items added, taken out or moved, without those renumbered to make room.
     pub fn count(&self) -> u64;
+    /// False where the library changed more items than a request can name, and so
+    /// answered nothing to reverse it by.
     pub fn can_undo(&self) -> bool;
 }
 
 pub enum FilingError {
-    NoLibrary, NoAnswer, NotAllowed,
+    NoLibrary,
+    NoAnswer { detail: String },
+    NotAllowed,
     /// A collection named is no more.
     CollectionGone,
-    /// The item is gone, for one item's filing.
+    /// Text that is no item's ID, for one item's filing.
     Gone,
     TooMany, ResultChanged,
-    /// Not where an order can be changed, or the library refused it.
-    Refused,
-    Failed,
+    /// A smart collection, or the library refused it; for a reorder, not where an
+    /// order can be changed.
+    Refused { detail: String },
+    Failed { detail: String },
 }
 ```
 
-- `file_selected` is `PATCH /api/items` with `file` or `unfile`; `file_item` is
-  `PATCH /api/collections/{id}/items`, and for a `Move` `PATCH /api/items` with
-  `file`, `out_of` and the one item, so that a move is one change whatever it holds
+- `file_selected` is `PATCH /api/items` with `file` or `unfile`, and `file_item` the
+  same of the one item, so that a move is one change whatever it holds
   ([decision 0130](../decisions/0130-a-drop-on-a-collection-adds-and-with-shift-moves.md));
-  `undo_filing` is `refile` with what was answered.
+  `undo_filing` is `refile` with what was answered: `take` of `into` with the items
+  added, `put` of `out_of` with those taken out and their positions, and `put` of a
+  collection filed into, or reordered, with the items moved or renumbered in it. Of a
+  `Filed` with nothing to put back it answers 0 and sends nothing, and of one whose
+  `can_undo` is false `Failed`. The library
+  passes over an item that is no more, so filing one answers a `Filed` of 0, as for an
+  item already there (owner, 2026-12-31).
 - **The order items are filed in** is the library's to find: `file` is sent with
-  `order`, the grid the `Selected` was made in, so a selection stays a set of IDs
+  `order`, the grid the `Selected` was made in and its sort, as they were last read
+  when it was taken (none before the first read), so a selection stays a set of IDs
   (rule 1 of [a selection](#a-selection)) and still lands in the order its grid
-  showed. They follow the rules of
+  showed. Everything selected is filed with no `order`: the library uses the
+  selection's own grid. They follow the rules of
   [a selection's commands](#a-selection): in order with every other command, nothing
   shown before the answer, nothing tried again, waiting for ranges still being read.
 - **`Filing::Add` does not end the selection** and takes nothing out of it, as an
   edit does not. `Remove` and `Move` are the app's to end the mode for. The grids
-  reload in place at the answer.
-- **The viewer** files the item it shows: `ItemViewer::file(collection: i64)` and
-  `unfile(collection: i64)`, by the rules of [an edit](#editing-an-item): sent in the
-  order made, the item read again after each, an edit already given carried through
-  a step. `Details::collections` holds only regular collections, as the library
-  answers them, so no `DetailsCollection` says whether it is smart (issue #241).
+  reload in place at the answer: those that hold an item changed, and those of a
+  collection the filing or its undo names, or of a search scoped to it, which may hold
+  none of them yet. A grid or a tag the `Selected` was made in that is gone or changed
+  since refuses nothing: the items are filed by their IDs
+  ([server.md](server.md#arranging-and-filing-many)).
+- **The viewer** files the item it shows: `ItemViewer::file(item: String, collection: i64)`
+  and `unfile(item: String, collection: i64)`, by the rules of
+  [an edit](#editing-an-item): sent in the order made, the item read again after each, an
+  edit already given carried through a step. They are `PATCH
+  /api/collections/{id}/items`. A collection taken out of goes from the details at once,
+  and one filed into shows with the read, as a tag does. A collection that is no more is
+  `Refused`, and so is filing an item that is no more, which this route refuses.
+  `Details::collections` holds only regular collections, as the library answers them, so
+  no `DetailsCollection` says whether it is smart (issue #241).
 
 **An order changed by hand** is the grid's, which knows the neighbours.
 
@@ -1245,25 +1281,79 @@ impl GridModel {
     /// The same for the collections among this place's children.
     pub async fn place_children(&self, collections: Vec<i64>, before: Option<u64>)
         -> Result<Arc<Moved>, CollectionError>;
+    /// The selected collections, or with none selected the one at `position`, one step.
     pub async fn step_children(&self, position: u64, step: Step)
         -> Result<(), CollectionError>;
 }
 ```
 
 - **Shown at once.** The loaded tiles take their new places at the call; the grid
-  reloads in place at the answer, and at a refusal, which puts them back.
+  reloads in place at the answer, and at a refusal, which puts them back. With no answer
+  the tiles go back to where they were and the grid says `may_have_changed`, since the
+  library may have made the move and a reload would fail as well (owner, 2026-12-31).
+  Where nothing was sent, since the items of the selection could not be read, they go back
+  and the grid says nothing.
+  What is moved is the loaded tiles of the selection, found by their items. `Earlier` and
+  `Later` are shown only when every item moved is loaded, since which is the first or the
+  last is not known otherwise; the rest comes with the reload. Only the loaded tiles are
+  placed again: a page not known whole after it is read again, and shows what it has.
+- **While a reorder is out** the grid asks for no page of items and drops the answer to one
+  asked for before, so that no older order shows, and a reload that a change of this
+  device's asks for waits. Reorders given meanwhile are shown on top of each other. After
+  the last answer the grid reloads once, if the library answered any of them, or a reload
+  waited; when none got an answer the tiles are put back as they were before the first,
+  and that before a reload that waited, so that one that fails leaves the order the library
+  last gave. A reorder whose sending panicked is put back and reloads.
+  Only a list shown moved is put back; children kept to be put back are read again after a
+  change of items, as those shown are.
+  A step or a place that moves nothing reloads nothing. A reload by the app, a new order
+  and a new search are read at once and forget what was before; a reorder that is answered
+  after one of them, and changed something, reads the grid again. The positions kept with the selection
+  are forgotten as at a new order, and the items stay selected. While tiles are shown
+  moved, `select` passes over those not loaded.
+- **Under an open viewer** nothing moves: a reorder is not shown, and the grid catches up
+  once the last one closes, as at an edit. Of one shown before the viewer opened, the
+  putting back and the reload wait for that too, in that order; what departed under the
+  viewer does not come back with the tiles, and items put back are read again as they are
+  shown.
+- **`Refused`, with nothing sent and no tile moved:** another place, a smart collection,
+  another order than the collection's own, a search, "everything", a position that is a
+  folder tile or not loaded, a selection of another library, an `out_of` that is this
+  collection, and an `out_of` with a selection of this grid, whose items stay in the
+  collection. `TooMany` as for any selection.
 - A step is the library's to place, since the selected items need not be loaded or
   side by side: `move` with `keep` and `to`. `Earlier` gathers them before the item
   that precedes the first of them, `Later` after the item that follows the last of
   them; a step with nowhere to go changes nothing.
+- **A place's child collections** are reordered in the grid of the top level of collections
+  or of a regular collection, with no search, whatever order its items are in.
+  `place_children` moves those named that are this place's children among themselves, and
+  brings in those that are not, which show with the reload; `before` is the position of a
+  child, which may be one of those moved. It is `PATCH /api/collections` with the place as
+  `parent`, `keep` and `before`. `step_children` moves the
+  selected collections, or with none selected the one child at `position`, which is `keep`
+  and `to`. The rules of the items' hold, for both lists: while any reorder is out
+  the grid asks for no page of either and drops the answer to one asked for before. A
+  refusal reloads the grid, though no tile was shown moved. With no answer the tiles go
+  back and the grid says `may_have_changed`, in any order of its items.
+  `Refused`, with nothing sent and no tile moved: a place that holds no collections (a tag
+  or the top level of tags included), a smart collection, a search, and a position that is
+  an item or not loaded. So is a step of the kind that is not selected: `step_items` while
+  collections are, `step_children` while items are (owner, 2027-01-01); and
+  `step_children` while tiles asked for are still to be read, since what is selected is not
+  known yet. While the selected are only being looked for after a reload it is sent.
 - `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
   selection of this grid, whose `before` may be one of the items moved, and `PATCH
-  /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere.
-  `place_children` moves collections that are this place's children among
-  themselves, and brings in those that are not; `step_children` is `PATCH
-  /api/collections` with `keep` and `to`.
+  /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere, which
+  is shown with the reload at the answer, and with none says `may_have_changed`, if the
+  grid still shows the collection's own order. A
+  selection is of this grid when it was made in a grid of this collection, in this
+  library and with no search, whichever `GridModel` that was. Both are sent in the order
+  of [a selection's commands](#a-selection), as `place_children` and `step_children` are.
 - A reorder's `Filed` and a move's `Moved` hold every position the library says it
-  changed, not only the moved rows', so an undo restores the order exactly.
+  changed, not only the moved rows', so an undo restores the order exactly. A reorder that
+  changed more positions than a request can name cannot be undone, and its `count` is then
+  the items it named; a filing whose renumbered items are too many is undone without them.
 
 **A collection's commands** are the `ShellModel`'s, beside `make_collection`.
 
@@ -1271,7 +1361,7 @@ impl GridModel {
 pub struct CollectionInfo {
     pub id: i64,
     pub name: String,
-    pub kind: CollectionKind,
+    pub kind: ShellCollectionKind,
     /// The names above it, from the top level.
     pub path: Vec<PathStep>,
     /// How many collections are inside it, at every depth.
@@ -1300,24 +1390,32 @@ impl ShellModel {
 pub struct Moved { /* … */ }
 
 pub enum CollectionError {
-    NoLibrary, NoAnswer, NotAllowed,
-    /// As `make_collection` finds it: a name too long is the library's refusal, the
-    /// rest is found before anything is sent.
+    NoLibrary,
+    NoAnswer { detail: String },
+    NotAllowed,
+    /// As `make_collection` finds it: a name over 128 characters as sent that the library
+    /// refuses is too long, and the rest is found before anything is sent. A name the
+    /// library alone refuses, one of invisible characters, is `Refused`.
     InvalidName { problem: NameProblem },
     /// A sibling has the name, where the collection is or would be: `named` is the
-    /// collection it was refused for.
-    NameTaken { named: String },
+    /// collection it was refused for, `None` where it could not be read.
+    NameTaken { named: Option<String> },
     /// The collection, or the one it was to go into, is no more.
     Gone,
-    /// Into itself, into a collection inside it, or into a smart one.
-    Refused,
-    Failed,
+    /// Into itself, into a collection inside it, or into a smart one; for a reorder, not
+    /// where children can be reordered, with nothing sent.
+    Refused { detail: String },
+    Failed { detail: String },
 }
 ```
 
 - For `NameTaken` from a move, the library answers the ID of one of the collections in
-  `ApiError.collection`, which `ClientError::Refused` does not carry until
-  `vm-collections` adds it.
+  `ApiError.collection`, and the core reads its name before it answers. A rename's is the
+  name given.
+- `move_collections` sends no `keep`: the collections take the order given. Of a `Moved`
+  that changed nothing, `undo_move` sends nothing.
+- Every one of them, `collection` included, waits its turn with the library's other
+  commands, so a filing into a collection followed by its deletion files, then deletes.
 - They are `PATCH /api/collections/{id}` for a rename, `PATCH /api/collections` for a
   move and its undo, and `POST /api/collections/delete`. Each answers once the
   library has; the shell's top-level collections and every grid of collections
@@ -1345,30 +1443,58 @@ impl GridModel {
     pub fn select_children(&self, first: u64, last: u64, selected: bool);
     pub fn toggle_child(&self, position: u64);
     pub fn selected_children_in(&self, first: u64, count: u64) -> Vec<Run>;
-    /// The collections selected, in the grid's order.
+    /// The collections selected, in the grid's order. Those known so far while `reading`
+    /// is true, some of which may be there no more: an app acts on them once it is false.
     pub fn selected_collections(&self) -> Vec<i64>;
 }
 ```
 
 - It is a set of collection IDs, of at most `hoard_api::SELECTION_IDS`: a range or
-  `select_all` that would pass it stops there. `holds` goes back to `Nothing` when the last thing
-  is taken out. `select_all` selects every collection among the children while
-  `holds` is `Collections`, or while it is `Nothing` in a place with no items; every
-  item otherwise.
-- Children that a range or `select_all` covers and that are not loaded are read
-  first, a page at a time, with `reading` true meanwhile. Nothing here is
-  "everything": the set is always the IDs.
-- A collection that leaves the children (deleted or moved, by any device) leaves the
-  selection when the children are read again. The rest of rule 7 holds: it lasts
-  through a reload and ends with a search and with the model.
+  `select_all` that would pass it stops there, with the first of its tiles in the grid's
+  order. `holds` goes back to `Nothing` when the last thing is taken out; the mode stays,
+  and either kind can be selected. `select_all` selects every collection among the children
+  while `holds` is `Collections`, or while it is `Nothing` in a place with children and no
+  items; every item otherwise. Until it is known whether the place has children and no
+  items, it only begins the mode. With each ID the core keeps the position its tile was last
+  seen at, for the order of `selected_collections` and so that `count` counts none twice.
+- **Tiles that are not loaded** and that a range or `select_all` covers are held as the
+  positions asked for, to be selected or taken out, and a later call takes its positions
+  from an earlier one. Meanwhile `reading` is true, `count` counts those to be selected and
+  `selected_children_in` gives them. While a selection of collections is held the grid reads
+  every page of its children, after those shown and under the same limit of reads; each page
+  settles the positions asked for in it. Nothing here is "everything": the set is always
+  the IDs.
+- **Given up.** A reload, a new order, a reorder that moves the children's tiles or puts them
+  back, and a page that cannot be read give up every position still asked for, since it names
+  another tile by then or none: `range_lost` is true until the next change, and what was
+  loaded stays (owner, 2027-01-01). So does a page that answers another count of children
+  than the first of its generation, since its tiles may not be where the grid has them. What
+  is asked for during a reload stands if the first read finds as many children as before.
+  The next call reads a page that failed again.
+- **What left.** A collection that leaves the children (deleted or moved, by any device)
+  leaves the selection when the children are read again. While collections are selected
+  `reading` is true until every page of a generation's children was looked at, so that an app
+  waits before it moves or deletes them. Once no page is still to be read, those found in
+  none of them leave (owner, 2027-01-01). When the pages add up to the count of the first,
+  each child once, they are known to be gone. When a page could not be read, or the pages do
+  not add up, as when another device moved children between two reads, `range_lost` is true
+  too. What cannot be told from the count is one that came in as another went between two
+  reads: a collection passed over for it leaves without a sign. When the generation fails as a
+  whole none leaves, and `reading` stays true until a reload finds them. While the tiles are
+  shown moved by a reorder, none leaves before it is over. Selecting a tile that stayed from
+  before the reload, on a page that could not be read, reads that page again.
+- The rest of rule 7 holds: it lasts through a reload, a new order and a viewer, and ends
+  with a search, with `end_selecting` and with the model.
 - `size`, `sensitive` and `summary` are of a selection of items; for collections they
-  are `Fits`, `None` and `None`.
-- Tags are never selected: `select_children` in a tag's grid, or at the top level of
-  tags, changes nothing.
+  are `Fits`, `None` and `None`, `everything` is false, and `selected()` is `None`.
+- Tags are never selected: `select_children` and `toggle_child` in a tag's grid, or at the
+  top level of tags, change nothing, nor do they in a search or a smart collection; they do
+  not begin the mode there.
 
-**In the developer client:** `hoard-dev items-file` (with `--out-of` and `--before`),
-`items-unfile`, `collections-move`, `collections-delete` and `collection-rename`,
-beside the collection commands it has.
+**In the developer client:** `hoard-dev items-file <into> <item>…` (with `--out-of` and
+`--before`) and `items-unfile <out-of> <item>…`, beside `collections-move`,
+`collections-delete` and the other collection commands it has. `collection-rename` is
+not built.
 
 **What stays in the app:** the drag, its picture and its targets, and the `Selected`
 or the collection IDs it carries; the half-second a drag rests; where between two
@@ -3753,9 +3879,9 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     notice needed. Other notices are the grid's. `retry()` clears a failure, reads the item
     again and reloads the grid if its first read failed.
   - **Editing** (`hoard_core::viewer`). `add_tag(item, TagToAdd)`,
-    `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)` and
-    `clear_field(item, key)` answer `Result<(), EditError>` once the library has
-    answered; their rules are those of [Editing an item](#editing-an-item). The command
+    `remove_tag(item, tag)`, `set_field(item, key, DetailsValue)`,
+    `clear_field(item, key)`, `file(item, collection)` and `unfile(item, collection)`
+    answer `Result<(), EditError>` once the library has answered; their rules are those of [Editing an item](#editing-an-item). The command
     checks the value at its first poll (`check_tag_name`, `change_for`, the one-change
     body of `PATCH /api/items/{id}/fields`; `add_tag_change` and `remove_tag_change` for
     `PATCH /api/items/{id}/tags`), against the custom fields read, and finds the active
@@ -3768,7 +3894,8 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
     changed, marks the custom fields to be read again after `Refused`, and, where the
     state shows the item, drops a read begun before it and reads the item again. Each
     read of an item lays the item's edits not yet answered back over what it read. A 403
-    is `NotAllowed`, a 404 `Gone`, a 400 `Refused`, no connection, a time limit, a lost
+    is `NotAllowed`, a 404 `Gone` (`Refused` for `file` and `unfile`, being of the
+    collection), a 400 `Refused`, no connection, a time limit, a lost
     connection or a 5xx `NoAnswer`, anything else `Failed`. `ViewerItem::title` follows
     `details.title`, else the file's name; on a step to an item with a title edit out, the
     tile's item takes the edit's title at once, and so does an item with no `details` (in

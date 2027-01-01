@@ -114,6 +114,29 @@ impl Departed {
     }
 }
 
+/// The tiles without those at the positions `gone`, in order, the rest closed up.
+pub(super) fn closed_up(pages: BTreeMap<u32, Loaded>, gone: &[u64]) -> BTreeMap<u32, Loaded> {
+    let mut closed: BTreeMap<u32, Loaded> = BTreeMap::new();
+    for (page, loaded) in pages {
+        for (position, tile) in (u64::from(page) * PAGE..).zip(loaded.tiles) {
+            let Err(before) = gone.binary_search(&position) else {
+                continue;
+            };
+            let offset = position - before as u64;
+            let moved = closed
+                .entry((offset / PAGE) as u32)
+                .or_insert_with(|| Loaded {
+                    tiles: Vec::new(),
+                    fresh: false,
+                    placed: false,
+                });
+            moved.tiles.resize((offset % PAGE) as usize, Tile::Waiting);
+            moved.tiles.push(tile);
+        }
+    }
+    closed
+}
+
 /// This device's commands on one item, not yet answered.
 #[derive(Debug, Default)]
 pub(super) struct Out {
@@ -135,6 +158,7 @@ impl Data {
                 .values_mut()
                 .map(|departed| &mut departed.tile),
         );
+        let tiles = tiles.chain(self.placing.kept_tiles());
         let mut changed = false;
         for tile in tiles {
             changed |= tile.readdress(client);
@@ -531,23 +555,38 @@ impl Data {
         }
     }
 
-    /// An edit over a selection was answered: `done` is what it changed, `None` where it
-    /// failed. Which of the items that takes out of the grid only the library can tell, so
-    /// the grid is read again, under an open viewer once that is closed, and none leaves the
-    /// selection.
+    /// An edit or a filing over a selection was answered: `done` is what it changed, `None`
+    /// where it failed. Which of the items that takes out of the grid only the library can
+    /// tell, so the grid is read again, under an open viewer once that is closed, and none
+    /// leaves the selection. The grid of a collection a filing names is read again though it
+    /// holds none of the items: it may gain them.
     pub(super) fn selection_edited(&mut self, done: Option<&SelectionChanged>) {
-        self.summary_edited();
+        // An order changed by hand changes nothing a summary tells.
+        if !done.is_some_and(SelectionChanged::is_of_order) {
+            self.summary_edited();
+        }
         let Some(changed) = done.filter(|changed| changed.count > 0) else {
             return;
         };
         if self.search_out {
             self.after_install.reload = true;
         }
-        if self.viewers.is_empty() {
-            self.read_again_if(changed, true);
-        } else {
+        if !self.viewers.is_empty() {
             self.catch_up = true;
+        } else if self.shows_collection_of(changed) {
+            self.apply(Reaction::ReloadNow, None);
+        } else {
+            self.read_again_if(changed, true);
         }
+    }
+
+    /// Whether the grid shows the items of a collection `changed` names, or a search of
+    /// them alone.
+    fn shows_collection_of(&self, changed: &SelectionChanged) -> bool {
+        let Place::Collection { id } = self.place() else {
+            return false;
+        };
+        changed.collections.contains(&id) && self.reading.as_ref().is_none_or(|read| read.scoped)
     }
 
     /// A `purge` job ended, whose last batch may have been of items this device does not
@@ -860,37 +899,22 @@ impl Data {
         self.put_off.clear();
         let catch_up = std::mem::take(&mut self.catch_up);
         if self.departed.is_empty() {
+            self.put_back(true);
             if catch_up {
                 self.apply(Reaction::ReloadNow, None);
             }
             return;
         }
         self.mark_strays(|_| true);
-        let mut pages: BTreeMap<u32, Loaded> = BTreeMap::new();
-        for (page, loaded) in std::mem::take(&mut self.items.pages) {
-            for (at, tile) in loaded.tiles.into_iter().enumerate() {
-                let position = u64::from(page) * PAGE + at as u64;
-                if self.departed.contains_key(&position) {
-                    continue;
-                }
-                let offset = self.library_offset(position);
-                let moved = pages
-                    .entry((offset / PAGE) as u32)
-                    .or_insert_with(|| Loaded {
-                        tiles: Vec::new(),
-                        fresh: false,
-                        placed: false,
-                    });
-                moved.tiles.resize((offset % PAGE) as usize, Tile::Waiting);
-                moved.tiles.push(tile);
-            }
-        }
-        self.items.pages = pages;
+        let gone: Vec<u64> = self.departed.keys().copied().collect();
+        self.items.pages = closed_up(std::mem::take(&mut self.items.pages), &gone);
+        self.forget_in_before(&self.departed.values().map(|left| left.item).collect());
         self.items.total = self.library_total();
         self.close_up_selection();
         self.departed.clear();
         self.departures += 1;
         self.state.tiles_version += 1;
+        self.put_back(true);
         self.apply(Reaction::ReloadNow, None);
     }
 

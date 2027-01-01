@@ -22,7 +22,9 @@ use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params};
 
 use crate::api::ApiFailure;
 use crate::items::grid::id_from;
-use crate::items::selection::{self, Changed, Edited, Resolved, edited_in_order, seen};
+use crate::items::selection::{
+    self, Changed, Edited, Resolved, edited_in_named_order, edited_in_order, seen,
+};
 use crate::items::{self, Actor, State};
 use crate::names::{Invalid as InvalidName, fold};
 use crate::search::compile::bind;
@@ -1721,10 +1723,7 @@ fn file_over_naming(
             let sort = all.sort.as_deref();
             edited_in_order(tx, &all.r#in, sort, all.until, actor, may_triage)?
         }
-        (Selection::Items(_), Some(order)) => {
-            let sort = order.sort.as_deref();
-            edited_in_order(tx, &order.r#in, sort, i64::MAX, actor, may_triage)?
-        }
+        (Selection::Items(_), Some(order)) => edited_in_named_order(tx, order, actor, may_triage)?,
         (Selection::Items(items), None) => items.clone(),
     };
     let mut added: Vec<ItemId> = ordered
@@ -2943,6 +2942,30 @@ mod tests {
             Err(selection::Error::Collections(Error::Invalid(_)))
         ));
         assert!(tx.prepare("SELECT 1 FROM temp.edited").is_err());
+    }
+
+    /// Every role that files may triage, so only here: an `order` of the Trash is refused,
+    /// not taken as one of a grid that cannot be read.
+    #[test]
+    fn an_order_of_the_trash_is_refused_without_triage() {
+        let mut db = new_database();
+        let c = collection(&mut db, "C", None);
+        let of = Selection::Items(vec![item(&mut db, 1)]);
+        let file = FileItems {
+            into: c,
+            out_of: None,
+            before: None,
+            order: Some(hoard_api::GridOrder {
+                r#in: hoard_api::Within::Place {
+                    place: hoard_api::Place::Trash,
+                },
+                sort: None,
+            }),
+        };
+        let tx = db.transaction().unwrap();
+        let resolved = selection::resolve(&tx, &of, SEES, false).unwrap();
+        let refused = file_over(&tx, &of, resolved, &file, SEES, false);
+        assert!(matches!(refused, Err(selection::Error::Trash)));
     }
 
     #[test]

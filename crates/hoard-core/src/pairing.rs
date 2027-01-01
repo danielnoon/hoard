@@ -186,6 +186,7 @@ impl Unpaired {
 
 /// Asks every address of the link who it is, and chooses one that speaks this client's
 /// API and names its library.
+#[allow(clippy::result_large_err, reason = "made once, as a pairing fails")]
 async fn reach(
     http: Arc<dyn HttpClient>,
     gate: Option<&dyn AddressGate>,
@@ -298,6 +299,7 @@ pub struct Look {
 
 /// Chooses an address of the link's library, then reads what the code would do. Uses
 /// nothing up: the code stays usable.
+#[allow(clippy::result_large_err, reason = "made once, as a pairing fails")]
 pub async fn look(
     http: Arc<dyn HttpClient>,
     gate: Option<&dyn AddressGate>,
@@ -334,6 +336,7 @@ pub struct Paired {
 ///
 /// A caller that then fails to keep the token leaves the device paired on the server: the
 /// code cannot be used again, so the person revokes that device and asks for a new code.
+#[allow(clippy::result_large_err, reason = "made once, as a pairing fails")]
 pub async fn pair(
     http: Arc<dyn HttpClient>,
     gate: Option<&dyn AddressGate>,

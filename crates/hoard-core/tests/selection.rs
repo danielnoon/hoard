@@ -330,7 +330,7 @@ async fn a_range_that_cannot_be_read_is_held_as_asked() {
     let desktop = desktop(&harness).await;
     let grid = all(&desktop).await;
     shown(&grid, 0).await;
-    *desktop.fail_once.lock().unwrap() = Some(ALL.into());
+    *desktop.fail_once.lock().unwrap() = Some(format!("GET {ALL}"));
     grid.select(300, 399, true);
     let state = read(&grid).await;
     assert_eq!((state.count, state.range_lost), (100, false));
@@ -954,7 +954,7 @@ async fn a_range_that_failed_is_read_once_more_and_then_the_command_is_not_sent(
     let shell = desktop.core.shell();
     let grid = all(&desktop).await;
     shown(&grid, 0).await;
-    let fail = || *desktop.fail_once.lock().unwrap() = Some(ALL.into());
+    let fail = || *desktop.fail_once.lock().unwrap() = Some(format!("GET {ALL}"));
     fail();
     grid.select(5, 9, true);
     grid.select(300, 349, true);
@@ -1830,11 +1830,11 @@ async fn a_summary_that_cannot_be_read_is_failed_until_it_is_tried_again() {
     let grid = all(&desktop).await;
     shown(&grid, 0).await;
     let failed = SelectionSummaryState::Failed { can_retry: true };
-    let fails = |path: &str| *desktop.fail_once.lock().unwrap() = Some(path.into());
+    let fails = |request: &str| *desktop.fail_once.lock().unwrap() = Some(request.into());
     let is_failed = async || until("it failed", || summary_state(&grid) == failed).await;
 
     grid.select(0, 4, true);
-    for path in ["/api/fields", SUMMARY] {
+    for path in ["GET /api/fields", &format!("POST {SUMMARY}")] {
         fails(path);
         grid.summarise_selection(true);
         is_failed().await;
@@ -1845,11 +1845,11 @@ async fn a_summary_that_cannot_be_read_is_failed_until_it_is_tried_again() {
     }
 
     grid.summarise_selection(true);
-    fails(ALL);
+    fails(&format!("GET {ALL}"));
     grid.select(300, 349, true);
     is_failed().await;
     // A range that fails again is still held as asked.
-    fails(ALL);
+    fails(&format!("GET {ALL}"));
     grid.retry_summary();
     is_failed().await;
     let state = selection(&grid);

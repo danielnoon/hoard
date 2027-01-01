@@ -647,8 +647,11 @@ pub struct FileItems {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<ItemId>,
     /// For a selection of `items`: the grid whose order they are added in, those it does not
-    /// hold after the others, by ID. Left out, they are added in the order given. `all` takes
-    /// none: its own grid's order is used.
+    /// hold after the others, by ID. A grid that cannot be read holds none: its tag or
+    /// collection is no more, its smart collection's query is another by now, its search or
+    /// its sort is no longer valid. Refused all the same: a `sort` that is no sort's text,
+    /// and the Trash without `triage`. Left out, they are added in the order given. `all`
+    /// takes none: its own grid's order is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<GridOrder>,
 }

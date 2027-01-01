@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use hoard_api::{ItemId, Kind};
 use hoard_core::api::ApiClient;
-use hoard_core::http::testing::{GatedClient, HANG};
+use hoard_core::http::testing::{GatedClient, HANG, RequestGate};
 use hoard_core::http::{HttpClient, ReqwestHttpClient};
 use hoard_server::items::{self, NewItem, NewVersion};
 use hoard_server::{ServeOptions, Server};
@@ -349,8 +349,13 @@ pub struct Counting {
     /// How many of the next streams opened are answered 401 in place of the server's
     /// answer, as for a revoked device; each is logged in `events` as `refused`.
     pub refuse: Arc<std::sync::atomic::AtomicUsize>,
-    /// The path whose next request gets no answer, once.
+    /// The request, as `METHOD path`, that gets no answer and is not sent, once.
     pub fail_once: Arc<std::sync::Mutex<Option<String>>>,
+    /// The request, as `METHOD path`, that the server answers and the client is told was
+    /// lost, once.
+    pub lose_once: Arc<std::sync::Mutex<Option<String>>>,
+    /// While there is one, what comes on an event stream waits at it.
+    pub hold_events: Arc<std::sync::Mutex<Option<Arc<RequestGate>>>>,
 }
 
 impl Counting {
@@ -366,6 +371,8 @@ impl Counting {
             bodies: Arc::default(),
             refuse: Arc::default(),
             fail_once: Arc::default(),
+            lose_once: Arc::default(),
+            hold_events: Arc::default(),
         }
     }
 }
@@ -389,6 +396,7 @@ impl HttpClient for Counting {
     ) -> Result<hoard_core::http::HttpResponse, hoard_core::http::HttpError> {
         let path = request.url.split('?').next().unwrap_or("");
         let path = path.find("/api").map_or(path, |at| &path[at..]);
+        let named = format!("{} {path}", request.method.as_str());
         let with_query = request.url.find("/api").map_or("", |at| &request.url[at..]);
         self.urls.lock().unwrap().push(format!(
             "{} {with_query}",
@@ -409,14 +417,26 @@ impl HttpClient for Counting {
             .fail_once
             .lock()
             .unwrap()
-            .take_if(|fails| fails == path)
+            .take_if(|fails| *fails == named)
             .is_some()
         {
             return Err(hoard_core::http::HttpError::Connect {
                 detail: "refused".into(),
             });
         }
-        self.inner.send(request, timeout).await
+        let lost = self
+            .lose_once
+            .lock()
+            .unwrap()
+            .take_if(|loses| *loses == named)
+            .is_some();
+        let answer = self.inner.send(request, timeout).await;
+        if lost {
+            return Err(hoard_core::http::HttpError::ConnectionLost {
+                detail: "lost".into(),
+            });
+        }
+        answer
     }
 
     async fn open(
@@ -446,7 +466,12 @@ impl HttpClient for Counting {
             });
         }
         self.events.lock().unwrap().push("open".into());
-        Ok(counted_into(opened, &self.open, &self.events))
+        Ok(counted_into(
+            opened,
+            &self.open,
+            &self.events,
+            &self.hold_events,
+        ))
     }
 }
 
@@ -467,7 +492,7 @@ pub fn counted(
     opened: hoard_core::http::OpenResponse,
     open: &Arc<std::sync::atomic::AtomicUsize>,
 ) -> hoard_core::http::OpenResponse {
-    counted_into(opened, open, &Arc::default())
+    counted_into(opened, open, &Arc::default(), &Arc::default())
 }
 
 /// `opened`, counted in `open` until its body is released, which is logged in `events`.
@@ -475,6 +500,7 @@ fn counted_into(
     opened: hoard_core::http::OpenResponse,
     open: &Arc<std::sync::atomic::AtomicUsize>,
     events: &Arc<std::sync::Mutex<Vec<String>>>,
+    held: &Arc<std::sync::Mutex<Option<Arc<RequestGate>>>>,
 ) -> hoard_core::http::OpenResponse {
     open.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     hoard_core::http::OpenResponse {
@@ -483,6 +509,7 @@ fn counted_into(
             body: opened.body,
             open: open.clone(),
             events: events.clone(),
+            held: held.clone(),
             released: std::sync::atomic::AtomicBool::new(false),
         }),
     }
@@ -492,13 +519,19 @@ struct CountedBody {
     body: Arc<dyn hoard_core::http::ResponseBody>,
     open: Arc<std::sync::atomic::AtomicUsize>,
     events: Arc<std::sync::Mutex<Vec<String>>>,
+    held: Arc<std::sync::Mutex<Option<Arc<RequestGate>>>>,
     released: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
 impl hoard_core::http::ResponseBody for CountedBody {
     async fn next_chunk(&self) -> Result<Option<Vec<u8>>, hoard_core::http::HttpError> {
-        self.body.next_chunk().await
+        let chunk = self.body.next_chunk().await;
+        let held = self.held.lock().unwrap().clone();
+        if let Some(gate) = held {
+            gate.pass().await;
+        }
+        chunk
     }
 
     fn release(&self) {

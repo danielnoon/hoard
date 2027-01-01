@@ -2282,7 +2282,7 @@ async fn a_title_edit_shows_at_once_where_there_are_no_details_and_is_put_back_i
     assert_eq!(trashed.await.unwrap(), Ok(()));
 
     // And one that fails.
-    *desktop.fail_once.lock().unwrap() = Some(path);
+    *desktop.fail_once.lock().unwrap() = Some(format!("PATCH {path}"));
     assert!(matches!(
         named(viewer.clone(), "Failed").await,
         Err(EditError::NoAnswer { .. })
@@ -2783,4 +2783,180 @@ async fn stepping_without_waiting_has_two_reads_out_at_most_and_ends_on_the_last
     let state = ready(viewer).await;
     assert_eq!(current(&state), ids[249]);
     assert_eq!(made() - before, 3, "the items stepped over are not read");
+}
+
+/// The names of the collections the details list.
+fn collection_names(state: &ViewerState) -> Vec<String> {
+    let collections = state.details.iter().flat_map(|d| &d.collections);
+    collections.map(|c| c.name.clone()).collect()
+}
+
+async fn filed_in(owner: &ApiClient, name: &str, item: Option<ItemId>) -> CollectionId {
+    let new = NewCollection {
+        name: name.into(),
+        parent: None,
+        smart: None,
+    };
+    let made = owner.make_collection(new).await.unwrap().id;
+    if let Some(item) = item {
+        let add = CollectionItemsChange {
+            add: vec![item],
+            ..Default::default()
+        };
+        owner.change_collection_items(made, add).await.unwrap();
+    }
+    made
+}
+
+#[tokio::test]
+async fn a_collection_filed_into_shows_after_its_answer_and_one_taken_out_of_at_once() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let id = harness.add_item().await;
+    let old = filed_in(&owner, "Old", Some(id)).await;
+    let new = filed_in(&owner, "New", None).await;
+    let desktop = desktop(&harness).await;
+    // No notice reaches the viewer.
+    let _opens = desktop.gate.hold_opens();
+    let viewer = desktop.core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+    assert_eq!(collection_names(&viewer.state()), ["Old"]);
+
+    let path = format!("/api/collections/{}/items", new.0);
+    let adding = desktop.gate.hold(HttpMethod::Patch, &path, At::Send);
+    let filing = spawn_edit(&viewer, move |v| async move {
+        v.file(id.to_string(), new.0).await
+    });
+    adding.reached(1).await;
+    assert_eq!(collection_names(&viewer.state()), ["Old"], "not yet");
+    let taking = spawn_edit(&viewer, move |v| async move {
+        v.unfile(id.to_string(), old.0).await
+    });
+    until(&viewer, "the collection gone at once", |s| {
+        collection_names(s).is_empty()
+    })
+    .await;
+    adding.open();
+    assert_eq!(filing.await.unwrap(), Ok(()));
+    assert_eq!(taking.await.unwrap(), Ok(()));
+    until(&viewer, "the one filed into", |s| {
+        collection_names(s) == ["New"]
+    })
+    .await;
+    // In the order made.
+    let sent: Vec<_> = desktop
+        .bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|b| b.starts_with("PATCH /api/collections/"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            format!(r#"PATCH {path} {{"add":["{id}"]}}"#),
+            format!(
+                r#"PATCH /api/collections/{}/items {{"remove":["{id}"]}}"#,
+                old.0
+            ),
+        ]
+    );
+
+    // A collection that is no more.
+    let request = hoard_api::CollectionsDelete {
+        collections: vec![old],
+    };
+    owner.delete_collections(request).await.unwrap();
+    for refused in [
+        viewer.file(id.to_string(), old.0).await,
+        viewer.unfile(id.to_string(), old.0).await,
+    ] {
+        assert!(
+            matches!(refused, Err(EditError::Refused { .. })),
+            "{refused:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unfile_a_viewer_role_may_not_make_is_put_back() {
+    let harness = Harness::start().await;
+    let id = harness.add_item().await;
+    let owner = harness.owner();
+    let old = filed_in(&owner, "Old", Some(id)).await;
+    // A viewer's core over a gate, which the bundled one's is not.
+    let dir = Scratch::new();
+    let gate = GatedClient::new(harness.tcp());
+    let (store, client) = (dir.path().join("device"), gate.clone());
+    let core = tokio::task::spawn_blocking(move || {
+        let secrets = Arc::new(MemorySecretStore::new());
+        let store = store.to_string_lossy().into_owned();
+        HoardCore::new(client, secrets, store, None, None).expect("a core starts")
+    })
+    .await
+    .unwrap();
+    let invite = InviteRequest {
+        name: "Ada".into(),
+        role: Role::Viewer,
+    };
+    let link = owner.invite(invite).await.unwrap().link;
+    core.pair(link, "Phone".into()).await.unwrap();
+    let viewer = core.viewer(id.to_string()).unwrap();
+    ready(&viewer).await;
+
+    let path = format!("/api/collections/{}/items", old.0);
+    let held = gate.hold(HttpMethod::Patch, &path, At::Send);
+    let taking = spawn_edit(&viewer, move |v| async move {
+        v.unfile(id.to_string(), old.0).await
+    });
+    held.reached(1).await;
+    until(&viewer, "the collection gone at once", |s| {
+        collection_names(s).is_empty()
+    })
+    .await;
+    held.open();
+    assert_eq!(taking.await.unwrap(), Err(EditError::NotAllowed));
+    assert_eq!(collection_names(&viewer.state()), ["Old"], "put back");
+}
+
+#[tokio::test]
+async fn a_filing_given_before_a_step_is_still_sent() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let ids = three(&harness).await;
+    let (first, second) = (ids[0], ids[1]);
+    let old = filed_in(&owner, "Old", Some(first)).await;
+    let into = filed_in(&owner, "Into", None).await;
+    let desktop = desktop(&harness).await;
+    let grid = desktop.core.grid(Place::All, 0, TextUnits::Utf8).unwrap();
+    grid_ready(&grid).await;
+    loaded(&grid, 0, 3).await;
+    let viewer = grid.open(0);
+    ready(&viewer).await;
+    let path = format!("/api/collections/{}/items", into.0);
+    let held = desktop.gate.hold(HttpMethod::Patch, &path, At::Send);
+    let filing = spawn_edit(&viewer, move |v| async move {
+        v.file(first.to_string(), into.0).await
+    });
+    held.reached(1).await;
+    // Behind the held one, and taken once it shows.
+    let taking = spawn_edit(&viewer, move |v| async move {
+        v.unfile(first.to_string(), old.0).await
+    });
+    until(&viewer, "the second taken", |s| {
+        collection_names(s).is_empty()
+    })
+    .await;
+    viewer.next();
+    until(&viewer, "the next item", |s| {
+        current(s) == second.to_string()
+    })
+    .await;
+    held.open();
+    assert_eq!(filing.await.unwrap(), Ok(()));
+    assert_eq!(taking.await.unwrap(), Ok(()));
+    let item = owner.item(first).await.unwrap();
+    let collections: Vec<_> = item.collections.iter().map(|c| c.id).collect();
+    assert_eq!(collections, [into]);
 }

@@ -111,11 +111,12 @@ a question, unless it is a line or two.
    gives a page "Nothing to Show", "The Trash holds only sensitive items, which are hidden", `user-trash-symbolic`;
    `empty_trash_question(unseen)` adds "This includes sensitive items, which are hidden." `Question.body` becomes a
    `Cow<'static, str>` if it must.
-8. **Seeing it**: as `gnome-selection-actions` did, with Weston, Xwayland and an XTEST driver. Its scripts are in
-   `/tmp/claude-1000/s/343113767001/scratchpad/act` (`env.sh`, `up.sh`, `app.sh`, `drv.py`): copy them to a directory of your own under
-   `/tmp/claude-1000/s/819548084022/scratchpad/sensitive`, with new data directories. The debug server over a scratch library, `hoard-dev seed`; "another device" and the
-   grant are `hoard-dev` against that server. Never the owner's desktop, app (`dev.beaw.Hoard`) or library, and never the development
-   copy. One build at a time, `-j 4`, each with a time limit; stop every process you start.
+8. **Seeing it**: as `gnome-selection-actions` did, with Weston, Xwayland and an XTEST driver. Its scripts are gone with a
+   reboot: write them again in `/tmp/claude-1000/s/819548084022/scratchpad/sensitive` (environment and its own D-Bus session; start; stop by
+   the process ids kept; a driver that moves, clicks, types and takes a screenshot), with data directories of their own there,
+   and keep them for the next slice. The debug server over a scratch library, `hoard-dev seed`; "another device" and the grant are `hoard-dev`
+   against that server. Never the owner's desktop, app (`dev.beaw.Hoard`) or library, and never the development copy. One build at a
+   time, `-j 4`, each with a time limit; stop every process you start, by its id.
 9. **Strings**: every text above in `strings/catalog.toml`, beside those of its kind, with plurals by `one` and `other`, then `cargo xtask
    strings`. No key is added, so Keyboard Shortcuts stays.
 10. **Documents**: gnome-screens.md says what is built of every section named above (and takes `view-conceal` out of what is only for M3);
@@ -128,8 +129,11 @@ None yet.
 
 ## State
 
-Not approved yet.
+Approved by the owner, 2027-01-01. The owner also agreed to be shown the development copy after the slice, by the
+orchestrator and not the implementer.
+
+main (d6aa4676) is merged in; this track's decision 0212 is now 0213. Nothing is built yet.
 
 ## Next step
 
-The owner's approval of this plan.
+Step 1.

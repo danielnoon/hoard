@@ -2399,7 +2399,7 @@ Out of the mode a click opens an item, as in M2. Any of these begins selecting:
   folder tile holds for it while items are selected.
 - **It ends** with Escape, with Cancel in the header, when the last selected tile is taken
   out again, by a click, Space or the viewer's taking its item out of the grid
-  ([decision 0212](../decisions/0212-selecting-ends-with-the-last-item-taken-out.md); begun
+  ([decision 0213](../decisions/0213-selecting-ends-with-the-last-item-taken-out.md); begun
   by Select Items, the mode waits for the first tile), when an action of the action
   bar or of a selected tile's menu is taken (an
   [edit in the details](#the-details-of-a-selection) does not end it, nor does
@@ -4909,8 +4909,9 @@ siblings.
 - **Several move together.** Dropped or stepped, the selected tiles end up side by
   side, in the order they had among themselves, wherever in the collection they
   were. A step earlier gathers them before the tile that precedes the first of them,
-  and a step later after the tile that follows the last of them; at the start or the
-  end it only gathers them.
+  and a step later after the tile that follows the last of them; with the first of
+  them at the start, or the last at the end, such a step changes nothing (owner,
+  2026-12-31).
 - **The focus follows** a tile moved by a key, and the grid scrolls to keep it in
   view. The keys repeat while held. The selection and the mode stay.
 - **A drop is followed by a toast with Undo** ([decision

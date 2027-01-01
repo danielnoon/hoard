@@ -257,7 +257,7 @@ Built from `design-gnome-collections`
 - [x] `vm-filing` (medium; after `file-items` and `vm-selection-edits`): filing a
   selection and one item with its undo, and the viewer's `file` and `unfile`
   ([core.md](design/core.md#collections)); their commands in the developer client.
-- [ ] `vm-item-order` (large; after `vm-filing`): the order of a regular collection's
+- [x] `vm-item-order` (large; after `vm-filing`): the order of a regular collection's
   items changed by hand in its grid (`place_items`, `step_items`), shown at once, with
   a drop's undo ([core.md](design/core.md#collections)). Large for tiles that move
   before the library answers and go back when it refuses.

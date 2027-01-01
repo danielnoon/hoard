@@ -2074,8 +2074,8 @@ For [Tags](#tags); designed, not built ([core.md](core.md#tags)).
   together, a refusal naming the tag that has the name; move tags into another or
   to the top level, with what an undo needs, and that undo; merge tags into
   another; delete tags.
-- The tag manager as a stop in the shell's history, for Back, though it is no place;
-  and whether this person may manage tags, and may arrange collections.
+- Whether this person may manage tags, and may arrange collections. That the tag manager
+  is a stop in Back, though it is no place, is the app's, which keeps the history.
 
 ### Search (M3)
 

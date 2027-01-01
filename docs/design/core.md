@@ -1634,11 +1634,10 @@ pub enum TagError {
 - A grid whose place was a tag that is merged or deleted fails as a place that is
   not found does; an app that did it shows another place first.
 
-**The tag manager in the shell's history.** It has no grid, so it is not a place:
-`ShellModel::show_tag_manager()` makes it the stop shown, Back and Forward pass
-through it as through a place, and `keep_last_shown` keeps the top level of Tags
-for it. What the manager shows (the rows open, the selection, the scroll) is the
-app's.
+**The tag manager in Back.** It has no grid, so it is not a place, and the history is
+the app's: an app makes the manager a stop in it, and calls `keep_last_shown` with the
+top level of Tags for it. The core has nothing for it. What the manager shows (the rows
+open, the selection, the scroll) is the app's too.
 
 **In the developer client:** `hoard-dev tags` with `--text`, `tag-make`, `tag-edit`,
 `tags-move`, `tags-merge` and `tags-delete`, beside the tag commands it has.

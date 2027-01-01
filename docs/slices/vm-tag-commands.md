@@ -136,6 +136,11 @@ Built, 2027-01-01: every step done, every check passing locally. Beyond the plan
 `ClientError::Refused` literals in `shell/filing.rs`, `upload_queue/records.rs` and
 `upload_queue/wait.rs` tests took `tag: None`.
 
+Checked by the orchestrator at b87358e9 (`finish-slice`): step 1, the 14 tests of
+`tag_commands`, the unit test and `hoard-dev --help` all show their checks; step 3, every
+changed file is the plan's or one of the three above; step 4, core.md and interaction.md
+compared with the code and match. Open: step 2 (CI on b87358e9), step 5 (review running).
+
 ## Next step
 
-The orchestrator pushes, reads CI and reviews.
+Sort the review's findings, read CI, close.

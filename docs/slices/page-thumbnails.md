@@ -98,9 +98,9 @@ library already holds included, and refuses to make an item of more than
 
 ## State
 
-Approved by the owner, 2027-01-01. Step 1 is done: the job makes every page's thumbnails,
-with its tests (`tests/thumbnails.rs`, the module's tests).
+Approved by the owner, 2027-01-01. Steps 1 and 2 are done: the job makes every page's
+thumbnails, and migration 0024 queues it for the items of several pages already there.
 
 ## Next step
 
-Step 2, test first.
+Step 3, test first.

@@ -507,6 +507,9 @@ pub struct ItemStateChange {
 /// The most items a [`Selection`] names one by one, in `items` or in `except`.
 pub const SELECTION_IDS: usize = 100_000;
 
+/// The most pages an item holds.
+pub const ITEM_PAGES: usize = 1_000;
+
 /// The most bytes of JSON the values a [`FieldEdit`] replaced take in its answer
 /// ([`ItemsChanged::was`]): a change that replaced more answers none, so that whatever it
 /// answers can be sent back as a [`FieldRestore`].
@@ -1157,9 +1160,9 @@ pub struct ItemTagsChange {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommitRequest {
-    /// The uploads' IDs, at least one, none twice. Several are the pages of one new item,
-    /// in the order given; one whose bytes already back a page of an item is applied to
-    /// that item instead.
+    /// The uploads' IDs, at least one, none twice, at most 1,000 ([`ITEM_PAGES`], else
+    /// `too_many_pages`). Several are the pages of one new item, in the order given; one
+    /// whose bytes already back a page of an item is applied to that item instead.
     pub uploads: Vec<String>,
     /// Tags to put on the item, by ID or by name or alias, ignoring case. A name no tag
     /// has makes a tag at the root, which also needs `create_tags_and_collections`.
@@ -2474,6 +2477,8 @@ pub enum ErrorCode {
     /// The smart collection a selection names has another query by now, so what it holds
     /// is not what was selected.
     ResultChanged,
+    /// An item would have more pages than an item holds ([`ITEM_PAGES`]).
+    TooManyPages,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -2717,6 +2722,7 @@ mod tests {
             ErrorCode::NotConvertible,
             ErrorCode::NotTrashed,
             ErrorCode::ResultChanged,
+            ErrorCode::TooManyPages,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);

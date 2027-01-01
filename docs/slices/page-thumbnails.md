@@ -98,9 +98,9 @@ library already holds included, and refuses to make an item of more than
 
 ## State
 
-Approved by the owner, 2027-01-01. Steps 1 and 2 are done: the job makes every page's
-thumbnails, and migration 0024 queues it for the items of several pages already there.
+Approved by the owner, 2027-01-01. Steps 1 to 3 are done: every page's thumbnails,
+migration 0024, and `too_many_pages` with the openapi document.
 
 ## Next step
 
-Step 3, test first.
+Step 4, then 5.

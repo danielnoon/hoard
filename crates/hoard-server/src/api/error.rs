@@ -93,6 +93,7 @@ impl ApiFailure {
             | ErrorCode::InUse
             | ErrorCode::NotTrashed
             | ErrorCode::ResultChanged
+            | ErrorCode::TooManyPages
             | ErrorCode::TagsInUse
             | ErrorCode::UploadIncomplete => StatusCode::CONFLICT,
             ErrorCode::OffsetMismatch => StatusCode::CONFLICT,
@@ -212,6 +213,7 @@ mod tests {
             (ErrorCode::NotConvertible, StatusCode::GONE),
             (ErrorCode::NotTrashed, StatusCode::CONFLICT),
             (ErrorCode::ResultChanged, StatusCode::CONFLICT),
+            (ErrorCode::TooManyPages, StatusCode::CONFLICT),
             (ErrorCode::UploadIncomplete, StatusCode::CONFLICT),
             (ErrorCode::UploadTooLarge, StatusCode::PAYLOAD_TOO_LARGE),
             (

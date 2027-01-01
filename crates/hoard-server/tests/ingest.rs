@@ -6,7 +6,7 @@ mod support;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hoard_api::{Role, ServerEvent};
+use hoard_api::{ITEM_PAGES, Role, ServerEvent};
 use hoard_server::blobs::BlobId;
 use hoard_server::events::Next;
 use http_body_util::{BodyExt, Full};
@@ -722,6 +722,28 @@ async fn a_commit_is_refused_without_consuming_anything() {
         assert_eq!(owner.head(id).await.status, 200, "{id}");
         assert!(server.upload_file(id).exists());
     }
+    assert_eq!(count(&server, "items").await, 0);
+}
+
+#[tokio::test]
+async fn a_commit_of_more_uploads_than_an_item_holds_pages_is_refused() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    // IDs of the right form that name no upload.
+    let uploads: Vec<String> = (0..=ITEM_PAGES).map(|n| format!("{n:032x}")).collect();
+    error(
+        &owner.commit(json!({"uploads": uploads})).await,
+        409,
+        "too_many_pages",
+    );
+    // At the limit the uploads are looked for.
+    error(
+        &owner
+            .commit(json!({"uploads": uploads[..ITEM_PAGES]}))
+            .await,
+        404,
+        "not_found",
+    );
     assert_eq!(count(&server, "items").await, 0);
 }
 

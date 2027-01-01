@@ -5,8 +5,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, FieldEdit,
-    FieldRestore, FieldWas, FileItems, GridAnswer, GridQuery, Item, ItemFieldsChange, ItemId,
-    ItemPosition, ItemStateChange, ItemTagsChange, ItemsChanged, ProcessingItems, Refile,
+    FieldRestore, FieldWas, FileItems, GridAnswer, GridQuery, ITEM_PAGES, Item, ItemFieldsChange,
+    ItemId, ItemPosition, ItemStateChange, ItemTagsChange, ItemsChanged, ProcessingItems, Refile,
     Selection, SelectionChange, SelectionSummary, Sort, SummaryRequest, TagChoice, TagId, TagRef,
     UnfileItems,
 };
@@ -259,16 +259,18 @@ fn user_name(
 
 /// Commits finished uploads of the caller's, with tags and collections.
 ///
-/// One upload whose bytes already back a page of an item is applied to that item: the
-/// tags and collections are added to it, and an item in the Trash is restored (`existing`,
+/// One upload whose bytes already back a page of an item is applied to that item: the tags
+/// and collections are added to it, and an item in the Trash is restored (`existing`,
 /// `restored`; 200). When only an item the caller does not see holds the bytes, nothing is
 /// applied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox
-/// whose pages are the uploads in the order given (`added`; 201). Where several items hold
-/// the bytes, one that is not in the Trash is chosen before one that is, then the oldest.
-/// An item's kind comes from the upload's `filetype` metadata, else its `filename`'s
-/// extension, else it is `image`; the file's own bytes correct it later. Every upload named
-/// is consumed, whatever the outcome; a request refused leaves them all. Two uploads of the
-/// same bytes committed at the same time make one item.
+/// whose pages are the uploads in the order given (`added`; 201). More than 1,000 uploads
+/// (`hoard_api::ITEM_PAGES`, the most pages an item holds) is `too_many_pages`, with
+/// nothing claimed. Where several items hold the bytes, one that is not in the Trash is
+/// chosen before one that is, then the oldest. An item's kind comes from the upload's
+/// `filetype` metadata, else its `filename`'s extension, else it is `image`; the file's own
+/// bytes correct it later. Every upload named is consumed, whatever the outcome; a request
+/// refused leaves them all. Two uploads of the same bytes committed at the same time make
+/// one item.
 ///
 /// A name no tag has makes a tag at the root, which needs `create_tags_and_collections`
 /// as well; a collection must exist and be regular. An upload that is not the caller's or
@@ -285,6 +287,7 @@ fn user_name(
     responses(
         (status = 201, description = "A new item was made", body = Committed),
         (status = 200, description = "The file was held already: `existing`, `restored` or `hidden`", body = Committed),
+        (status = 409, description = "`too_many_pages`: more uploads than an item holds pages", body = ApiError),
         (status = "default", description = "The request failed; `upload_expired`, `upload_incomplete`", body = ApiError),
     ),
 )]
@@ -307,6 +310,12 @@ pub async fn commit(
         return Err(ApiFailure::new(
             ErrorCode::InvalidRequest,
             "a commit names at least one upload",
+        ));
+    }
+    if ids.len() > ITEM_PAGES {
+        return Err(ApiFailure::new(
+            ErrorCode::TooManyPages,
+            format!("an item holds at most {ITEM_PAGES} pages"),
         ));
     }
     let mut sorted: Vec<&UploadId> = ids.iter().collect();

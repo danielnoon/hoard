@@ -1092,7 +1092,7 @@
           "items"
         ],
         "summary": "Commits finished uploads of the caller's, with tags and collections.",
-        "description": "One upload whose bytes already back a page of an item is applied to that item: the\ntags and collections are added to it, and an item in the Trash is restored (`existing`,\n`restored`; 200). When only an item the caller does not see holds the bytes, nothing is\napplied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox\nwhose pages are the uploads in the order given (`added`; 201). Where several items hold\nthe bytes, one that is not in the Trash is chosen before one that is, then the oldest.\nAn item's kind comes from the upload's `filetype` metadata, else its `filename`'s\nextension, else it is `image`; the file's own bytes correct it later. Every upload named\nis consumed, whatever the outcome; a request refused leaves them all. Two uploads of the\nsame bytes committed at the same time make one item.\n\nA name no tag has makes a tag at the root, which needs `create_tags_and_collections`\nas well; a collection must exist and be regular. An upload that is not the caller's or\ndoes not exist is `not_found`, an expired one `upload_expired`, one that has not\nreceived all its bytes `upload_incomplete`. A change to an item is told to every event\nstream that may see it.",
+        "description": "One upload whose bytes already back a page of an item is applied to that item: the tags\nand collections are added to it, and an item in the Trash is restored (`existing`,\n`restored`; 200). When only an item the caller does not see holds the bytes, nothing is\napplied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox\nwhose pages are the uploads in the order given (`added`; 201). More than 1,000 uploads\n(`hoard_api::ITEM_PAGES`, the most pages an item holds) is `too_many_pages`, with\nnothing claimed. Where several items hold the bytes, one that is not in the Trash is\nchosen before one that is, then the oldest. An item's kind comes from the upload's\n`filetype` metadata, else its `filename`'s extension, else it is `image`; the file's own\nbytes correct it later. Every upload named is consumed, whatever the outcome; a request\nrefused leaves them all. Two uploads of the same bytes committed at the same time make\none item.\n\nA name no tag has makes a tag at the root, which needs `create_tags_and_collections`\nas well; a collection must exist and be regular. An upload that is not the caller's or\ndoes not exist is `not_found`, an expired one `upload_expired`, one that has not\nreceived all its bytes `upload_incomplete`. A change to an item is told to every event\nstream that may see it.",
         "operationId": "commit_uploads",
         "requestBody": {
           "content": {
@@ -1121,6 +1121,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Committed"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_pages`: more uploads than an item holds pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -4393,7 +4403,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The uploads' IDs, at least one, none twice. Several are the pages of one new item,\nin the order given; one whose bytes already back a page of an item is applied to\nthat item instead."
+            "description": "The uploads' IDs, at least one, none twice, at most 1,000 ([`ITEM_PAGES`], else\n`too_many_pages`). Several are the pages of one new item, in the order given; one\nwhose bytes already back a page of an item is applied to that item instead."
           }
         },
         "additionalProperties": false
@@ -4518,7 +4528,8 @@
           "not_media",
           "not_convertible",
           "not_trashed",
-          "result_changed"
+          "result_changed",
+          "too_many_pages"
         ]
       },
       "Everything": {

@@ -115,6 +115,22 @@ refused by itself, announced and readable afterwards.
 Approved by the owner, 2027-01-01. Built, steps 1 to 7. Every acceptance check but the CI
 run was shown by tests on the owner's machine.
 
+Reviewed once, on the extra-large model: no defect in behaviour. What follows is fixed in
+one round and not reviewed again.
+
 ## Next step
 
-Push, read the run, and review.
+1. Before the probe's last attempt, a page's retryable failure ends the run at once:
+   reading the rest changes nothing, and each may take `ffprobe`'s whole time limit.
+   server.md's text on it changes with it.
+2. Stale statements: server.md, "its first, or the `item_refused` that refuses it its
+   only one" (a `page_refused` may come before); server.md, Formats, "any other is refused
+   as an item"; server.md, the commit, where `existing` on a processing item "fails with
+   it" (its page may be refused by itself); `formats/mod.rs`, `Judgement::Neither`;
+   `hoard_api::ErrorCode::{NotMedia, NotConvertible}` (and `openapi.json` if it changes);
+   `reconcile.rs`, `expire`.
+3. Tests: `PageRefused` with `hidden` for a sensitive item, and a processing item in the
+   Trash, through `refuse_pages` and `notices`; `refused_pages` in reconcile's test of
+   the pruning; a stop that ends `ffprobe` refuses nothing at the last attempt; a library
+   opened with a multi-page item whose `convert` was at its last attempt when the server
+   died, which goes on without that page.

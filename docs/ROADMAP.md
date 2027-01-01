@@ -216,7 +216,7 @@ Built from `design-gnome-selection`
   marks, the keys and the rubber band. Large because it first confirms what
   [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of `GtkGridView`, and
   comes back to the owner where the design does not hold.
-- [ ] `gnome-selection-actions` (medium; after `gnome-selection-mode`): the action bar,
+- [x] `gnome-selection-actions` (medium; after `gnome-selection-mode`): the action bar,
   the menu of a selected tile, the toasts with Undo and Ctrl+Z, failures, and a selection
   in the Trash with its question and its progress.
 - [ ] `gnome-sensitive` (medium; after `gnome-selection-actions`): marking one item and a

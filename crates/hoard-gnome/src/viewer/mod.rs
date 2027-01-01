@@ -134,8 +134,6 @@ pub struct ViewerEvents {
     pub ask_delete: AskDelete,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
-    /// Ctrl+Z: presses the Undo of the toast that shows.
-    pub undo: Box<dyn Fn()>,
 }
 
 /// What editing the details needs of the window.
@@ -225,7 +223,6 @@ pub struct ViewerPage {
     state_action: Box<dyn Fn(Change, Subject, Undone)>,
     ask_delete: AskDelete,
     is_repeat: Box<dyn Fn() -> bool>,
-    undo: Box<dyn Fn()>,
     /// What is being gone through, for which items leave it.
     run: Run,
     /// What was done to the grid's items, before this viewer and under it, which says
@@ -751,7 +748,6 @@ impl ViewerPage {
             state_action: events.state_action,
             ask_delete: events.ask_delete,
             is_repeat: events.is_repeat,
-            undo: events.undo,
             run,
             left: RefCell::new(left),
             acted: RefCell::default(),
@@ -1561,8 +1557,6 @@ impl ViewerPage {
         let add_tags = ctrl && !alt && !shift && matches!(key, gdk::Key::t | gdk::Key::T);
         let mark = ctrl && !alt && !shift && matches!(key, gdk::Key::m | gdk::Key::M);
         let step = plain && matches!(key, gdk::Key::Page_Up | gdk::Key::Page_Down);
-        // Not in the details, whose entries have their own.
-        let undo = ctrl && !alt && !shift && matches!(key, gdk::Key::z | gdk::Key::Z);
         let level = zoom::level_key(key, shift, others).filter(|_| ctrl && !alt);
         if !matches!(key, gdk::Key::Escape | gdk::Key::F9 | gdk::Key::F11)
             && !step
@@ -1596,11 +1590,6 @@ impl ViewerPage {
             gdk::Key::m | gdk::Key::M if mark => {
                 if !(self.is_repeat)() {
                     self.change_state(Change::Triage);
-                }
-            }
-            gdk::Key::z | gdk::Key::Z if undo => {
-                if !(self.is_repeat)() {
-                    (self.undo)();
                 }
             }
             gdk::Key::Delete | gdk::Key::KP_Delete if plain => {

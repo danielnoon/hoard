@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::gdk;
 
 /// Which of the toasts added are still to be taken down or pressed.
 #[derive(Debug)]
@@ -14,6 +15,8 @@ struct Slots<T> {
     standing: Option<T>,
     /// The one whose button Ctrl+Z presses.
     undo: Option<T>,
+    /// The one of the last move to the Trash, or of its failed Undo.
+    moved: Option<T>,
 }
 
 impl<T> Default for Slots<T> {
@@ -21,6 +24,7 @@ impl<T> Default for Slots<T> {
         Slots {
             standing: None,
             undo: None,
+            moved: None,
         }
     }
 }
@@ -46,12 +50,41 @@ impl<T: Clone + PartialEq> Slots<T> {
     fn gone(&mut self, toast: &T) {
         self.standing.take_if(|held| held == toast);
         self.undo.take_if(|held| held == toast);
+        self.moved.take_if(|held| held == toast);
+    }
+
+    /// `toast` is of a move to the Trash: it says one, or that its Undo failed.
+    fn of_a_move(&mut self, toast: &T) {
+        self.moved = Some(toast.clone());
+    }
+
+    /// The toast of a move, which is then no longer held.
+    fn take_moved(&mut self) -> Option<T> {
+        self.moved.take()
     }
 
     /// The toast Ctrl+Z presses, which is then no longer held.
     fn take_undo(&mut self) -> Option<T> {
         self.undo.take()
     }
+}
+
+/// Whether `key` with `modifiers` undoes what the toast says was done: Ctrl+Z, outside a
+/// text entry, which has its own, and with no dialog open.
+pub fn undoes(
+    key: gdk::Key,
+    modifiers: gdk::ModifierType,
+    in_text: bool,
+    dialog_open: bool,
+) -> bool {
+    let held = modifiers
+        & (gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SHIFT_MASK);
+    held == gdk::ModifierType::CONTROL_MASK
+        && matches!(key, gdk::Key::z | gdk::Key::Z)
+        && !in_text
+        && !dialog_open
 }
 
 /// The toasts of one window.
@@ -103,6 +136,20 @@ impl Toasts {
         self.overlay.add_toast(toast);
     }
 
+    /// `toast`, about to be shown, is of a move to the Trash: it says one, or that its
+    /// Undo failed.
+    pub fn of_a_move(&self, toast: &adw::Toast) {
+        self.slots.borrow_mut().of_a_move(toast);
+    }
+
+    /// Takes down the toast of the last move to the Trash, if it still shows.
+    pub fn drop_move_toast(&self) {
+        let toast = self.slots.borrow_mut().take_moved();
+        if let Some(toast) = toast {
+            toast.dismiss();
+        }
+    }
+
     /// Presses the button of Ctrl+Z's toast as a click does, and takes it down; false
     /// with none.
     pub fn press_undo(&self) -> bool {
@@ -150,5 +197,40 @@ mod tests {
         slots.coming(&6, true, true);
         slots.coming(&7, false, false);
         assert_eq!(slots.take_undo(), None);
+    }
+    #[test]
+    fn a_delete_for_good_takes_the_toast_of_a_move_or_of_its_failed_undo() {
+        let mut slots = Slots::default();
+        // The move's own toast.
+        slots.coming(&1, true, true);
+        slots.of_a_move(&1);
+        assert_eq!(slots.take_moved(), Some(1));
+        assert_eq!(slots.take_moved(), None, "once");
+        // Its Undo failed: the failure's toast stands in its place.
+        slots.coming(&2, true, true);
+        slots.of_a_move(&2);
+        slots.coming(&3, true, true);
+        slots.of_a_move(&3);
+        assert_eq!(slots.take_moved(), Some(3));
+        // One that is gone is not taken, and another toast is not of a move.
+        slots.coming(&4, true, true);
+        slots.of_a_move(&4);
+        slots.coming(&5, false, false);
+        assert_eq!(slots.take_moved(), None);
+    }
+
+    #[test]
+    fn control_z_undoes_outside_a_text_entry_and_with_no_dialog() {
+        use gtk::gdk::{Key, ModifierType as Held};
+
+        let ctrl = Held::CONTROL_MASK;
+        assert!(undoes(Key::z, ctrl, false, false));
+        assert!(undoes(Key::Z, ctrl | Held::LOCK_MASK, false, false));
+        assert!(!undoes(Key::z, ctrl, true, false), "the entry's own");
+        assert!(!undoes(Key::z, ctrl, false, true), "a dialog is open");
+        assert!(!undoes(Key::z, ctrl | Held::SHIFT_MASK, false, false));
+        assert!(!undoes(Key::z, ctrl | Held::ALT_MASK, false, false));
+        assert!(!undoes(Key::z, Held::empty(), false, false));
+        assert!(!undoes(Key::y, ctrl, false, false));
     }
 }

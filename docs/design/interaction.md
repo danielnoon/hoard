@@ -398,7 +398,7 @@ place among the actions.
   a history, and nothing is redone. It is the app's, held in memory: it does not
   outlive the window it was offered in.
 - **The undo's key** (Ctrl+Z on a desktop) does what the message's Undo does, while
-  the message shows, for one item's message too.
+  the message shows, except in a text entry, for one item's message too.
 - **One item, outside the mode, is as it was:** a message for a few seconds after Move
   to Trash and Mark as triaged, and none after Restore
   ([above](#acting-on-an-items-state)).

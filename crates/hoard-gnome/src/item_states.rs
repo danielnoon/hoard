@@ -13,7 +13,7 @@ use std::sync::Arc;
 use adw::prelude::*;
 use futures_channel::oneshot;
 use gtk::{gdk, glib};
-use hoard_core::grid::{GridState, SearchAnswer, Selected};
+use hoard_core::grid::{GridState, SearchAnswer, SearchView, Selected};
 use hoard_core::shell::{Abilities, Place, ShellModel, StateError, TrashEmptying};
 
 use crate::pending;
@@ -512,6 +512,27 @@ impl Holds for Arc<Selected> {
     }
 }
 
+/// What a grid's tiles are of: its place, or the results of a search of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shows {
+    pub place: Place,
+    /// The search's text and whether it is of the whole library.
+    pub search: Option<(String, bool)>,
+}
+
+impl Shows {
+    /// What a grid of `place` with `search` set shows: until the results are shown, the
+    /// tiles are the place's.
+    pub fn of(place: Place, search: Option<&SearchView>) -> Shows {
+        Shows {
+            place,
+            search: search
+                .filter(|search| search.results_shown)
+                .map(|search| (search.text.clone(), search.everywhere)),
+        }
+    }
+}
+
 /// A selection whose action is sent: what the tiles of its items are dimmed by.
 #[derive(Clone)]
 pub struct SentSelection<T = Arc<Selected>> {
@@ -519,8 +540,8 @@ pub struct SentSelection<T = Arc<Selected>> {
     pub serial: u64,
     pub of: T,
     pub change: Change,
-    /// The place of the grid it was taken from.
-    pub place: Place,
+    /// What the grid it was taken from showed.
+    pub from: Shows,
     /// Whether it is everything in that grid, less some: then it holds items the grid
     /// never had, those of other places among them.
     pub everything: bool,
@@ -562,11 +583,13 @@ impl<T: Holds + Clone> Selections<T> {
         }
     }
 
-    /// Whether the item `id` is on its way out of `run`, in a grid of `place`.
-    pub fn out(&self, run: Run, place: Place, id: &str) -> bool {
+    /// Whether the item `id` is on its way out of `run`, in a grid that shows `shows`.
+    /// Everything less some holds every other item too, so it says so only where what it
+    /// was taken from is shown.
+    pub fn out(&self, run: Run, shows: &Shows, id: &str) -> bool {
         self.0.iter().any(|(sent, _)| {
             leaves(run, sent.change)
-                && (!sent.everything || sent.place == place)
+                && (!sent.everything || sent.from == *shows)
                 && sent.of.holds_item(id)
         })
     }
@@ -597,8 +620,8 @@ impl<T: Holds + Clone> Selections<T> {
 #[derive(Default)]
 pub struct Dimming {
     pub run: Cell<Run>,
-    /// The place of the grid.
-    pub place: Cell<Option<Place>>,
+    /// What the grid shows, once it is known.
+    pub shows: RefCell<Option<Shows>>,
     pub leaving: RefCell<Leaving>,
     pub selections: RefCell<Selections>,
     /// Whether the page has shown an item's tile.
@@ -634,10 +657,8 @@ impl Dimming {
 
     pub fn dims(&self, id: &str) -> bool {
         self.leaving.borrow().out(self.run.get(), id)
-            || self
-                .place
-                .get()
-                .is_some_and(|place| self.selections.borrow().out(self.run.get(), place, id))
+            || (self.shows.borrow().as_ref())
+                .is_some_and(|shows| self.selections.borrow().out(self.run.get(), shows, id))
     }
 }
 
@@ -753,8 +774,6 @@ pub struct ItemStates {
     /// What the shell last said of emptying the Trash.
     emptying: Cell<TrashEmptying>,
     on_stage: OnStage,
-    /// The toast of the last move to the Trash, whose Undo a delete for good takes away.
-    moved: RefCell<Option<adw::Toast>>,
     /// What the toast says failed, while a newer happening can put it out of date.
     failure: RefCell<Option<Failure>>,
     /// Called as each question closes.
@@ -777,7 +796,6 @@ impl ItemStates {
             asking: Cell::new(false),
             emptying: Cell::new(TrashEmptying::No),
             on_stage,
-            moved: RefCell::new(None),
             failure: RefCell::new(None),
             on_question_closed,
         })
@@ -814,7 +832,7 @@ impl ItemStates {
                 });
             }
             if change == Change::Trash {
-                self.note_moved(toast.clone());
+                self.note_moved(&toast);
             }
             let undo = change.undo().is_some();
             self.show(toast, Some((subject.id.clone(), change)), undo);
@@ -963,7 +981,9 @@ impl ItemStates {
             let name = subject.name.as_deref();
             if let Some(text) = undo_failure(&error, change, name, carried_out) {
                 let again = Rc::downgrade(&this);
-                this.failed_undo(text, move || {
+                // The inverse of a move to the Trash alone restores.
+                let moved = (change == Change::Restore).then(|| subject.id.clone());
+                this.failed_undo(text, moved, move || {
                     if let Some(this) = again.upgrade() {
                         this.undo(change, subject.clone(), None);
                     }
@@ -1033,22 +1053,29 @@ impl ItemStates {
         *self.failure.borrow_mut() = failure;
     }
 
-    /// An Undo's failure: Ctrl+Z presses its Try Again.
-    fn failed_undo(self: &Rc<Self>, text: ToastText, again: impl Fn() + 'static) {
-        self.show(failure_with_retry(&text, again), None, text.retry);
+    /// An Undo's failure: Ctrl+Z presses its Try Again. That of a move to the Trash,
+    /// whose item's id is `moved`, goes as the move's own toast does.
+    fn failed_undo(
+        self: &Rc<Self>,
+        text: ToastText,
+        moved: Option<String>,
+        again: impl Fn() + 'static,
+    ) {
+        let toast = failure_with_retry(&text, again);
+        if moved.is_some() {
+            self.note_moved(&toast);
+        }
+        self.show(toast, moved.map(|id| (id, Change::Trash)), text.retry);
     }
 
-    /// `toast` says something was moved to the Trash.
-    pub(crate) fn note_moved(&self, toast: adw::Toast) {
-        *self.moved.borrow_mut() = Some(toast);
+    /// `toast`, about to be shown, is of a move to the Trash.
+    pub(crate) fn note_moved(&self, toast: &adw::Toast) {
+        self.toasts.of_a_move(toast);
     }
 
     /// Takes down the toast of the last move to the Trash, if it still shows.
     pub(crate) fn drop_move_toast(&self) {
-        let moved = self.moved.take();
-        if let Some(toast) = moved {
-            toast.dismiss();
-        }
+        self.toasts.drop_move_toast();
     }
 
     /// Shows `toast` at once, in place of the one before; `said` is what it says was
@@ -1787,9 +1814,59 @@ mod tests {
             serial,
             of,
             change,
-            place: Place::All,
+            from: Shows::of(Place::All, None),
             everything,
         }
+    }
+
+    /// The All grid, with no search.
+    fn all() -> Shows {
+        Shows::of(Place::All, None)
+    }
+
+    #[test]
+    fn everything_dims_only_where_the_same_place_and_search_are_shown() {
+        let search = |text: &str, everywhere| Shows {
+            place: Place::Inbox,
+            search: Some((text.to_owned(), everywhere)),
+        };
+        let inbox = Shows::of(Place::Inbox, None);
+        let [by_hand, everything] = selections();
+        let taken = search("cat", false);
+        let mut of_everything = sent(1, everything, Change::Trash);
+        of_everything.from = taken.clone();
+        let mut dimmed = Selections::default();
+        dimmed.stage(&of_everything, Begun, 3);
+        assert!(dimmed.out(Run::Inbox, &taken, "a"));
+        for other in [inbox.clone(), search("dog", false), search("cat", true)] {
+            assert!(!dimmed.out(Run::Inbox, &other, "a"), "{other:?}");
+        }
+        // Items picked by hand are dimmed wherever they show.
+        let mut picked = sent(2, by_hand, Change::Trash);
+        picked.from = taken;
+        let mut dimmed = Selections::default();
+        dimmed.stage(&picked, Begun, 3);
+        assert!(dimmed.out(Run::Inbox, &inbox, "a"));
+    }
+
+    #[test]
+    fn a_grid_shows_a_search_once_its_results_are_shown() {
+        let view = |results_shown| SearchView {
+            text: "cat".to_owned(),
+            everywhere: true,
+            check: QueryCheck {
+                state: QueryState::Good,
+                mistakes: Vec::new(),
+            },
+            answer: SearchAnswer::Results,
+            results_shown,
+        };
+        assert_eq!(
+            Shows::of(Place::Inbox, Some(&view(true))).search,
+            Some(("cat".to_owned(), true))
+        );
+        // Until then the tiles are the place's.
+        assert_eq!(Shows::of(Place::Inbox, Some(&view(false))).search, None);
     }
 
     /// By hand and everything less some: each dims `a` and not `b`.
@@ -1802,22 +1879,22 @@ mod tests {
         for of in selections() {
             let move_out = sent(1, of, Change::Trash);
             let mut dimmed = Selections::default();
-            assert!(!dimmed.out(Run::Elsewhere, Place::All, "a"));
+            assert!(!dimmed.out(Run::Elsewhere, &all(), "a"));
             dimmed.stage(&move_out, Begun, 3);
-            assert!(dimmed.out(Run::Elsewhere, Place::All, "a"));
-            assert!(!dimmed.out(Run::Elsewhere, Place::All, "b"));
+            assert!(dimmed.out(Run::Elsewhere, &all(), "a"));
+            assert!(!dimmed.out(Run::Elsewhere, &all(), "b"));
             // A failure, an answer of nothing changed and an Undo are the same to it.
             dimmed.stage(&move_out, Failed, 3);
             assert!(dimmed.is_empty());
             // A change that keeps the item in the run dims nothing.
             let mut kept = Selections::default();
             kept.stage(&sent(2, move_out.of.clone(), Change::Triage), Begun, 3);
-            assert!(!kept.out(Run::Elsewhere, Place::All, "a"));
-            assert!(kept.out(Run::Inbox, Place::All, "a"));
+            assert!(!kept.out(Run::Elsewhere, &all(), "a"));
+            assert!(kept.out(Run::Inbox, &all(), "a"));
             // A delete for good takes its items out of the Trash.
             let mut deleted = Selections::default();
             deleted.stage(&sent(3, move_out.of, Change::DeleteForGood), Begun, 3);
-            assert!(deleted.out(Run::Trash, Place::All, "a"));
+            assert!(deleted.out(Run::Trash, &all(), "a"));
         }
     }
 
@@ -1831,7 +1908,7 @@ mod tests {
         assert!(!dimmed.is_empty(), "not answered");
         dimmed.stage(&action, Done, 3);
         dimmed.prune(3, |_| true);
-        assert!(dimmed.out(Run::Elsewhere, Place::All, "a"));
+        assert!(dimmed.out(Run::Elsewhere, &all(), "a"));
         // Picked by hand: once no tile shown is held by it.
         dimmed.prune(3, |_| false);
         assert!(dimmed.is_empty());
@@ -1841,9 +1918,9 @@ mod tests {
         dimmed.stage(&action, Begun, 3);
         dimmed.stage(&action, Done, 3);
         dimmed.prune(3, |_| false);
-        assert!(dimmed.out(Run::Elsewhere, Place::All, "a"));
+        assert!(dimmed.out(Run::Elsewhere, &all(), "a"));
         // Nor in the grid of another place, which it does not name.
-        assert!(!dimmed.out(Run::Elsewhere, Place::Inbox, "a"));
+        assert!(!dimmed.out(Run::Elsewhere, &Shows::of(Place::Inbox, None), "a"));
         dimmed.prune(4, |_| true);
         assert!(dimmed.is_empty());
     }

@@ -1015,7 +1015,10 @@ Trash, restoring and deleting for good (`gnome-selection-actions`;
 - **Toasts** (`toasts.rs`). The window has one `Toasts`, which every toast over it goes
   through (a dialog's own overlay does not). A toast that stays (no timeout) is taken
   down when any other comes, and Ctrl+Z presses the button of the toast that shows where
-  that is an Undo or an Undo's Try Again. The toast of a file being fetched does not
+  that is an Undo or an Undo's Try Again. The key is the window's own controller, after
+  whatever is nearer the focus, and does nothing in a text entry or under a dialog
+  (`toasts::undoes`). A delete for good takes down the toast of the last move to the
+  Trash, or of its failed Undo. The toast of a file being fetched does not
   stay in this sense (`add_progress`), so that another toast does not take its Cancel.
 - **The bar** (`action_bar.rs`) is the content's bottom bar, shown by
   `Content::refresh_selecting` with what `item_states::offered` gives the run and role,
@@ -1027,7 +1030,7 @@ Trash, restoring and deleting for good (`gnome-selection-actions`;
   way holds its item and the change takes it out of the run. An answered selection picked
   by hand is forgotten once no tile shown is held by it; "everything" less some at the
   grid's next `tiles_version`, since it holds items added later too, and it dims only in
-  grids of the place it was taken from.
+  grids that show what it was taken from: the same place, and the same search or none.
 
 ### Grid: measured on the owner's desktop
 

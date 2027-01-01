@@ -26,8 +26,8 @@ use super::tile::{self, Click};
 use super::tile_menu;
 use crate::item_actions::Verb;
 use crate::item_states::{
-    self, Change as StateChange, Command, Dimming, Leaving, Run, Selections, SentSelection, Stage,
-    Subject,
+    self, Change as StateChange, Command, Dimming, Leaving, Run, Selections, SentSelection, Shows,
+    Stage, Subject,
 };
 use crate::navigation::{count_leads, count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
@@ -350,8 +350,6 @@ pub struct PageEvents {
     pub empty_trash: Box<dyn Fn()>,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
-    /// Ctrl+Z: presses the Undo of the toast that shows.
-    pub undo: Box<dyn Fn()>,
     /// The library changed under a range being selected, so part of it was given up.
     pub range_lost: Box<dyn Fn()>,
 }
@@ -501,13 +499,15 @@ fn state_key(key: gdk::Key, modifiers: gdk::ModifierType, run: Run) -> Option<St
     }
 }
 
-/// Whether `key` with `modifiers` is Ctrl+Z.
-fn undo_key(key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
-    let held = modifiers
-        & (gdk::ModifierType::CONTROL_MASK
-            | gdk::ModifierType::ALT_MASK
-            | gdk::ModifierType::SHIFT_MASK);
-    held == gdk::ModifierType::CONTROL_MASK && matches!(key, gdk::Key::z | gdk::Key::Z)
+/// What a key that changes an item's state asks of a selection.
+fn asked_by_key(change: StateChange) -> Option<StateChangeAsked> {
+    match change {
+        StateChange::Trash => Some(StateChangeAsked::Trash),
+        StateChange::Triage => Some(StateChangeAsked::Triage),
+        StateChange::Restore => Some(StateChangeAsked::Restore),
+        StateChange::DeleteForGood => Some(StateChangeAsked::DeleteForGood),
+        StateChange::ReturnToInbox => None,
+    }
 }
 
 /// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
@@ -632,7 +632,10 @@ impl GridPage {
         let dimming: Rc<Dimming> = Rc::default();
         dimming.leaving.replace(leaving);
         dimming.selections.replace(selections);
-        dimming.place.set(Some(grid.state().place));
+        let state = grid.state();
+        dimming
+            .shows
+            .replace(Some(Shows::of(state.place, state.search.as_ref())));
         dimming
             .run
             .set(item_states::run_of(&grid.state(), Run::default()));
@@ -927,13 +930,6 @@ impl GridPage {
                 let ltr = page.view.direction() != gtk::TextDirection::Rtl;
                 let columns = page.columns.get();
                 let rows = page.page_step() / i64::from(columns.max(1));
-                // Ctrl+Z undoes what the toast says was done.
-                if undo_key(key, state) {
-                    if !(page.events.is_repeat)() {
-                        (page.events.undo)();
-                    }
-                    return glib::Propagation::Stop;
-                }
                 let selecting = page.selecting.on.get();
                 if page.may_select()
                     && let Some(key) = selection_key(key, state, selecting, rows, ltr, page.run())
@@ -1281,13 +1277,7 @@ impl GridPage {
             }
             SelectionKey::State(change) => {
                 if !(self.events.is_repeat)() {
-                    self.selection_change(match change {
-                        StateChange::Trash => Some(StateChangeAsked::Trash),
-                        StateChange::Triage => Some(StateChangeAsked::Triage),
-                        StateChange::Restore => Some(StateChangeAsked::Restore),
-                        StateChange::DeleteForGood => Some(StateChangeAsked::DeleteForGood),
-                        StateChange::ReturnToInbox => None,
-                    });
+                    self.selection_change(asked_by_key(change));
                 }
             }
             SelectionKey::Nothing => {}
@@ -1765,11 +1755,17 @@ impl GridPage {
         // Before the tiles are filled, which the run dims by.
         let run = item_states::run_of(&state, self.run());
         let run_changed = self.dimming.run.replace(run) != run;
+        let shows = Some(Shows::of(state.place, state.search.as_ref()));
+        let shows_changed =
+            *self.dimming.shows.borrow() != shows && !self.dimming.selections.borrow().is_empty();
+        self.dimming.shows.replace(shows);
         self.list.update(&state);
         self.prune_leaving();
         if run_changed {
-            self.list.refill();
             self.offer();
+        }
+        if run_changed || shows_changed {
+            self.list.refill();
         }
         // The list got shorter than the tile the focus was on: the focus goes to the
         // last one.
@@ -2647,6 +2643,46 @@ mod tests {
         );
         assert_eq!(movement(Key::Right, 3, false), Some(Movement::Along(-1)));
         assert_eq!(movement(Key::Up, 3, false), Some(Movement::Rows(-1)));
+    }
+
+    #[test]
+    fn the_state_keys_act_on_a_selection_where_the_place_offers_it() {
+        use gdk::{Key, ModifierType as Held};
+        use hoard_core::shell::Abilities;
+
+        let admin = Abilities {
+            add: true,
+            make_collection: true,
+            see_trash: true,
+            administer: true,
+            edit: true,
+            make_tags: true,
+            triage: true,
+            delete_for_good: true,
+        };
+        // What the key asks of the selection, if the window is asked at all.
+        let asks = |key, held, run| {
+            let Some(SelectionKey::State(change)) = selection_key(key, held, true, 3, true, run)
+            else {
+                return None;
+            };
+            asked_by_key(change).filter(|asked| asked.offered(item_states::offered(run, admin)))
+        };
+        let (none, ctrl) = (Held::empty(), Held::CONTROL_MASK);
+        assert_eq!(
+            asks(Key::Delete, none, Run::Trash),
+            Some(StateChangeAsked::DeleteForGood)
+        );
+        assert_eq!(
+            asks(Key::Delete, none, Run::Elsewhere),
+            Some(StateChangeAsked::Trash)
+        );
+        assert_eq!(
+            asks(Key::m, ctrl, Run::Inbox),
+            Some(StateChangeAsked::Triage)
+        );
+        assert_eq!(asks(Key::m, ctrl, Run::Elsewhere), None);
+        assert_eq!(asks(Key::m, ctrl, Run::Trash), None);
     }
 
     #[test]

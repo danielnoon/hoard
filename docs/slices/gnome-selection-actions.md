@@ -164,7 +164,7 @@ screenshot:
 
 Approved by the owner, 2026-12-31. Steps 1 to 11 are built and committed. Departures so far: the file wait's toast is not one that "stays" (`Toasts::add_progress`),
 so that another toast does not take its Cancel away; and "everything" less some dims only in
-grids of the place it was taken from, since it holds every other item too.
+grids that show what it was taken from (place and search), since it holds every other item too.
 
 `finish-slice`, 2027-01-01: main (0f690bce) is merged in and the branch pushed (854ff393). Step 1, the
 orchestrator compared every screenshot with its check: all match. In `d_done` three items are gone and not
@@ -178,29 +178,9 @@ Ctrl+M with the focus on the bar after Cancel; the title cut to "1 Se…" at 360
 The review ran, 2027-01-01. Filed: the title at 360 sp, and an entry of everything that may outlive its
 reload. Dropped: Delete and Ctrl+M with the focus on the bar, which the design gives to the grid alone.
 
+The fix round, 2027-01-01: items 1 to 7 are done, each seen in the app where the round asked for it,
+and a toast above the bar at 360 sp too. Of item 7, nothing was seen in the app.
+
 ## Next step
 
-Fix round after the review, for the implementer (not reviewed again):
-
-1. An entry of `everything` dims only in a grid of the same place **and the same search** (none, or the same
-   query and scope), since `holds` is true of every other item too: `Taken` and `Selections::out` in
-   `item_states.rs`, and what a page made meanwhile is given. Tests: Select All in a search of the Inbox, then
-   the Inbox itself, another search of it, and an Everywhere search.
-2. Ctrl+Z after an action has emptied the grid. Its handler moves from the grid's view to the main window
-   (bubble phase, not an accelerator), and does nothing while the focus is in a text entry or text view, even
-   one with nothing to undo, or while a dialog is open. The viewer's goes too if the window's then serves it.
-   The pure condition has a test. gnome-screens.md, gnome.md and interaction.md say "while the message shows, except
-   in a text entry".
-3. The toast of a failed Undo of a move to the Trash, one item's or a selection's, goes with Delete
-   Permanently… as the move's own toast does. A test of which toasts go.
-4. gnome-screens.md, "Not confirmed": what this slice built and saw is taken out of "Of what is not built". That a
-   toast's close button can be reached by keyboard stays open.
-5. The toast's margin over the bar is there only while the bar is on the screen: not under an open viewer.
-6. Tests of the keys while selecting in the Trash (Delete deletes for good) and outside the Inbox (Ctrl+M does
-   nothing).
-7. `act` does nothing and says nothing when `grid.selected()` is none (Select All in a collection whose
-   kind is not read yet). Make the bar's buttons unavailable meanwhile if the grid's next state brings them
-   back by itself; if it does not, leave it and say so in the report.
-
-Seen in the app, each with a screenshot: 1 (library paused), 2 in the Inbox emptied by Select All and with the
-focus in the search entry, 3, and 5.
+CI's run on the pull request.

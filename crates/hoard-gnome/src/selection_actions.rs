@@ -10,9 +10,11 @@ use std::sync::Arc;
 use gtk::glib;
 use hoard_api::SELECTION_IDS;
 use hoard_core::grid::{GridModel, Selected, SelectionSize};
-use hoard_core::shell::{Changed, Place, ShellModel, StateChange, StateError};
+use hoard_core::shell::{Changed, ShellModel, StateChange, StateError};
 
-use crate::item_states::{self, Change, ItemStates, Question, SentSelection, Stage, StateActions};
+use crate::item_states::{
+    self, Change, ItemStates, Question, SentSelection, Shows, Stage, StateActions,
+};
 use crate::pending;
 use crate::strings;
 
@@ -194,7 +196,7 @@ struct Taken {
     asked: StateChangeAsked,
     of: Arc<Selected>,
     everything: bool,
-    place: Place,
+    from: Shows,
     grid: Arc<GridModel>,
 }
 
@@ -254,7 +256,7 @@ impl SelectionActions {
             asked,
             of,
             everything: selection.everything,
-            place: state.place,
+            from: Shows::of(state.place, state.search.as_ref()),
             grid,
         };
         let Some((question, appearance)) = question else {
@@ -308,7 +310,7 @@ impl SelectionActions {
             serial: self.serial.get(),
             of: taken.of.clone(),
             change: taken.asked.dims_as(),
-            place: taken.place,
+            from: taken.from.clone(),
             everything: taken.everything,
         };
         (self.on_stage)(&sent, Stage::Begun);
@@ -364,7 +366,7 @@ impl SelectionActions {
             }
         });
         if moved {
-            self.states.note_moved(shown);
+            self.states.note_moved(&shown);
         }
     }
 
@@ -383,11 +385,15 @@ impl SelectionActions {
                     let again = Rc::downgrade(&this);
                     let toast = failure(&error, What::Undo);
                     let keys = toast.button.is_some();
-                    this.say(toast, keys, move || {
+                    let moved = changed.change() == StateChange::MoveToTrash;
+                    let shown = this.say(toast, keys, move || {
                         if let Some(this) = again.upgrade() {
                             this.undo(changed.clone());
                         }
                     });
+                    if moved {
+                        this.states.note_moved(&shown);
+                    }
                 }
             }
         });

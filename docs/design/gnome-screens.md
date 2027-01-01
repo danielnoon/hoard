@@ -2521,7 +2521,8 @@ The content header shows these and nothing else
 A `GtkActionBar` at the foot of the content, revealed while the mode lasts
 ([selection](mockups/gnome/selection.png) (7 to 9)). Its buttons carry a label at
 500 sp and wider and an icon with a tooltip under that; they are unavailable while
-nothing is selected.
+nothing is selected, and while "everything" cannot be named yet (a collection whose kind
+is not read).
 
 | Where | At the start | At the end |
 |---|---|---|
@@ -2549,8 +2550,9 @@ nothing is selected.
   ([Starting one](#starting-one); [slideshow-start](mockups/gnome/slideshow-start.png)
   (2)). It is not in the Trash's bar, and the selection stays when it is taken.
 - The bar takes the grid's lowest 46 sp. The grid scrolls a focused tile clear of it
-  (`GtkGridView` does this itself as its view shrinks), and a toast shows above it (a
-  bottom margin by the class `hoard-over-action-bar` on the window's toast overlay).
+  (`GtkGridView` does this itself as its view shrinks), and a toast shows above it
+  while the bar is on the screen, not under an open viewer (a bottom margin by the class
+  `hoard-over-action-bar` on the window's toast overlay).
 
 ### The tile's menu and the keys while selecting
 
@@ -2597,9 +2599,10 @@ nothing is selected.
   pressed and nothing follows it when the library put the items back; when it put
   none back, because they have changed since, "No items were changed" shows for five
   seconds.
-- **Ctrl+Z** presses the Undo of the toast that shows, of one item's toast too, with
-  the focus in the grid, or in the viewer on the media or the header. In a text entry
-  it is the entry's own.
+- **Ctrl+Z** presses the Undo of the toast that shows, of one item's toast too, while
+  the message shows, except in a text entry, where it is the entry's own, and under a
+  dialog. It works wherever else the focus is, and on an empty page that has taken the
+  grid's place.
 - **One toast at a time**, as in M2: whatever toast comes next takes this one's place
   and its Undo goes with it, a toast about something else included ("10 items
   added", say; owner, 2026-12-28). The toast stays whatever is shown meanwhile,
@@ -2620,7 +2623,8 @@ after a failure every item is where it was, and the tiles are no longer dimmed.
 
 - A failure's toast has its usual five seconds. The one for an Undo has none: it
   stays as the toast it replaced did, so the Undo is not lost to a network that
-  dropped for a moment, and Ctrl+Z presses its Try Again.
+  dropped for a moment, and Ctrl+Z presses its Try Again. That of an Undo of a move to
+  the Trash goes with Delete Permanently… as the move's own toast does.
 - An action whose items are all gone or already as asked is no failure: "No items were
   changed".
 
@@ -6503,10 +6507,8 @@ desktop.
   grid of 100,000 items (it was seen in one of 42, all loaded); a long press opening the
   menu whose Select begins the mode, and a drag that scrolls, on a touch screen; the
   toast of a range the library changed under; and the tiles' descriptions as a screen
-  reader says them. Of what is not built: a `GtkActionBar` under the
-  grid at 360 sp, and a toast above it; an `AdwToast` with no timeout, and whether
-  its close button can be reached from the keyboard; and Ctrl+Z reaching the window
-  while the focus is in the grid. The slice that builds each confirms it first.
+  reader says them. Of what is built: whether
+  the close button of an `AdwToast` with no timeout can be reached from the keyboard.
   Confirmed on 2026-12-31 ([Findings](#findings-this-rests-on)): a `GtkSelectionModel` of
   the app's own answers `GtkGridView` from the core with no bitset of its own, and the
   view redraws its tiles when told the selection changed; a `GtkGestureDrag` on the tile

@@ -49,7 +49,7 @@ use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
-use crate::toasts::Toasts;
+use crate::toasts::{self, Toasts};
 use crate::viewer::wheel::ScrollWheel;
 use crate::viewer::{EditSetup, ViewerEvents, ViewerPage};
 use hoard_api::serve::ServeFailure;
@@ -427,7 +427,6 @@ impl Content {
                     }
                 }
             }),
-            undo: self.press_undo(),
             state_action: Box::new(move |change, subject| {
                 if let Some(content) = weak.upgrade() {
                     content.act_on_state(change, subject, None);
@@ -485,18 +484,6 @@ impl Content {
                 }
             });
         }
-    }
-
-    /// What Ctrl+Z does: presses the Undo of the toast that shows.
-    fn press_undo(self: &Rc<Self>) -> Box<dyn Fn()> {
-        let content = Rc::downgrade(self);
-        Box::new(move || {
-            if let Some(content) = content.upgrade()
-                && let Some(toasts) = content.toasts.get()
-            {
-                toasts.press_undo();
-            }
-        })
     }
 
     /// Does what is asked to the selection in the grid shown.
@@ -743,7 +730,6 @@ impl Content {
                     }
                 }
             }),
-            undo: self.press_undo(),
             repeat_changed: Box::new({
                 let weak = Rc::downgrade(self);
                 move |on| {
@@ -1086,6 +1072,8 @@ impl Content {
             .set_enabled(library && self.tile_size.get().smaller().is_some());
         self.size_action.set_enabled(library);
         self.update_new_collection();
+        // A viewer covers the action bar.
+        self.keep_toast_clear();
         if let Some(set) = &*self.window_actions.borrow() {
             set(library, self.selecting.get());
         }
@@ -1143,17 +1131,29 @@ impl Content {
         let Some(bar) = self.action_bar.get() else {
             return;
         };
-        let shown = page.zip(selection).map(|(page, selection)| ActionsShown {
-            count: selection.count,
-            offered: item_states::offered(page.run(), self.abilities.get()),
+        let shown = page.zip(selection).map(|(page, selection)| {
+            // Everything in a collection whose kind is not read yet cannot be named: the
+            // state that follows the read brings the buttons back.
+            let unnamed = selection.everything && page.model().selected().is_none();
+            ActionsShown {
+                count: if unnamed { 0 } else { selection.count },
+                offered: item_states::offered(page.run(), self.abilities.get()),
+            }
         });
         bar.show(shown);
-        if let Some(toasts) = self.toasts.get() {
-            if shown.is_some() {
-                toasts.overlay().add_css_class(OVER_ACTION_BAR);
-            } else {
-                toasts.overlay().remove_css_class(OVER_ACTION_BAR);
-            }
+        self.keep_toast_clear();
+    }
+
+    /// Keeps a toast above the action bar while the bar is on the screen: revealed, and
+    /// with no viewer over it.
+    fn keep_toast_clear(&self) {
+        let (Some(bar), Some(toasts)) = (self.action_bar.get(), self.toasts.get()) else {
+            return;
+        };
+        if bar.widget().is_revealed() && self.viewer.borrow().is_none() {
+            toasts.overlay().add_css_class(OVER_ACTION_BAR);
+        } else {
+            toasts.overlay().remove_css_class(OVER_ACTION_BAR);
         }
     }
 
@@ -2359,6 +2359,32 @@ impl Window {
                 }
             }
         });
+
+        // Ctrl+Z undoes what the toast says was done. Here, where nothing nearer took it:
+        // an action may have emptied the grid, and an empty page have no focus at all.
+        let undo = gtk::EventControllerKey::new();
+        undo.connect_key_pressed({
+            let (content, window) = (Rc::downgrade(&content), window.downgrade());
+            move |_, key, _, state| {
+                let (Some(content), Some(window)) = (content.upgrade(), window.upgrade()) else {
+                    return glib::Propagation::Proceed;
+                };
+                let in_text = gtk::prelude::RootExt::focus(&window)
+                    .is_some_and(|focus| focus.is::<gtk::Text>() || focus.is::<gtk::TextView>());
+                let dialog_open = window.visible_dialog().is_some();
+                let Some(toasts) = content.toasts.get() else {
+                    return glib::Propagation::Proceed;
+                };
+                if !toasts::undoes(key, state, in_text, dialog_open) {
+                    return glib::Propagation::Proceed;
+                }
+                if !content.repeats.is_repeat() {
+                    toasts.press_undo();
+                }
+                glib::Propagation::Stop
+            }
+        });
+        window.add_controller(undo);
 
         // Ctrl+F and Shift+Ctrl+F: the cursor goes to the search entry.
         for (name, everywhere) in [("search", false), ("search-everywhere", true)] {

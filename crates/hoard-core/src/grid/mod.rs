@@ -484,6 +484,7 @@ impl Inner {
                             Place::Tag { id } => Some(TagId(id)),
                             _ => None,
                         },
+                        text: None,
                         offset,
                         limit,
                         until,

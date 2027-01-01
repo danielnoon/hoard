@@ -23,7 +23,7 @@ pub enum InviteError {
     /// Nothing answers on the socket: no server runs on the library.
     NotRunning,
     /// The server refused, in the API's error shape.
-    Refused(ApiError),
+    Refused(Box<ApiError>),
     /// The conversation failed in some other way.
     Failed(String),
 }
@@ -105,7 +105,7 @@ async fn exchange(socket: &Path, name: &str, role: Role) -> Result<CodeMade, Inv
         serde_json::from_slice(&bytes).map_err(|error| failed(&error))
     } else {
         match serde_json::from_slice::<ApiError>(&bytes) {
-            Ok(error) => Err(InviteError::Refused(error)),
+            Ok(error) => Err(InviteError::Refused(Box::new(error))),
             Err(error) => Err(failed(&error)),
         }
     }

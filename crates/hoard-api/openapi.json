@@ -2448,7 +2448,7 @@
         "tags": [
           "tags"
         ],
-        "summary": "A range of the top-level tags, or with `parent` of that tag's children, ordered by\nlowercase name, each with its aliases and item count. The first range answers `until`,\nwhich every later range sends back: tags made after it are left out of the range and\nthe total, so positions hold still while the list is scrolled.",
+        "summary": "A range of the top-level tags, with `parent` of that tag's children, or with `text` of\nthe tags anywhere that match it, ordered by lowercase name, each with its aliases and\nitem count; one matched by `text` with its path, and the alias that matched when its\nname did not. The first range answers `until`,\nwhich every later range sends back: tags made after it are left out of the range and\nthe total, so positions hold still while the list is scrolled.",
         "operationId": "list_tags",
         "parameters": [
           {
@@ -2458,6 +2458,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TagId"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "description": "Lists instead the tags, anywhere in the tree, with a name or alias that matches the\ntext as suggestions match it. At most 128 characters; blank is an empty range. Not\nwith `parent`.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -2565,6 +2574,141 @@
           {
             "device": [
               "create_tags_and_collections"
+            ]
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Moves several tags under a tag, or to the root, all or none, or puts back with\n`restore` those an earlier answer named.",
+        "operationId": "move_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagsMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Where the tags moved were",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagsMoved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "manage_tags"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/tags/delete": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Deletes several tags in one write. Each is removed from every item, and its children\nmove to its nearest ancestor that is not deleted, or the root. An ID that is no tag is\npassed over. With `if_unused`, nothing is deleted when one is in use.",
+        "operationId": "delete_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagsDelete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The tags are deleted"
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "manage_tags"
+            ]
+          }
+        ]
+      }
+    },
+    "/api/tags/merge": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Merges tags into another in one write. The items that carry one carry `into` instead,\nits name and aliases become aliases of `into`, its children go under `into`, and it is\ngone. There is no undo.",
+        "operationId": "merge_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagsMerge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The tag merged into",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tag"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "manage_tags"
             ]
           }
         ]
@@ -3513,6 +3657,17 @@
               }
             ]
           },
+          "in_use": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagsInUse",
+                "description": "For `tags_in_use`, what uses the tags; left out otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message": {
             "type": "string",
             "description": "A description in English for developers and logs. Never shown to users, and not\nstable."
@@ -3523,6 +3678,24 @@
               "$ref": "#/components/schemas/QueryMistake"
             },
             "description": "For `invalid_query`, every mistake in the query, in order of position; left out\notherwise."
+          },
+          "refused": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `taken_by`, the name or alias refused, as the request gave it."
+          },
+          "taken_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TakenBy",
+                "description": "For `name_taken` of a tag's name or alias, the tag that has it; left out otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4336,6 +4509,7 @@
           "in_use",
           "upload_too_large",
           "upload_incomplete",
+          "tags_in_use",
           "unsupported_media_type",
           "unsupported_version",
           "invalid_query",
@@ -6097,7 +6271,7 @@
           },
           {
             "type": "object",
-            "description": "The tag tree changed: a tag was made, renamed, moved or deleted. What shows tags\nshould be fetched again.",
+            "description": "The tag tree changed: a tag was made, renamed, moved, merged or deleted. What shows\ntags should be fetched again.",
             "required": [
               "type"
             ],
@@ -6491,8 +6665,18 @@
             },
             "description": "Other names the tag answers to, ordered by lowercase."
           },
+          "child_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many tags are directly beneath it; 0 from a server that answered before it\nwas added.",
+            "minimum": 0
+          },
           "id": {
             "$ref": "#/components/schemas/TagId"
+          },
+          "in_use": {
+            "type": "boolean",
+            "description": "Whether any item at all carries the tag itself, trashed, processing and hidden\nones included; false from a server that answered before it was added."
           },
           "item_count": {
             "type": "integer",
@@ -6502,6 +6686,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "own_item_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many untrashed, ready items the caller sees carry the tag itself; 0 from a\nserver that answered before it was added.",
+            "minimum": 0
           },
           "parent": {
             "oneOf": [
@@ -6578,9 +6768,34 @@
         "format": "int64",
         "description": "A tag's ID. Never given again once the tag is gone."
       },
+      "TagPlace": {
+        "type": "object",
+        "description": "Where a tag is in the tree.",
+        "required": [
+          "id",
+          "parent"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagId",
+                "description": "The tag it is under; null at the root."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "TagRange": {
         "type": "object",
-        "description": "A range of a tag's children, or of the top-level tags, ordered by lowercase name.",
+        "description": "A range of a tag's children, of the top-level tags, or of those a text matches,\nordered by lowercase name.",
         "required": [
           "total",
           "offset",
@@ -6687,12 +6902,25 @@
           "item_count"
         ],
         "properties": {
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In a range by `text`, the best alias that matched, when the name did not; left out\notherwise."
+          },
           "aliases": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "Other names the tag answers to, ordered by lowercase."
+          },
+          "child_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As `Tag::child_count`.",
+            "minimum": 0
           },
           "id": {
             "$ref": "#/components/schemas/TagId"
@@ -6705,6 +6933,137 @@
           },
           "name": {
             "type": "string"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "In a range by `text`, the tag's ancestors from the root, nearest last; left out at\nthe root, and of a list of children."
+          }
+        }
+      },
+      "TagsDelete": {
+        "type": "object",
+        "description": "What `POST /api/tags/delete` deletes: each tag named, whose children go to its nearest\nancestor that is not deleted.",
+        "required": [
+          "tags"
+        ],
+        "properties": {
+          "if_unused": {
+            "type": "boolean",
+            "description": "Delete nothing when an item carries one of them, or one holds a tag not named."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "description": "At most 100,000 ([`SELECTION_IDS`]). One that is no tag is passed over."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagsInUse": {
+        "type": "object",
+        "description": "What keeps tags from being deleted as unused.",
+        "required": [
+          "items",
+          "more",
+          "children"
+        ],
+        "properties": {
+          "children": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The tags directly beneath them that are not named.",
+            "minimum": 0
+          },
+          "items": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The distinct untrashed, ready items the caller sees that carry one of them itself.",
+            "minimum": 0
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether other items carry one: trashed, processing or hidden."
+          }
+        }
+      },
+      "TagsMerge": {
+        "type": "object",
+        "description": "What `POST /api/tags/merge` merges: each tag named into another, which its items then\ncarry, and which takes its name and aliases as aliases and its children.",
+        "required": [
+          "tags",
+          "into"
+        ],
+        "properties": {
+          "into": {
+            "$ref": "#/components/schemas/TagId",
+            "description": "The tag they are merged into: none of them, nor beneath one."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "description": "At most 100,000 ([`SELECTION_IDS`]); one named twice is merged once."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagsMove": {
+        "type": "object",
+        "description": "What `PATCH /api/tags` does: it moves several tags, with `tags` and `parent`, or puts\nthem back where they were, with `restore` alone. All or none.",
+        "properties": {
+          "parent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TagId",
+                "description": "The tag to put them under; null for the root. Required with `tags`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restore": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TagPlace"
+            },
+            "description": "The `was` of an earlier move: each tag goes back under its parent. Alone."
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TagId"
+            },
+            "description": "The tags to move, at most 100,000 ([`SELECTION_IDS`]); one named twice is moved\nonce, and one beneath another named moves with that one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TagsMoved": {
+        "type": "object",
+        "description": "What a move of several tags did.",
+        "required": [
+          "was"
+        ],
+        "properties": {
+          "was": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagPlace"
+            },
+            "description": "Every tag whose parent the write changed, with the one it had. Sent back as\n`restore` of a [`TagsMove`], they undo it."
           }
         }
       },
@@ -6729,6 +7088,37 @@
           }
         },
         "additionalProperties": false
+      },
+      "TakenBy": {
+        "type": "object",
+        "description": "The tag that has a refused name.",
+        "required": [
+          "id",
+          "name",
+          "path"
+        ],
+        "properties": {
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The alias of its that the name is; null when it is its name."
+          },
+          "id": {
+            "$ref": "#/components/schemas/TagId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagRef"
+            },
+            "description": "Its ancestors from the root, nearest last; empty at the root."
+          }
+        }
       },
       "TrashEmptying": {
         "type": "object",

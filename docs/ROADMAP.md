@@ -73,6 +73,7 @@ in its own session; how many run at once is the owner's call.
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
+| `gnome-selection-fields` | `gnome-selection-fields` | `gnome-selection` |
 | `server-collections` | `file-items`, `arrange-collections` | `design-gnome-organising`, `server-selection` |
 | `core-collections` | `vm-filing`, `vm-item-order`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
 | `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
@@ -240,7 +241,11 @@ slice of its track above:
   selection that has changed since.
 - [ ] `gnome-selection-details` (medium; after `gnome-sensitive` and
   `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
-  the sheet, on the rows of one item's form, with its toasts and Undo.
+  the sheet, with its tags, added to and removed from every selected item, and their
+  toasts and Undo. Measures issue #442.
+- [ ] `gnome-selection-fields` (medium; after `gnome-selection-details`): the fields in the
+  details of a selection, on the rows of one item's form: Mixed, the Save button of a
+  typed row, and their toasts and Undo.
 
 Built from `design-gnome-collections`
 ([interaction.md](design/interaction.md#collections),

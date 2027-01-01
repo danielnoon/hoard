@@ -33,9 +33,9 @@ use tokio::process::{Child, Command};
 
 use crate::accounts::now;
 use crate::blobs::{BlobId, Stored};
-use crate::events::{self, Notice, Refusal};
+use crate::events::{self, Notice};
 use crate::formats::{self, Conversion, Sound, SoundPlan, VideoPlan, jxl};
-use crate::items::refuse::RefusalReason;
+use crate::items::refuse::{RefusalReason, refuse_pages};
 use crate::items::{self, ready};
 use crate::jobs::{self, Context, Failure, Job, Outcome};
 use crate::probe::{self, Report};
@@ -103,30 +103,28 @@ impl Job for Convert {
     // A conversion may use every core.
     const CONCURRENCY: usize = 1;
 
-    /// On failing for good, refuses the item if it is still processing, as not
-    /// convertible, leaving its files to reconcile. Otherwise, once no `convert` of the
-    /// item is queued or running: refuses it the same way when a page is still
-    /// unconverted (its `convert` failed by the runner itself), else enqueues its
-    /// `thumbnails`; then ends the job as one of those that make it ready.
+    /// On failing for good, refuses its page if the item is still processing, as not
+    /// convertible, leaving the files to reconcile; once no `convert` of the item is queued
+    /// or running, every other page still unconverted too (its `convert` failed by the
+    /// runner itself). When that left the item no page, the item went with them.
+    /// Otherwise, once no `convert` is queued or running, enqueues its `thumbnails`; then
+    /// ends the job as one of those that make it ready.
     fn ended(
         &self,
         tx: &Transaction<'_>,
         outcome: Outcome,
-    ) -> Result<Option<Notice>, crate::db::Error> {
-        let refuse = outcome == Outcome::Failed
-            || (!ready::converting(tx, self.item)? && unconverted(tx, self.item)?);
-        if refuse
-            && let Some(refused) =
-                items::refuse::refuse(tx, self.item, RefusalReason::NotConvertible)?
-        {
-            return Ok(Some(Notice::Refused(Refusal {
-                item: self.item,
-                reason: RefusalReason::NotConvertible,
-                device: self.device,
-                hidden: refused.sensitive,
-            })));
-        }
-        if !ready::converting(tx, self.item)? && ready::awaits_thumbnails(tx, self.item)? {
+    ) -> Result<Vec<Notice>, crate::db::Error> {
+        let converting = ready::converting(tx, self.item)?;
+        // A page converted already is fine, however this run of its job ended.
+        let refused: Vec<_> = unconverted(tx, self.item)?
+            .into_iter()
+            .filter(|&page| !converting || (outcome == Outcome::Failed && page == self.page))
+            .map(|page| (page, RefusalReason::NotConvertible))
+            .collect();
+        let mut notices = refuse_pages(tx, self.item, &refused)?
+            .map(|refused| refused.notices(self.item, self.device))
+            .unwrap_or_default();
+        if !converting && ready::awaits_thumbnails(tx, self.item)? {
             jobs::enqueue(
                 tx,
                 &MakeThumbnails {
@@ -135,7 +133,8 @@ impl Job for Convert {
                 },
             )?;
         }
-        Ok(ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
+        notices.extend(ready::end_job(tx, self.item, self.device)?.map(Notice::Items));
+        Ok(notices)
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
@@ -180,6 +179,7 @@ impl Job for Convert {
             drop(last);
             context.events().converting(events::Conversion {
                 item,
+                page,
                 done,
                 total,
                 hidden: source.sensitive,
@@ -288,33 +288,29 @@ pub fn enqueue_for(
     if ready::converting(tx, item)? {
         return Ok(true);
     }
-    let pages = tx
-        .prepare_cached(
-            "SELECT pages.id FROM pages \
-             JOIN items ON items.id = pages.item_id \
-             JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
-             WHERE pages.item_id = ?1 AND items.processing = 1 \
-               AND versions.convertible = 1 AND versions.is_original = 0 \
-             ORDER BY pages.position",
-        )?
-        .query_map([item.as_bytes().as_slice()], |row| row.get::<_, i64>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+    let pages = unconverted(tx, item)?;
     for &page in &pages {
         jobs::enqueue(tx, &Convert { item, page, device })?;
     }
     Ok(!pages.is_empty())
 }
 
-/// Whether a page of the processing `item` still has a convertible default version.
-fn unconverted(tx: &Transaction<'_>, item: ItemId) -> Result<bool, crate::db::Error> {
+/// The pages of the processing `item` whose default version is still convertible, in
+/// order.
+pub(crate) fn unconverted(
+    tx: &Transaction<'_>,
+    item: ItemId,
+) -> Result<Vec<i64>, crate::db::Error> {
     tx.prepare_cached(
-        "SELECT 1 FROM pages \
+        "SELECT pages.id FROM pages \
          JOIN items ON items.id = pages.item_id \
          JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
          WHERE pages.item_id = ?1 AND items.processing = 1 \
-           AND versions.convertible = 1 AND versions.is_original = 0",
+           AND versions.convertible = 1 AND versions.is_original = 0 \
+         ORDER BY pages.position",
     )?
-    .exists([item.as_bytes().as_slice()])
+    .query_map([item.as_bytes().as_slice()], |row| row.get(0))?
+    .collect()
 }
 
 /// The default version to convert.

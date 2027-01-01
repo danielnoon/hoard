@@ -186,8 +186,9 @@ impl Job for MakeThumbnails {
 
     /// The item's announcement is this, once both its jobs have ended, however this one
     /// ended: the run itself publishes nothing.
-    fn ended(&self, tx: &Transaction<'_>, _: Outcome) -> Result<Option<Notice>, crate::db::Error> {
-        Ok(items::ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
+    fn ended(&self, tx: &Transaction<'_>, _: Outcome) -> Result<Vec<Notice>, crate::db::Error> {
+        let ready = items::ready::end_job(tx, self.item, self.device)?;
+        Ok(ready.map(Notice::Items).into_iter().collect())
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {

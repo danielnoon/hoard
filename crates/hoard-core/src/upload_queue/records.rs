@@ -478,7 +478,11 @@ mod tests {
     fn every_commit_outcome_is_a_row_state_once_its_item_is_ready() {
         let item = ItemId::new_v7(1, [0; 10]);
         let text = item.to_string();
-        let committed = |outcome, item| Committed { outcome, item };
+        let committed = |outcome, item| Committed {
+            outcome,
+            item,
+            pages: vec![],
+        };
         let when_ready = |then| Settle::WhenReady { item, then };
         let cases = [
             (

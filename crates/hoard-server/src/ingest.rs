@@ -179,8 +179,8 @@ pub fn check(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Match {
     None,
-    /// The item to apply the commit to, in this state.
-    Item(ItemId, State),
+    /// The item to apply the commit to, in this state, and its page that holds them.
+    Item(ItemId, State, i64),
     /// Only an item the actor does not see holds them.
     Hidden,
 }
@@ -188,17 +188,17 @@ pub enum Match {
 /// The item holding `blob` as a version of one of its pages (an attachment is no match).
 /// Of several, a visible one not in the Trash is chosen before a trashed one, and the
 /// oldest, the lowest ID, among equals; one the actor does not see only when no other
-/// holds it.
+/// holds it. Of its pages that do, the first.
 pub fn matching(connection: &Connection, blob: &BlobId, actor: Actor) -> rusqlite::Result<Match> {
     let found = connection
         .prepare(
             "SELECT items.id, items.inbox, items.sensitive, items.trashed_at, \
-                    (?2 OR NOT items.sensitive) AS visible, items.processing \
+                    (?2 OR NOT items.sensitive) AS visible, items.processing, pages.id \
              FROM versions \
              JOIN pages ON pages.id = versions.page_id \
              JOIN items ON items.id = pages.item_id \
              WHERE versions.blob_id = ?1 \
-             ORDER BY visible DESC, items.trashed_at IS NOT NULL, items.id \
+             ORDER BY visible DESC, items.trashed_at IS NOT NULL, items.id, pages.position \
              LIMIT 1",
         )?
         .query_map(params![blob.to_string(), actor.sees_sensitive], |row| {
@@ -210,14 +210,14 @@ pub fn matching(connection: &Connection, blob: &BlobId, actor: Actor) -> rusqlit
                 trashed_at: row.get(3)?,
                 processing: row.get(5)?,
             };
-            Ok((id, state, row.get::<_, bool>(4)?))
+            Ok((id, state, row.get::<_, bool>(4)?, row.get(6)?))
         })?
         .next()
         .transpose()?;
     Ok(match found {
         None => Match::None,
-        Some((_, _, false)) => Match::Hidden,
-        Some((id, state, true)) => Match::Item(id, state),
+        Some((_, _, false, _)) => Match::Hidden,
+        Some((id, state, true, page)) => Match::Item(id, state, page),
     })
 }
 
@@ -271,11 +271,12 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
             committed: Committed {
                 outcome: CommitOutcome::Hidden,
                 item: None,
+                pages: Vec::new(),
             },
             change: None,
             made_tag: false,
         },
-        Match::Item(item, before) => {
+        Match::Item(item, before, page) => {
             let restored = before.trashed_at.is_some();
             if restored {
                 items::restore(tx, item, actor)?;
@@ -290,6 +291,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                         CommitOutcome::Existing
                     },
                     item: Some(item),
+                    pages: vec![page],
                 },
                 change: (restored || changed).then_some(Change {
                     item,
@@ -315,6 +317,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                 committed: Committed {
                     outcome: CommitOutcome::Added,
                     item: Some(item),
+                    pages: items::page_ids(tx, item)?,
                 },
                 change: Some(Change {
                     item,
@@ -610,15 +613,19 @@ mod tests {
         let blob = BlobId::of(&[1]);
         assert_eq!(
             matching(&tx, &blob, SEES).unwrap(),
-            Match::Item(first, items::state(&tx, first, SEES).unwrap().unwrap())
+            Match::Item(
+                first,
+                items::state(&tx, first, SEES).unwrap().unwrap(),
+                items::page_ids(&tx, first).unwrap()[0]
+            )
         );
         items::trash(&tx, first, SEES).unwrap();
-        let Match::Item(chosen, _) = matching(&tx, &blob, SEES).unwrap() else {
+        let Match::Item(chosen, ..) = matching(&tx, &blob, SEES).unwrap() else {
             panic!("a match");
         };
         assert_eq!(chosen, second, "an untrashed one comes first");
         items::set_sensitive(&tx, second, true, SEES).unwrap();
-        let Match::Item(chosen, _) = matching(&tx, &blob, BLIND).unwrap() else {
+        let Match::Item(chosen, ..) = matching(&tx, &blob, BLIND).unwrap() else {
             panic!("a match");
         };
         assert_eq!(chosen, first, "a visible trashed one before a hidden one");

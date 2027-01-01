@@ -3,12 +3,12 @@
 //! (docs/design/server.md#derivatives).
 //!
 //! For a processing item it first judges each page's default version against the set
-//! ([`crate::formats`]): a file that is neither in it nor convertible, or that it cannot
-//! read, refuses the item, which is deleted with the blobs nothing else names and
-//! announced as refused; so does the probe's own failure for good. Otherwise
-//! the probe sets a version's kind, media type, width, height and duration, overriding
+//! ([`crate::formats`]): a page whose file is neither in it nor convertible, or that it
+//! cannot read, is refused by itself, deleted with the blobs nothing else names and
+//! announced; the item is refused when no page is left, and when the probe itself fails for
+//! good. For the pages left the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title, description, artist
-//! and rating where they are empty, from the first page's default version: a picture's,
+//! and rating where they are empty, from the first of those pages' default version: a picture's,
 //! an animation's or a video's from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
 //! fills its album too. A new sound's embedded cover becomes the item's `cover`
 //! attachment, and a new file's keywords tag it with the tags the library has. It
@@ -100,17 +100,17 @@ impl Job for Probe {
         &self,
         tx: &Transaction<'_>,
         outcome: Outcome,
-    ) -> Result<Option<Notice>, crate::db::Error> {
+    ) -> Result<Vec<Notice>, crate::db::Error> {
         if outcome == Outcome::Failed
             && let Some(refused) =
                 items::refuse::refuse(tx, self.item, RefusalReason::NotConvertible)?
         {
-            return Ok(Some(Notice::Refused(Refusal {
+            return Ok(vec![Notice::Refused(Refusal {
                 item: self.item,
                 reason: RefusalReason::NotConvertible,
                 device: self.device,
                 hidden: refused.sensitive,
-            })));
+            })]);
         }
         // A page to convert first: the write that ends its last `convert` enqueues the
         // thumbnails, made of the conversion.
@@ -125,7 +125,8 @@ impl Job for Probe {
                 },
             )?;
         }
-        Ok(items::ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
+        let ready = items::ready::end_job(tx, self.item, self.device)?;
+        Ok(ready.map(Notice::Items).into_iter().collect())
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
@@ -147,7 +148,9 @@ impl Job for Probe {
 
         let mut updates = Vec::new();
         let mut meta = Meta::default();
-        let mut refused = None;
+        let mut refused: Vec<(i64, RefusalReason)> = Vec::new();
+        // The first failure worth retrying, of a page that is refused at the last attempt.
+        let mut failure = None;
         // The sound whose embedded cover is to be the item's, and the cover's stream.
         let mut covered: Option<(PathBuf, usize)> = None;
         let has_cover = found
@@ -155,6 +158,8 @@ impl Job for Probe {
             .iter()
             .any(|attachment| attachment.role == AttachmentRole::Cover);
         'pages: for (index, page) in found.pages.iter().enumerate() {
+            // The first page not refused, whose file the item's fields and cover come from.
+            let first = index == refused.len();
             for version in &page.versions {
                 if context.is_stopping() {
                     return Err(Failure::stopped());
@@ -164,21 +169,30 @@ impl Job for Probe {
                 let judged = found.processing && version.is_default;
                 let Some(path) = context.blobs().local_path(&version.blob) else {
                     if judged {
-                        refused = Some(RefusalReason::NotConvertible);
-                        break 'pages;
+                        refused.push((page.id, RefusalReason::NotConvertible));
+                        continue 'pages;
                     }
                     continue;
                 };
-                let Some(read) = read_file(context.programs().ffprobe, &path, &zone).await? else {
+                let read = match read_file(context.programs().ffprobe, &path, &zone).await {
+                    Err(error) if judged && !error.is_permanent() && !error.is_stopped() => {
+                        tracing::warn!("page {} of item {item} was not read: {error}", page.id);
+                        failure.get_or_insert(error);
+                        refused.push((page.id, RefusalReason::NotConvertible));
+                        continue 'pages;
+                    }
+                    read => read?,
+                };
+                let Some(read) = read else {
                     if judged {
-                        refused = Some(RefusalReason::NotMedia);
-                        break 'pages;
+                        refused.push((page.id, RefusalReason::NotMedia));
+                        continue 'pages;
                     }
                     continue;
                 };
                 if judged && read.judgement == Judgement::Neither {
-                    refused = Some(RefusalReason::NotMedia);
-                    break 'pages;
+                    refused.push((page.id, RefusalReason::NotMedia));
+                    continue 'pages;
                 }
                 let Some(kind) = read.facts.kind else {
                     continue;
@@ -200,7 +214,7 @@ impl Job for Probe {
                     duration_ms: read.facts.duration_ms,
                     convertible: judged.then_some(read.judgement == Judgement::Convertible),
                 });
-                if index == 0 && version.is_default {
+                if first && version.is_default {
                     if judged && kind == Kind::Audio && !has_cover {
                         covered = read.cover.map(|stream| (path, stream));
                     }
@@ -231,12 +245,29 @@ impl Job for Probe {
             }
         }
 
-        if let Some(reason) = refused {
+        if failure.is_some() {
+            // The stop may be what ended `ffprobe`.
+            if context.is_stopping() {
+                return Err(Failure::stopped());
+            }
+            // Nothing is refused while a page may yet be read.
+            if context.attempt() < Self::MAX_ATTEMPTS
+                && let Some(failure) = failure
+            {
+                return Err(failure);
+            }
+        }
+        if !refused.is_empty() {
+            let none_fine = refused.len() == found.pages.len();
             // A step, so that a job dropped at the stop deadline still removes the files
-            // of the rows it deleted and announces it.
-            return context
-                .step(refuse(context.clone(), item, reason, self.device))
-                .await;
+            // of the rows it deleted and announces it. It has let go of the store's
+            // `Removal` before the cover's `Pin` is taken.
+            context
+                .step(refuse(context.clone(), item, refused, self.device))
+                .await?;
+            if none_fine {
+                return failure.map_or(Ok(()), Err);
+            }
         }
 
         let cover = match covered {
@@ -277,23 +308,23 @@ impl Job for Probe {
     }
 }
 
-/// Refuses a processing item whose file is neither in the set nor convertible, or that
-/// has no local file: deletes it in one write, with the `blobs` rows nothing else names,
-/// keeping its refusal for `reason`, then removes their files and thumbnails, holding the
-/// store's `Removal` from before the write until they are gone, and publishes
-/// `item_refused` naming `device`. A file that cannot be removed is logged and left to
+/// Refuses `pages` of a processing item, each for its reason: deletes them in one write,
+/// and the item when none is left, with the `blobs` rows nothing else names, keeping their
+/// refusals, then removes those blobs' files and thumbnails, holding the store's `Removal`
+/// from before the write until they are gone, and publishes a `page_refused` a page, or
+/// `item_refused` alone when the item went, naming `device`. A file that cannot be removed is logged and left to
 /// reconcile.
 async fn refuse(
     context: Context,
     item: ItemId,
-    reason: RefusalReason,
+    pages: Vec<(i64, RefusalReason)>,
     device: Option<i64>,
 ) -> Result<(), Failure> {
     // The gate before the database's writer, never after.
     let removal = context.blobs().removal().await;
     let refused = context
         .database()
-        .write(move |tx| items::refuse::refuse(tx, item, reason))
+        .write(move |tx| items::refuse::refuse_pages(tx, item, &pages))
         .await?;
     if let Some(refused) = &refused {
         purge::remove_files(
@@ -306,12 +337,9 @@ async fn refuse(
     }
     drop(removal);
     if let Some(refused) = refused {
-        context.events().item_refused(Refusal {
-            item,
-            reason,
-            device,
-            hidden: refused.sensitive,
-        });
+        for notice in refused.notices(item, device) {
+            context.events().notice(notice);
+        }
     }
     Ok(())
 }

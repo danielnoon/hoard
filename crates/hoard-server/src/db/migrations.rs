@@ -53,6 +53,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0022-owner-sees-sensitive"),
     migration!("0023-purge-items"),
     migration!("0024-page-thumbnails"),
+    migration!("0025-refused-pages"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own
@@ -456,6 +457,57 @@ mod tests {
             .query_row("SELECT processing FROM items", [], |row| row.get(0))
             .unwrap();
         assert_eq!(processing, 0);
+    }
+
+    /// Migration 0025 keeps the pages there as they are, and never gives an ID again.
+    #[test]
+    fn the_pages_already_there_keep_their_ids_and_a_gone_ones_is_never_given_again() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|migration| migration.name == "0025-refused-pages")
+            .unwrap();
+        migrate(&mut connection, &MIGRATIONS[..before]).unwrap();
+        let blob = format!("b3:{}", "0".repeat(64));
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO items (id, added_at, changed_at) VALUES (zeroblob(16), 1, 1);
+                 INSERT INTO blobs (id, size) VALUES ('{blob}', 1);
+                 INSERT INTO pages (id, item_id, position)
+                 VALUES (4, zeroblob(16), 1), (9, zeroblob(16), 0);
+                 INSERT INTO versions (page_id, blob_id, is_default, kind, added_at)
+                 VALUES (4, '{blob}', 1, 'image', 1), (9, '{blob}', 1, 'image', 1);"
+            ))
+            .unwrap();
+        migrate(&mut connection, MIGRATIONS).unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        let pages = |connection: &Connection| -> Vec<(i64, i64)> {
+            connection
+                .prepare("SELECT id, position FROM pages ORDER BY id")
+                .unwrap()
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(pages(&connection), [(4, 1), (9, 0)]);
+        // The highest goes, its version with it, and the next page gets one above it.
+        connection
+            .execute("DELETE FROM pages WHERE id = 9", [])
+            .unwrap();
+        let versions: i64 = connection
+            .query_row("SELECT count(*) FROM versions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(versions, 1);
+        connection
+            .execute(
+                "INSERT INTO pages (item_id, position) VALUES (zeroblob(16), 2)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(pages(&connection), [(4, 1), (10, 2)]);
     }
 
     /// Migration 0024 queues the thumbnails of every ready item of more than one page,

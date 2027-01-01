@@ -112,8 +112,9 @@ refused by itself, announced and readable afterwards.
 
 ## State
 
-Approved by the owner, 2027-01-01.
+Approved by the owner, 2027-01-01. Built: steps 1, 2, 4, 5, and the code of 3 and 6, with
+the unit tests of the migration, the refusals, the endings and the sweep.
 
 ## Next step
 
-Step 1.
+Tests of the probe (step 3) and of the API (step 6), `cargo xtask openapi`, then step 7.

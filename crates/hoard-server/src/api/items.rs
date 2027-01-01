@@ -6,9 +6,9 @@ use axum::http::StatusCode;
 use hoard_api::{
     ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, FieldEdit,
     FieldRestore, FieldWas, FileItems, GridAnswer, GridQuery, ITEM_PAGES, Item, ItemFieldsChange,
-    ItemId, ItemPosition, ItemStateChange, ItemTagsChange, ItemsChanged, ProcessingItems, Refile,
-    Selection, SelectionChange, SelectionSummary, Sort, SummaryRequest, TagChoice, TagId, TagRef,
-    UnfileItems,
+    ItemId, ItemPosition, ItemStateChange, ItemTagsChange, ItemsChanged, PageState,
+    ProcessingItems, Refile, Selection, SelectionChange, SelectionSummary, Sort, SummaryRequest,
+    TagChoice, TagId, TagRef, UnfileItems,
 };
 use rusqlite::OptionalExtension;
 
@@ -213,7 +213,7 @@ pub async fn get(
         .await?;
     let (item, tags, collections, fields, added_by_name, changed_by_name) = match found {
         Ok(found) => Some(found),
-        Err(Some(reason)) => return Err(gone(reason)),
+        Err(Some(reason)) => return Err(gone("item", reason)),
         Err(None) => None,
     }
     .filter(|(item, ..)| item.trashed_at.is_none() || principal.can(Capability::Triage))
@@ -227,17 +227,53 @@ pub async fn get(
     Ok(Json(item))
 }
 
-/// The answer for an item refused for `reason`.
-fn gone(reason: items::refuse::RefusalReason) -> ApiFailure {
+/// What became of one page of an item: `pending` while the item is processing, `joined`
+/// once it is ready. A page refused in the last 30 days, by itself or with its item, is
+/// gone (410), with the reason as the code, `not_media` or `not_convertible`. A page the
+/// item never had is not found, and so is any page of an item the caller may not see, or
+/// could not have seen, by the rules of `/items/{id}`.
+#[utoipa::path(
+    get,
+    path = "/items/{id}/pages/{page}",
+    tag = "items",
+    security(("device" = ["view"])),
+    params(
+        ("id" = ItemId, Path, description = "The item"),
+        ("page" = i64, Path, description = "The page, as the commit answered it"),
+    ),
+    responses(
+        (status = 200, description = "The page's state", body = PageState),
+        (status = 410, description = "The page was refused: `not_media` or `not_convertible`", body = ApiError),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn page_state(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params((id, page)): Params<(ItemId, i64)>,
+) -> Result<Json<PageState>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let triages = principal.can(Capability::Triage);
+    state
+        .database
+        .read(move |connection| items::refuse::page_state(connection, id, page, actor, triages))
+        .await?
+        .ok_or(Error::NotFound)?
+        .map(Json)
+        .map_err(|reason| gone("page", reason))
+}
+
+/// The answer for an item or a page, as `what` says, refused for `reason`.
+fn gone(what: &str, reason: items::refuse::RefusalReason) -> ApiFailure {
     use items::refuse::RefusalReason;
     match reason {
         RefusalReason::NotMedia => ApiFailure::new(
             ErrorCode::NotMedia,
-            "the item was refused: its file is not media Hoard takes",
+            format!("the {what} was refused: its file is not media Hoard takes"),
         ),
         RefusalReason::NotConvertible | RefusalReason::Unknown => ApiFailure::new(
             ErrorCode::NotConvertible,
-            "the item was refused: the library could not read or convert its file",
+            format!("the {what} was refused: the library could not read or convert its file"),
         ),
     }
 }
@@ -269,7 +305,8 @@ fn user_name(
 /// chosen before one that is, then the oldest. An item's kind comes from the upload's
 /// `filetype` metadata, else its `filename`'s extension, else it is `image`; the file's own
 /// bytes correct it later. Every upload named is consumed, whatever the outcome; a request
-/// refused leaves them all. Two uploads of the same bytes committed at the same time make
+/// refused leaves them all. `pages` names the pages made, in the order of the uploads, or
+/// the one page that holds the file already, or none for `hidden`. Two uploads of the same bytes committed at the same time make
 /// one item.
 ///
 /// A name no tag has makes a tag at the root, which needs `create_tags_and_collections`
@@ -1093,6 +1130,7 @@ impl From<items::Item> for Item {
                 .pages
                 .into_iter()
                 .map(|page| hoard_api::Page {
+                    id: page.id,
                     position: page.position,
                     versions: page
                         .versions

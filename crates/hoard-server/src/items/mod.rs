@@ -150,6 +150,8 @@ pub struct Item {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
+    /// Never given to another page.
+    pub id: i64,
     pub position: u32,
     /// The default first, then the others by ID, the original last.
     pub versions: Vec<Version>,
@@ -413,7 +415,7 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
     let mut versions = connection.prepare(
         "SELECT pages.position, versions.id, versions.blob_id, blobs.size, versions.is_default, \
                 versions.file_name, versions.media_type, versions.kind, versions.width, \
-                versions.height, versions.duration_ms, versions.is_original \
+                versions.height, versions.duration_ms, versions.is_original, pages.id \
          FROM pages \
          JOIN versions ON versions.page_id = pages.id \
          JOIN blobs ON blobs.id = versions.blob_id \
@@ -440,6 +442,7 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
         match item.pages.last_mut() {
             Some(page) if page.position == position => page.versions.push(version),
             _ => item.pages.push(Page {
+                id: row.get(12)?,
                 position,
                 versions: vec![version],
             }),
@@ -471,6 +474,14 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
         });
     }
     Ok(Some(item))
+}
+
+/// The IDs of the item's pages, in order; none when there is no such item.
+pub fn page_ids(connection: &Connection, id: ItemId) -> rusqlite::Result<Vec<i64>> {
+    connection
+        .prepare_cached("SELECT id FROM pages WHERE item_id = ?1 ORDER BY position")?
+        .query_map([id.as_bytes().as_slice()], |row| row.get(0))?
+        .collect()
 }
 
 /// Puts the item in the Inbox or takes it out.

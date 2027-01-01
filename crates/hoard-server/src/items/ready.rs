@@ -1,6 +1,6 @@
 //! An item becomes ready once its `probe`, `convert` and `thumbnails` jobs have all
-//! ended (docs/design/server.md, "Jobs"; decisions 0057 and 0071); a `probe` or a
-//! `convert` that fails for good refuses it instead.
+//! ended (docs/design/server.md, "Jobs"; decisions 0057 and 0071); a `probe` that fails for
+//! good refuses it instead, and a `convert` that does, its page (decision 0169).
 //!
 //! The commit enqueues `probe` alone; the write that ends it enqueues a `convert` for
 //! each page to convert, or else `thumbnails` ([`awaits_thumbnails`]), and the write
@@ -10,13 +10,13 @@
 //! `processing` makes exactly one notice.
 
 use hoard_api::ItemId;
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 
-use super::refuse::{RefusalReason, refuse};
-use crate::convert::Convert;
+use super::refuse::{RefusalReason, refuse, refuse_pages};
+use crate::convert::{self, Convert};
 use crate::db;
 use crate::events::ItemsChange;
-use crate::jobs::Job;
+use crate::jobs::{self, Job};
 use crate::probe::Probe;
 use crate::thumbnails::MakeThumbnails;
 
@@ -36,10 +36,10 @@ const PENDING_OF_KIND: &str = "SELECT 1 FROM jobs \
      WHERE kind = ?2 AND state IN ('queued', 'running') \
        AND json_extract(payload, '$.item') = ?1";
 
-/// Whether a failed job of the kind `?2` names the item `?1`, its ID's text. Read at
-/// the start only, for the few items the sweep finds stranded: failed jobs are in no
-/// index.
-const THUMBNAILS_FAILED: &str = "SELECT 1 FROM jobs \
+/// The device of a failed job of the kind `?2` that names the item `?1`, its ID's text.
+/// Read at the start only, for the few items the sweep finds stranded: failed jobs are in
+/// no index.
+const FAILED: &str = "SELECT json_extract(payload, '$.device') FROM jobs \
      WHERE kind = ?2 AND state = 'failed' AND json_extract(payload, '$.item') = ?1";
 
 /// Whether the item `?1` (its ID's text as `?2`) exists, is processing and has no job of
@@ -94,13 +94,17 @@ pub struct Swept {
     pub ready: usize,
     /// How many it refused.
     pub refused: usize,
+    /// How many it gave their `thumbnails` to go on with, without the pages that could not
+    /// be converted.
+    pub continued: usize,
 }
 
 /// Ends every processing item with no `probe`, `convert` or `thumbnails` job queued or
 /// running, as one is after the runner failed its job itself: makes it ready when a failed
 /// `thumbnails` job names it, since only `thumbnails` may fail and leave its item to
-/// become ready, and otherwise refuses it as not convertible, leaving its files to
-/// reconcile. Publishes nothing.
+/// become ready. One a failed `convert` names and no failed `probe` loses the pages still
+/// unconverted and, when a page is left, gets its `thumbnails` and stays processing. Any
+/// other is refused as not convertible. Files are left to reconcile. Publishes nothing.
 pub fn sweep(tx: &Transaction<'_>) -> Result<Swept, db::Error> {
     let processing = tx
         .prepare(PROCESSING)?
@@ -112,18 +116,40 @@ pub fn sweep(tx: &Transaction<'_>) -> Result<Swept, db::Error> {
         if pending(tx, item)? {
             continue;
         }
-        let thumbnails_failed = tx
-            .prepare_cached(THUMBNAILS_FAILED)?
-            .exists((item.to_string(), MakeThumbnails::KIND))?;
-        if thumbnails_failed {
+        if failed(tx, item, MakeThumbnails::KIND)?.is_some() {
             if super::make_ready(tx, item)?.is_some() {
                 swept.ready += 1;
+            }
+        } else if failed(tx, item, Probe::KIND)?.is_none()
+            && let Some(device) = failed(tx, item, Convert::KIND)?
+        {
+            let unconverted: Vec<_> = convert::unconverted(tx, item)?
+                .into_iter()
+                .map(|page| (page, RefusalReason::NotConvertible))
+                .collect();
+            if refuse_pages(tx, item, &unconverted)?.is_some_and(|refused| refused.item.is_some()) {
+                swept.refused += 1;
+            } else {
+                jobs::enqueue(tx, &MakeThumbnails { item, device })?;
+                swept.continued += 1;
             }
         } else if refuse(tx, item, RefusalReason::NotConvertible)?.is_some() {
             swept.refused += 1;
         }
     }
     Ok(swept)
+}
+
+/// The device that a failed job of `kind` for `item` names, if there is such a job.
+fn failed(
+    connection: &Connection,
+    item: ItemId,
+    kind: &str,
+) -> Result<Option<Option<i64>>, db::Error> {
+    connection
+        .prepare_cached(FAILED)?
+        .query_row((item.to_string(), kind), |row| row.get(0))
+        .optional()
 }
 
 /// Whether a `probe`, `convert` or `thumbnails` job of `item` is queued or running. A
@@ -146,7 +172,7 @@ mod tests {
     use super::*;
     use crate::accounts::new_database;
     use crate::blobs::{self, BlobId};
-    use crate::events::{Notice, Refusal};
+    use crate::events::{Notice, PageRefusal, Refusal};
     use crate::ingest;
     use crate::items::refuse::RefusalReason;
     use crate::items::{self, NewItem, NewVersion};
@@ -179,7 +205,7 @@ mod tests {
 
     /// Ends the pending job of `kind` for `item` as the runner does: its own row written
     /// (deleted on success, marked on failing for good), then its ending, in one write.
-    fn end(connection: &mut Connection, kind: &str, item: ItemId, failed: bool) -> Option<Notice> {
+    fn end(connection: &mut Connection, kind: &str, item: ItemId, failed: bool) -> Vec<Notice> {
         let tx = connection.transaction().unwrap();
         let (id, payload): (i64, String) = tx
             .query_row(
@@ -262,17 +288,17 @@ mod tests {
     fn the_probe_queues_a_convert_per_page_whose_last_ending_queues_the_thumbnails() {
         let mut connection = new_database();
         let item = committed_pages(&mut connection, 1, 2, true);
-        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), []);
         assert_eq!(queued(&connection, item), [Convert::KIND, Convert::KIND]);
         convert_done(&connection, item, 0);
-        assert_eq!(end(&mut connection, Convert::KIND, item, false), None);
+        assert_eq!(end(&mut connection, Convert::KIND, item, false), []);
         assert_eq!(queued(&connection, item), [Convert::KIND]);
         assert!(processing(&connection, item));
         convert_done(&connection, item, 1);
-        assert_eq!(end(&mut connection, Convert::KIND, item, false), None);
+        assert_eq!(end(&mut connection, Convert::KIND, item, false), []);
         assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
         assert!(processing(&connection, item));
-        assert!(end(&mut connection, MakeThumbnails::KIND, item, false).is_some());
+        assert!(!end(&mut connection, MakeThumbnails::KIND, item, false).is_empty());
         assert!(!processing(&connection, item));
     }
 
@@ -305,32 +331,137 @@ mod tests {
             .unwrap();
     }
 
+    /// The refusal of `page` by itself, as committed by device 5.
+    fn page_refused(item: ItemId, page: i64) -> Notice {
+        Notice::PageRefused(PageRefusal {
+            item,
+            page,
+            reason: RefusalReason::NotConvertible,
+            device: Some(5),
+            hidden: false,
+        })
+    }
+
+    /// The item's pages with their positions.
+    fn pages(connection: &Connection, item: ItemId) -> Vec<(i64, i64)> {
+        connection
+            .prepare("SELECT id, position FROM pages WHERE item_id = ?1 ORDER BY position")
+            .unwrap()
+            .query_map([item.as_bytes().as_slice()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// Fails the item's oldest queued `convert` as the runner does at recovery, which ends
+    /// nothing.
+    fn convert_failed_by_the_runner(connection: &Connection, item: ItemId) {
+        let failed = connection
+            .execute(
+                "UPDATE jobs SET state = 'failed', failed_at = 0 WHERE id = \
+                 (SELECT min(id) FROM jobs WHERE kind = ?1 AND state = 'queued' \
+                  AND json_extract(payload, '$.item') = ?2)",
+                params![Convert::KIND, item.to_string()],
+            )
+            .unwrap();
+        assert_eq!(failed, 1);
+    }
+
     #[test]
-    fn a_page_left_unconverted_when_the_last_convert_ends_refuses_the_item() {
+    fn a_page_left_unconverted_when_the_last_convert_ends_is_refused_by_itself() {
         let mut connection = new_database();
         let item = committed_pages(&mut connection, 1, 2, true);
         end(&mut connection, Probe::KIND, item, false);
-        // The first page's convert is failed by the runner at recovery, which ends
-        // nothing; the second's succeeds.
-        connection
-            .execute(
-                "UPDATE jobs SET state = 'failed', failed_at = 0 WHERE id = \
-                 (SELECT min(id) FROM jobs WHERE kind = ?1)",
-                [Convert::KIND],
-            )
-            .unwrap();
+        let ids = items::page_ids(&connection, item).unwrap();
+        convert_failed_by_the_runner(&connection, item);
         convert_done(&connection, item, 1);
         assert_eq!(
             end(&mut connection, Convert::KIND, item, false),
-            Some(Notice::Refused(Refusal {
-                item,
-                reason: RefusalReason::NotConvertible,
-                device: Some(5),
-                hidden: false,
-            }))
+            [page_refused(item, ids[0])]
         );
-        assert!(gone(&connection, item));
-        assert!(queued(&connection, item).is_empty());
+        assert_eq!(pages(&connection, item), [(ids[1], 0)]);
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+        assert!(!end(&mut connection, MakeThumbnails::KIND, item, false).is_empty());
+        assert!(!processing(&connection, item));
+    }
+
+    #[test]
+    fn a_convert_failed_for_good_refuses_its_page_whether_it_ends_first_or_last() {
+        let mut connection = new_database();
+        // The first of three pages fails first, the others following.
+        let item = committed_pages(&mut connection, 1, 3, true);
+        end(&mut connection, Probe::KIND, item, false);
+        let ids = items::page_ids(&connection, item).unwrap();
+        assert_eq!(
+            end(&mut connection, Convert::KIND, item, true),
+            [page_refused(item, ids[0])]
+        );
+        assert_eq!(pages(&connection, item), [(ids[1], 0), (ids[2], 1)]);
+        assert_eq!(queued(&connection, item), [Convert::KIND, Convert::KIND]);
+        convert_done(&connection, item, 0);
+        assert_eq!(end(&mut connection, Convert::KIND, item, false), []);
+        // The last fails too: it goes, and the item goes on with the one left.
+        assert_eq!(
+            end(&mut connection, Convert::KIND, item, true),
+            [page_refused(item, ids[2])]
+        );
+        assert_eq!(pages(&connection, item), [(ids[1], 0)]);
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+        assert!(processing(&connection, item));
+    }
+
+    #[test]
+    fn a_convert_that_failed_once_its_page_was_converted_refuses_nothing() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 1, true);
+        end(&mut connection, Probe::KIND, item, false);
+        convert_done(&connection, item, 0);
+        assert_eq!(end(&mut connection, Convert::KIND, item, true), []);
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
+    }
+
+    #[test]
+    fn the_sweep_goes_on_without_the_pages_whose_convert_the_runner_failed() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 2, true);
+        end(&mut connection, Probe::KIND, item, false);
+        let ids = items::page_ids(&connection, item).unwrap();
+        convert_done(&connection, item, 0);
+        end(&mut connection, Convert::KIND, item, false);
+        convert_failed_by_the_runner(&connection, item);
+        let tx = connection.transaction().unwrap();
+        let continued = Swept {
+            continued: 1,
+            ..Swept::default()
+        };
+        assert_eq!(sweep(&tx).unwrap(), continued);
+        // The thumbnails are queued now, so a second sweep leaves the item alone.
+        assert_eq!(sweep(&tx).unwrap(), Swept::default());
+        tx.commit().unwrap();
+        assert_eq!(pages(&connection, item), [(ids[0], 0)]);
+        assert!(processing(&connection, item));
+        // Its ready notice names the device that committed the item.
+        let notices = end(&mut connection, MakeThumbnails::KIND, item, false);
+        assert!(
+            matches!(&notices[..], [Notice::Items(change)] if change.device == Some(5)),
+            "{notices:?}"
+        );
+    }
+
+    #[test]
+    fn the_sweep_goes_on_with_an_item_whose_pages_are_all_converted() {
+        let mut connection = new_database();
+        let item = committed_pages(&mut connection, 1, 1, true);
+        end(&mut connection, Probe::KIND, item, false);
+        // Cut off at its last attempt between its conversion and its ending.
+        convert_done(&connection, item, 0);
+        convert_failed_by_the_runner(&connection, item);
+        let tx = connection.transaction().unwrap();
+        assert_eq!(sweep(&tx).unwrap().continued, 1);
+        tx.commit().unwrap();
+        assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
     }
 
     #[test]
@@ -342,18 +473,18 @@ mod tests {
     }
 
     #[test]
-    fn a_convert_failed_for_good_refuses_its_item_as_not_convertible() {
+    fn a_convert_failed_for_good_refuses_the_item_of_its_only_page() {
         let mut connection = new_database();
-        let item = committed_pages(&mut connection, 1, 2, true);
+        let item = committed_pages(&mut connection, 1, 1, true);
         end(&mut connection, Probe::KIND, item, false);
         assert_eq!(
             end(&mut connection, Convert::KIND, item, true),
-            Some(Notice::Refused(Refusal {
+            [Notice::Refused(Refusal {
                 item,
                 reason: RefusalReason::NotConvertible,
                 device: Some(5),
                 hidden: false,
-            }))
+            })]
         );
         assert!(gone(&connection, item));
         assert_eq!(
@@ -378,8 +509,8 @@ mod tests {
         assert_eq!(
             sweep(&tx).unwrap(),
             Swept {
-                ready: 0,
-                refused: 1
+                refused: 1,
+                ..Swept::default()
             }
         );
         tx.commit().unwrap();
@@ -418,18 +549,18 @@ mod tests {
         let mut connection = new_database();
         let item = committed(&mut connection, 1);
         assert_eq!(queued(&connection, item), [Probe::KIND]);
-        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), []);
         assert!(processing(&connection, item));
         assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
         assert_eq!(
             end(&mut connection, MakeThumbnails::KIND, item, false),
-            Some(Notice::Items(ItemsChange {
+            [Notice::Items(ItemsChange {
                 items: vec![item],
                 many: false,
                 places: vec![Place::All, Place::Inbox],
                 device: Some(5),
                 hidden: false,
-            }))
+            })]
         );
         assert!(!processing(&connection, item));
         assert!(queued(&connection, item).is_empty());
@@ -448,13 +579,13 @@ mod tests {
         end(&mut connection, Probe::KIND, item, false);
         assert_eq!(
             end(&mut connection, MakeThumbnails::KIND, item, false),
-            Some(Notice::Items(ItemsChange {
+            [Notice::Items(ItemsChange {
                 items: vec![item],
                 many: false,
                 places: vec![Place::All],
                 device: Some(5),
                 hidden: true,
-            }))
+            })]
         );
     }
 
@@ -470,12 +601,12 @@ mod tests {
             .unwrap();
         assert_eq!(
             end(&mut connection, Probe::KIND, item, true),
-            Some(Notice::Refused(Refusal {
+            [Notice::Refused(Refusal {
                 item,
                 reason: RefusalReason::NotConvertible,
                 device: Some(5),
                 hidden: true,
-            }))
+            })]
         );
         assert!(gone(&connection, item));
         assert_eq!(
@@ -500,7 +631,7 @@ mod tests {
                 [item.as_bytes().as_slice()],
             )
             .unwrap();
-        assert_eq!(end(&mut connection, Probe::KIND, item, true), None);
+        assert_eq!(end(&mut connection, Probe::KIND, item, true), []);
         assert!(!gone(&connection, item));
         assert!(queued(&connection, item).is_empty());
     }
@@ -510,7 +641,7 @@ mod tests {
         let mut connection = new_database();
         let item = committed(&mut connection, 1);
         end(&mut connection, Probe::KIND, item, false);
-        assert!(end(&mut connection, MakeThumbnails::KIND, item, true).is_some());
+        assert!(!end(&mut connection, MakeThumbnails::KIND, item, true).is_empty());
         assert!(!processing(&connection, item));
     }
 
@@ -538,7 +669,7 @@ mod tests {
                 ],
             )
             .unwrap();
-        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), []);
         assert_eq!(queued(&connection, item), [MakeThumbnails::KIND]);
     }
 
@@ -552,7 +683,7 @@ mod tests {
                 [item.as_bytes().as_slice()],
             )
             .unwrap();
-        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), []);
         assert!(queued(&connection, item).is_empty());
     }
 
@@ -562,7 +693,7 @@ mod tests {
         let item = committed(&mut connection, 1);
         let other = committed(&mut connection, 2);
         end(&mut connection, Probe::KIND, item, false);
-        assert!(end(&mut connection, MakeThumbnails::KIND, item, false).is_some());
+        assert!(!end(&mut connection, MakeThumbnails::KIND, item, false).is_empty());
         assert!(processing(&connection, other));
         assert_eq!(queued(&connection, other), [Probe::KIND]);
     }
@@ -577,7 +708,7 @@ mod tests {
                 [item.as_bytes().as_slice()],
             )
             .unwrap();
-        assert_eq!(end(&mut connection, Probe::KIND, item, false), None);
+        assert_eq!(end(&mut connection, Probe::KIND, item, false), []);
         assert!(queued(&connection, item).is_empty());
     }
 
@@ -658,7 +789,8 @@ mod tests {
             sweep(&tx).unwrap(),
             Swept {
                 ready: 1,
-                refused: 1
+                refused: 1,
+                ..Swept::default()
             }
         );
         tx.commit().unwrap();

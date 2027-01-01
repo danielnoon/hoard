@@ -96,7 +96,7 @@ pub const OPERATIONS: &[&str] = &[
 ];
 
 /// The operations `ApiClient` does not call, each with the slice that owns it.
-pub const NOT_HERE: &[(&str, &str)] = &[];
+pub const NOT_HERE: &[(&str, &str)] = &[("page_state", "vm-upload-pages")];
 
 /// A place whose items a grid shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

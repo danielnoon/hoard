@@ -291,7 +291,7 @@ impl Job for Ending {
         &self,
         tx: &rusqlite::Transaction<'_>,
         outcome: super::Outcome,
-    ) -> Result<Option<crate::events::Notice>, db::Error> {
+    ) -> Result<Vec<crate::events::Notice>, db::Error> {
         let end = ENDS
             .lock()
             .unwrap()
@@ -319,7 +319,7 @@ impl Job for Ending {
                     (&self.label, state),
                 )?;
                 // A notice of each kind: a refusal for a failure, to tell them apart.
-                Ok(Some(match outcome {
+                Ok(vec![match outcome {
                     super::Outcome::Succeeded => {
                         crate::events::Notice::Items(crate::events::ItemsChange {
                             items: vec![ENDED],
@@ -337,7 +337,7 @@ impl Job for Ending {
                             hidden: false,
                         })
                     }
-                }))
+                }])
             }
         }
     }

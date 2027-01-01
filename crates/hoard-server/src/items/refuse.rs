@@ -1,16 +1,21 @@
 //! Refusing a processing item whose file Hoard does not take (docs/design/server.md,
 //! "Refusing"; decision 0071): the item is deleted as `purge` deletes one, with the
 //! `blobs` rows nothing else names, and a `refused_items` row keeps the reason for 30
-//! days, so that a device that missed the notice reads it from the item.
+//! days, so that a device that missed the notice reads it from the item. A page whose file
+//! alone is refused goes by itself (decision 0169), and a `refused_pages` row keeps its
+//! reason as long, as one does for each page that went with its item.
 
-use hoard_api::ItemId;
+use std::collections::{BTreeSet, HashMap};
+
 pub use hoard_api::RefusalReason;
+use hoard_api::{ItemId, PageState};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::Actor;
 use crate::accounts::now;
 use crate::blobs::{BlobId, HELD_FOR};
 use crate::db;
+use crate::events::{Notice, PageRefusal, Refusal};
 use crate::purge;
 
 /// What a refusal deleted.
@@ -26,8 +31,9 @@ pub struct Refused {
 }
 
 /// Deletes `item` when it is still processing, with everything that belongs to it and the
-/// rows of the blobs nothing else names, and keeps its refusal for `reason`. `None` when
-/// the item is gone or ready: a ready item is never refused.
+/// rows of the blobs nothing else names, and keeps its refusal for `reason`, and that of
+/// each of its pages that has none of its own. `None` when the item is gone or ready: a
+/// ready item is never refused.
 pub fn refuse(
     tx: &Transaction<'_>,
     item: ItemId,
@@ -44,6 +50,9 @@ pub fn refuse(
     let Some((true, sensitive, trashed)) = found else {
         return Ok(None);
     };
+    for page in super::page_ids(tx, item)? {
+        keep_page(tx, item, page, reason)?;
+    }
     let removed = purge::delete_items(tx, &[item])?;
     tx.execute(
         "INSERT OR REPLACE INTO refused_items (item_id, reason, sensitive, trashed, refused_at) \
@@ -63,12 +72,11 @@ pub fn refused(
     actor: Actor,
     triages: bool,
 ) -> Result<Option<RefusalReason>, db::Error> {
-    let since = now().saturating_sub(i64::try_from(HELD_FOR.as_millis()).unwrap_or(i64::MAX));
     let found: Option<(String, bool, bool)> = connection
         .query_row(
             "SELECT reason, sensitive, trashed FROM refused_items \
              WHERE item_id = ?1 AND refused_at >= ?2",
-            params![item.as_bytes().as_slice(), since],
+            params![item.as_bytes().as_slice(), kept_since()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
@@ -76,17 +84,197 @@ pub fn refused(
         .filter(|(_, sensitive, trashed)| {
             (!sensitive || actor.sees_sensitive) && (!trashed || triages)
         })
-        .map(|(reason, ..)| match reason.as_str() {
-            "not_media" => RefusalReason::NotMedia,
-            "not_convertible" => RefusalReason::NotConvertible,
-            _ => RefusalReason::Unknown,
-        }))
+        .map(|(reason, ..)| reason_from_column(&reason)))
 }
 
-/// Deletes the refusals kept from before `before` (milliseconds since the Unix epoch);
-/// answers how many.
+/// Deletes the refusals, of items and of pages, kept from before `before` (milliseconds
+/// since the Unix epoch); answers how many.
 pub fn prune(tx: &Transaction<'_>, before: i64) -> Result<usize, db::Error> {
-    tx.execute("DELETE FROM refused_items WHERE refused_at < ?1", [before])
+    Ok(
+        tx.execute("DELETE FROM refused_items WHERE refused_at < ?1", [before])?
+            + tx.execute("DELETE FROM refused_pages WHERE refused_at < ?1", [before])?,
+    )
+}
+
+/// What [`refuse_pages`] deleted.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RefusedPages {
+    /// The pages refused, in their order in the item, each with its reason.
+    pub pages: Vec<(i64, RefusalReason)>,
+    /// As [`Refused::removed`].
+    pub removed: Vec<BlobId>,
+    /// Whether the item is, or was, sensitive.
+    pub sensitive: bool,
+    /// The item's own reason, when no page was left and it was refused whole.
+    pub item: Option<RefusalReason>,
+}
+
+impl RefusedPages {
+    /// What announces it, naming `device`, the one that committed `item`: the item's
+    /// refusal alone when it went whole, else one notice a page.
+    pub fn notices(&self, item: ItemId, device: Option<i64>) -> Vec<Notice> {
+        let hidden = self.sensitive;
+        if let Some(reason) = self.item {
+            return vec![Notice::Refused(Refusal {
+                item,
+                reason,
+                device,
+                hidden,
+            })];
+        }
+        self.pages
+            .iter()
+            .map(|&(page, reason)| {
+                Notice::PageRefused(PageRefusal {
+                    item,
+                    page,
+                    reason,
+                    device,
+                    hidden,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Refuses each of `named` that is still a page of `item`, when that is still processing:
+/// keeps its refusal for its reason, deletes it with its versions and the rows of the blobs
+/// nothing else names, and closes up the pages left. When none is left the whole item is
+/// refused ([`refuse`]), for the reason of the first. `None` when the item is gone or ready.
+pub fn refuse_pages(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    named: &[(i64, RefusalReason)],
+) -> Result<Option<RefusedPages>, db::Error> {
+    let key = item.as_bytes().as_slice();
+    let sensitive: Option<bool> = tx
+        .query_row(
+            "SELECT sensitive FROM items WHERE id = ?1 AND processing = 1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(sensitive) = sensitive else {
+        return Ok(None);
+    };
+    let named: HashMap<i64, RefusalReason> = named.iter().copied().collect();
+    let (mut pages, mut left) = (Vec::new(), Vec::new());
+    for page in super::page_ids(tx, item)? {
+        match named.get(&page) {
+            Some(&reason) => pages.push((page, reason)),
+            None => left.push(page),
+        }
+    }
+    for &(page, reason) in &pages {
+        keep_page(tx, item, page, reason)?;
+    }
+    if let (Some(&(_, reason)), true) = (pages.first(), left.is_empty()) {
+        return Ok(refuse(tx, item, reason)?.map(|refused| RefusedPages {
+            pages,
+            removed: refused.removed,
+            sensitive,
+            item: Some(reason),
+        }));
+    }
+
+    let mut referred = BTreeSet::new();
+    for (page, _) in &pages {
+        let mut blobs_of = tx.prepare_cached("SELECT blob_id FROM versions WHERE page_id = ?1")?;
+        for blob in blobs_of.query_map([page], |row| row.get::<_, String>(0))? {
+            referred.insert(blob?);
+        }
+        tx.execute("DELETE FROM pages WHERE id = ?1", [page])?;
+    }
+    let removed = purge::delete_unnamed(tx, referred)?;
+    if !pages.is_empty() {
+        // In ascending order, so that each takes a position already free.
+        let mut place =
+            tx.prepare_cached("UPDATE pages SET position = ?2 WHERE id = ?1 AND position <> ?2")?;
+        for (position, page) in left.iter().enumerate() {
+            place.execute(params![page, position as i64])?;
+        }
+    }
+    Ok(Some(RefusedPages {
+        pages,
+        removed,
+        sensitive,
+        item: None,
+    }))
+}
+
+/// Keeps the refusal of `page` for `reason`, unless it has one.
+fn keep_page(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    page: i64,
+    reason: RefusalReason,
+) -> Result<(), db::Error> {
+    tx.prepare_cached(
+        "INSERT INTO refused_pages (item_id, page_id, reason, refused_at) \
+         VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+    )?
+    .execute(params![
+        item.as_bytes().as_slice(),
+        page,
+        reason_column(reason),
+        now()
+    ])?;
+    Ok(())
+}
+
+/// What became of `page` of `item`: its state, or the reason it was refused in the last 30
+/// days, by itself or with its item. `None` when the item never had it or is purged, or when
+/// the actor may not see the item, or could not have seen the refused one ([`refused`]).
+pub fn page_state(
+    connection: &Connection,
+    item: ItemId,
+    page: i64,
+    actor: Actor,
+    triages: bool,
+) -> Result<Option<Result<PageState, RefusalReason>>, db::Error> {
+    let state = super::state(connection, item, actor)?;
+    let seen = match &state {
+        Some(state) => state.trashed_at.is_none() || triages,
+        None => refused(connection, item, actor, triages)?.is_some(),
+    };
+    if !seen {
+        return Ok(None);
+    }
+    let key = item.as_bytes().as_slice();
+    if let Some(state) = state
+        && connection
+            .prepare_cached("SELECT 1 FROM pages WHERE id = ?1 AND item_id = ?2")?
+            .exists(params![page, key])?
+    {
+        return Ok(Some(Ok(if state.processing {
+            PageState::Pending
+        } else {
+            PageState::Joined
+        })));
+    }
+    let reason: Option<String> = connection
+        .query_row(
+            "SELECT reason FROM refused_pages \
+             WHERE item_id = ?1 AND page_id = ?2 AND refused_at >= ?3",
+            params![key, page, kept_since()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(reason.map(|reason| Err(reason_from_column(&reason))))
+}
+
+/// The time a refusal still answered was kept at or after.
+fn kept_since() -> i64 {
+    now().saturating_sub(i64::try_from(HELD_FOR.as_millis()).unwrap_or(i64::MAX))
+}
+
+fn reason_from_column(reason: &str) -> RefusalReason {
+    match reason {
+        "not_media" => RefusalReason::NotMedia,
+        "not_convertible" => RefusalReason::NotConvertible,
+        // The column's CHECK allows only the two above.
+        _ => RefusalReason::Unknown,
+    }
 }
 
 /// The column's text for `reason`; an unknown reason is kept as not convertible, since
@@ -155,7 +343,7 @@ mod tests {
             .unwrap()
     }
 
-    fn ids(seeds: &[&str]) -> Vec<String> {
+    fn ids_of(seeds: &[&str]) -> Vec<String> {
         let mut ids: Vec<String> = seeds
             .iter()
             .map(|seed| stored(seed).id.to_string())
@@ -209,7 +397,7 @@ mod tests {
 
         assert_eq!(
             column(&tx, "SELECT id FROM blobs ORDER BY id"),
-            ids(&["shared version", "shared attachment", "mine", upload_bytes])
+            ids_of(&["shared version", "shared attachment", "mine", upload_bytes])
         );
         let items: i64 = tx
             .query_row("SELECT count(*) FROM items", [], |row| row.get(0))
@@ -250,7 +438,7 @@ mod tests {
         assert_eq!(refused(&tx, ready, SEES_ALL, true).unwrap(), None);
         assert_eq!(
             column(&tx, "SELECT id FROM blobs ORDER BY id"),
-            ids(&["ready"])
+            ids_of(&["ready"])
         );
     }
 
@@ -312,6 +500,187 @@ mod tests {
         assert_eq!(refused(&tx, never, SEES_ALL, true).unwrap(), None);
     }
 
+    /// The item's pages by ID and their positions, in order.
+    fn placed(connection: &Connection, item: ItemId) -> Vec<(i64, i64)> {
+        connection
+            .prepare("SELECT id, position FROM pages WHERE item_id = ?1 ORDER BY position")
+            .unwrap()
+            .query_map([item.as_bytes().as_slice()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn refused_pages_go_by_themselves_and_the_others_close_up() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        // Two pages of the same bytes, one of them refused.
+        let item = add(&tx, &["bad", "good", "twice", "twice"], &[]);
+        let ids = items::page_ids(&tx, item).unwrap();
+        let named = [
+            (ids[2], RefusalReason::NotConvertible),
+            (ids[0], RefusalReason::NotMedia),
+            // Not a page of the item.
+            (ids[3] + 1, RefusalReason::NotMedia),
+        ];
+        let refused = refuse_pages(&tx, item, &named).unwrap().unwrap();
+        assert_eq!(
+            refused,
+            RefusedPages {
+                pages: vec![
+                    (ids[0], RefusalReason::NotMedia),
+                    (ids[2], RefusalReason::NotConvertible)
+                ],
+                removed: vec![stored("bad").id],
+                sensitive: false,
+                item: None,
+            }
+        );
+        assert_eq!(placed(&tx, item), [(ids[1], 0), (ids[3], 1)]);
+        assert_eq!(
+            column(&tx, "SELECT id FROM blobs ORDER BY id"),
+            ids_of(&["good", "twice"])
+        );
+        assert_eq!(super::refused(&tx, item, SEES_ALL, true).unwrap(), None);
+        let notices = refused.notices(item, Some(5));
+        assert!(
+            matches!(&notices[..], [Notice::PageRefused(first), Notice::PageRefused(second)]
+                if first.page == ids[0] && second.page == ids[2] && first.device == Some(5)),
+            "{notices:?}"
+        );
+
+        // Refused again, neither is a page any more.
+        let again = refuse_pages(&tx, item, &named).unwrap().unwrap();
+        assert_eq!((again.pages, again.removed), (vec![], vec![]));
+        // A new page gets no refused one's ID, though the highest was.
+        let last = refuse_pages(&tx, item, &[(ids[3], RefusalReason::NotMedia)]).unwrap();
+        assert!(last.unwrap().item.is_none());
+        let other = add(&tx, &["other"], &[]);
+        assert!(items::page_ids(&tx, other).unwrap()[0] > ids[3]);
+    }
+
+    #[test]
+    fn an_item_left_no_page_is_refused_whole_each_page_keeping_its_own_reason() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let item = add(&tx, &["a", "b", "c"], &["cover"]);
+        let ids = items::page_ids(&tx, item).unwrap();
+        refuse_pages(&tx, item, &[(ids[0], RefusalReason::NotMedia)]).unwrap();
+        let refused = refuse_pages(
+            &tx,
+            item,
+            &[
+                (ids[1], RefusalReason::NotConvertible),
+                (ids[2], RefusalReason::NotMedia),
+            ],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(refused.item, Some(RefusalReason::NotConvertible));
+        assert_eq!(refused.removed.len(), 3);
+        assert_eq!(
+            refused.notices(item, None),
+            [Notice::Refused(Refusal {
+                item,
+                reason: RefusalReason::NotConvertible,
+                device: None,
+                hidden: false,
+            })]
+        );
+        assert_eq!(
+            super::refused(&tx, item, SEES_ALL, true).unwrap(),
+            Some(RefusalReason::NotConvertible)
+        );
+        for (page, reason) in [
+            (ids[0], RefusalReason::NotMedia),
+            (ids[1], RefusalReason::NotConvertible),
+            (ids[2], RefusalReason::NotMedia),
+        ] {
+            assert_eq!(
+                page_state(&tx, item, page, SEES_ALL, true).unwrap(),
+                Some(Err(reason))
+            );
+        }
+        // Gone, as a ready item is none to refuse.
+        assert_eq!(refuse_pages(&tx, item, &[]).unwrap(), None);
+        let ready = add(&tx, &["ready"], &[]);
+        items::make_ready(&tx, ready).unwrap();
+        let page = items::page_ids(&tx, ready).unwrap()[0];
+        assert_eq!(
+            refuse_pages(&tx, ready, &[(page, RefusalReason::NotMedia)]).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_pages_state_is_told_to_whoever_may_see_its_item() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let state = |item, page, actor, triages| page_state(&tx, item, page, actor, triages);
+        let set = |item: ItemId, what: &str| {
+            tx.execute(
+                &format!("UPDATE items SET {what} WHERE id = ?1"),
+                [item.as_bytes().as_slice()],
+            )
+            .unwrap()
+        };
+        let item = add(&tx, &["a", "b"], &[]);
+        let ids = items::page_ids(&tx, item).unwrap();
+        refuse_pages(&tx, item, &[(ids[0], RefusalReason::NotMedia)]).unwrap();
+        let refused = Some(Err(RefusalReason::NotMedia));
+        assert_eq!(
+            state(item, ids[1], SEES_PLAIN, false).unwrap(),
+            Some(Ok(PageState::Pending))
+        );
+        assert_eq!(state(item, ids[0], SEES_PLAIN, false).unwrap(), refused);
+        items::make_ready(&tx, item).unwrap();
+        assert_eq!(
+            state(item, ids[1], SEES_PLAIN, false).unwrap(),
+            Some(Ok(PageState::Joined))
+        );
+        assert_eq!(state(item, ids[1] + 1, SEES_ALL, true).unwrap(), None);
+        // Another item's page is none of this one's.
+        let other = add(&tx, &["c"], &[]);
+        assert_eq!(state(other, ids[1], SEES_ALL, true).unwrap(), None);
+        assert_eq!(state(other, ids[0], SEES_ALL, true).unwrap(), None);
+
+        set(item, "trashed_at = 1");
+        for page in &ids {
+            assert_eq!(state(item, *page, SEES_ALL, false).unwrap(), None);
+            assert!(state(item, *page, SEES_ALL, true).unwrap().is_some());
+        }
+        set(item, "trashed_at = NULL, sensitive = 1");
+        for page in &ids {
+            assert_eq!(state(item, *page, SEES_PLAIN, true).unwrap(), None);
+            assert!(state(item, *page, SEES_ALL, true).unwrap().is_some());
+        }
+
+        // Kept for 30 days, whether the item is there or not.
+        tx.execute(
+            "UPDATE refused_pages SET refused_at = ?1",
+            [now() - 31 * 24 * 60 * 60 * 1000],
+        )
+        .unwrap();
+        assert_eq!(state(item, ids[0], SEES_ALL, true).unwrap(), None);
+        tx.execute("UPDATE refused_pages SET refused_at = ?1", [now()])
+            .unwrap();
+        // Purged, the item answers for none of its pages.
+        purge::delete_items(&tx, &[item]).unwrap();
+        for page in &ids {
+            assert_eq!(state(item, *page, SEES_ALL, true).unwrap(), None);
+        }
+
+        // An item refused while it was sensitive tells only who sees such items.
+        set(other, "sensitive = 1");
+        let page = items::page_ids(&tx, other).unwrap()[0];
+        refuse(&tx, other, RefusalReason::NotMedia).unwrap();
+        assert_eq!(state(other, page, SEES_PLAIN, true).unwrap(), None);
+        assert_eq!(state(other, page, SEES_ALL, true).unwrap(), refused);
+    }
+
     #[test]
     fn refusals_older_than_the_cutoff_are_pruned_and_newer_ones_kept() {
         let mut connection = new_database();
@@ -331,7 +700,18 @@ mod tests {
             [new.as_bytes().as_slice()],
         )
         .unwrap();
-        assert_eq!(prune(&tx, 2000).unwrap(), 1);
+        tx.execute(
+            "UPDATE refused_pages SET refused_at = \
+             (SELECT refused_at FROM refused_items WHERE item_id = refused_pages.item_id)",
+            [],
+        )
+        .unwrap();
+        // The old item and its page.
+        assert_eq!(prune(&tx, 2000).unwrap(), 2);
+        let pages: i64 = tx
+            .query_row("SELECT count(*) FROM refused_pages", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(pages, 1);
         let left: Vec<Vec<u8>> = tx
             .prepare("SELECT item_id FROM refused_items")
             .unwrap()

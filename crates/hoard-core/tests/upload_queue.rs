@@ -1816,6 +1816,7 @@ async fn a_conversions_progress_shows_on_each_row_waiting_on_its_item_only() {
             .events
             .converting(hoard_server::events::Conversion {
                 item,
+                page: 1,
                 done,
                 total: 60_000,
                 hidden: false,
@@ -1940,6 +1941,7 @@ async fn a_copy_joining_an_item_being_converted_shows_its_progress_at_once() {
         .events
         .converting(hoard_server::events::Conversion {
             item,
+            page: 1,
             done: 15_000,
             total: 60_000,
             hidden: false,

@@ -5,7 +5,7 @@ use image::{ImageBuffer, ImageFormat, Rgb, RgbImage};
 use super::*;
 use crate::blobs::BlobStore;
 use crate::db::{self, Database};
-use crate::events::Events;
+use crate::events::{Events, Refusal};
 use crate::items::{NewItem, NewVersion};
 use crate::scratch::Scratch;
 use crate::thumbnails::Thumbnails;
@@ -922,6 +922,7 @@ async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_run
         published.event,
         hoard_api::ServerEvent::Converting {
             item: library.item,
+            page: library.page,
             done,
             total
         }
@@ -1029,12 +1030,12 @@ async fn a_conversion_ffmpeg_fails_fails_for_good_and_its_ending_refuses_the_ite
         .unwrap();
     assert_eq!(
         notice,
-        Some(Notice::Refused(Refusal {
+        [Notice::Refused(Refusal {
             item: library.item,
             reason: RefusalReason::NotConvertible,
             device: Some(3),
             hidden: false,
-        }))
+        })]
     );
     assert_eq!(version_count(&library).await, 0);
 }
@@ -1723,13 +1724,21 @@ async fn the_progress_of_an_item_of_several_pages_counts_them_all_and_never_goes
         device: None,
         hidden: false,
     });
-    let mut seen = Vec::new();
+    let (mut pages, mut seen) = (Vec::new(), Vec::new());
     while let Some(events::Next::Event(published)) = stream.next().await {
         match published.event {
-            hoard_api::ServerEvent::Converting { done, total, .. } => seen.push((done, total)),
+            hoard_api::ServerEvent::Converting {
+                page, done, total, ..
+            } => {
+                pages.push(page);
+                seen.push((done, total));
+            }
             _ => break,
         }
     }
+    // Each names the page being converted.
+    pages.dedup();
+    assert_eq!(pages, [library.page, page]);
     assert!(seen.len() >= 2, "{seen:?}");
     assert!(seen.iter().all(|(_, total)| *total == 3000), "{seen:?}");
     assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "{seen:?}");

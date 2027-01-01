@@ -100,10 +100,24 @@ pub struct Refusal {
     pub hidden: bool,
 }
 
+/// A page refused by itself, for [`Events::page_refused`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageRefusal {
+    pub item: ItemId,
+    pub page: i64,
+    pub reason: RefusalReason,
+    /// The device that added the file.
+    pub device: Option<i64>,
+    /// Whether the item is sensitive: as [`Refusal::hidden`].
+    pub hidden: bool,
+}
+
 /// How far an item's conversion has got, for [`Events::converting`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Conversion {
     pub item: ItemId,
+    /// The page being converted.
+    pub page: i64,
     /// Milliseconds converted, of `total`.
     pub done: u64,
     /// The item's whole length in milliseconds.
@@ -113,12 +127,13 @@ pub struct Conversion {
     pub hidden: bool,
 }
 
-/// What a job's ending publishes once its write has committed: a change to items, or an
-/// item refused.
+/// What a job's ending publishes once its write has committed: a change to items, an item
+/// refused, or a page of one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     Items(ItemsChange),
     Refused(Refusal),
+    PageRefused(PageRefusal),
 }
 
 /// What a stream is to do next.
@@ -197,6 +212,28 @@ impl Events {
         );
     }
 
+    /// Publishes that a page of an item was refused by itself, to the streams that would be
+    /// told of its item's refusal. Called after the write that refused it has committed.
+    pub fn page_refused(&self, refusal: PageRefusal) {
+        let PageRefusal {
+            item,
+            page,
+            reason,
+            device,
+            hidden,
+        } = refusal;
+        self.publish(
+            ServerEvent::PageRefused {
+                item,
+                page,
+                reason,
+                device,
+            },
+            hidden,
+            None,
+        );
+    }
+
     /// Publishes how far an item's conversion has got, to the open streams its ready
     /// notice will reach. Live only: the ring does not keep it, so a stream that resumes
     /// is not sent it again, and a conversion's events, one a second, do not turn the
@@ -204,23 +241,30 @@ impl Events {
     pub fn converting(&self, conversion: Conversion) {
         let Conversion {
             item,
+            page,
             done,
             total,
             hidden,
         } = conversion;
         self.send(
-            ServerEvent::Converting { item, done, total },
+            ServerEvent::Converting {
+                item,
+                page,
+                done,
+                total,
+            },
             hidden,
             None,
             false,
         );
     }
 
-    /// Publishes a job's notice, of either kind.
+    /// Publishes a job's notice, of any kind.
     pub fn notice(&self, notice: Notice) {
         match notice {
             Notice::Items(change) => self.items_changed(change),
             Notice::Refused(refusal) => self.item_refused(refusal),
+            Notice::PageRefused(refusal) => self.page_refused(refusal),
         }
     }
 
@@ -686,6 +730,7 @@ mod tests {
             let item = ItemId::new_v7(1, [hidden as u8; 10]);
             events.converting(Conversion {
                 item,
+                page: 7,
                 done: 1_500,
                 total: 60_000,
                 hidden,
@@ -699,6 +744,7 @@ mod tests {
                 published.event,
                 ServerEvent::Converting {
                     item,
+                    page: 7,
                     done: 1_500,
                     total: 60_000,
                 }
@@ -713,6 +759,7 @@ mod tests {
         let first = events.subscribe(None).latest_id().to_owned();
         let progress = |done| Conversion {
             item: ItemId::new_v7(1, [9; 10]),
+            page: 7,
             done,
             total: 60_000,
             hidden: false,

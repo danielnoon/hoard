@@ -873,3 +873,87 @@ async fn a_converted_page_gets_its_thumbnails_whichever_page_it_is() {
         assert_eq!(served(&server, &id, blob).await, [200, 200], "{blob}");
     }
 }
+
+/// What a page's thumbnails cost, measured by hand: it is slow and its numbers belong to
+/// a machine. Run it in release mode:
+///
+/// ```text
+/// cargo test --release -p hoard-server --test thumbnails -- --ignored --nocapture
+/// ```
+///
+/// One item of 100 different 12 MP JPEGs, `ffmpeg`'s `testsrc2` with noise, so that each
+/// holds about as much to encode as a grainy photograph.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "encodes a hundred 12 MP pictures; run by hand"]
+async fn what_a_page_costs() {
+    const PAGES: usize = 100;
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("testsrc2=size=4000x3000:rate=1:duration={PAGES}"))
+        .args(["-vf", "noise=alls=20:allf=t+u", "-q:v", "3"])
+        .arg(dir.path().join("%03d.jpg"))
+        .status()
+        .expect("ffmpeg is installed: these tests need it");
+    assert!(status.success(), "ffmpeg made the pictures");
+    let mut uploads = Vec::new();
+    let mut jpeg_bytes = 0;
+    for n in 1..=PAGES {
+        let bytes = std::fs::read(dir.path().join(format!("{n:03}.jpg"))).unwrap();
+        jpeg_bytes += bytes.len();
+        uploads.push(upload(&server, &bytes, &[]).await);
+    }
+    let reply = commit_body(&server, json!({"uploads": uploads})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+
+    let running = "SELECT count(*) FROM jobs WHERE kind = 'thumbnails' AND state = 'running'";
+    let waiting = async {
+        let mut started = None;
+        loop {
+            let failed = server
+                .sql_integer("SELECT count(*) FROM jobs WHERE state = 'failed'")
+                .await;
+            assert_eq!(failed, 0, "a job failed");
+            if started.is_none() && server.sql_integer(running).await == 1 {
+                started = Some(std::time::Instant::now());
+            }
+            if server.sql_integer("SELECT count(*) FROM jobs").await == 0 {
+                return started.expect("the job was seen running").elapsed();
+            }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing times a job; the bound around the loop ends it"
+            )]
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let took = tokio::time::timeout(Duration::from_secs(1200), waiting)
+        .await
+        .expect("the job finished");
+
+    let item = server.get(&format!("/api/items/{id}")).await.json();
+    let mut bytes = [Vec::new(), Vec::new()];
+    for page in item["pages"].as_array().unwrap() {
+        let blob = page["versions"][0]["blob"].as_str().unwrap();
+        for (sizes, file) in bytes.iter_mut().zip(thumbnail_files(&server, blob)) {
+            sizes.push(std::fs::metadata(file).unwrap().len());
+        }
+    }
+    println!(
+        "{PAGES} pages, {:.2} MB of JPEG each: the job took {took:?}, {:?} a page",
+        jpeg_bytes as f64 / PAGES as f64 / 1e6,
+        took / PAGES as u32,
+    );
+    for (size, sizes) in [256, 512].iter().zip(&mut bytes) {
+        sizes.sort();
+        let total: u64 = sizes.iter().sum();
+        println!(
+            "{size} px: {:.1} KiB a page, {:.1} to {:.1}",
+            total as f64 / PAGES as f64 / 1024.0,
+            sizes[0] as f64 / 1024.0,
+            sizes[PAGES - 1] as f64 / 1024.0,
+        );
+    }
+}

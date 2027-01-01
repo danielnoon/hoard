@@ -98,9 +98,9 @@ library already holds included, and refuses to make an item of more than
 
 ## State
 
-Approved by the owner, 2027-01-01. Steps 1 to 3 are done: every page's thumbnails,
-migration 0024, and `too_many_pages` with the openapi document.
+Approved by the owner, 2027-01-01. All five steps are done. Measured: 235 ms and 8.6 KiB a
+page (server.md, "Measured thumbnail cost").
 
 ## Next step
 
-Step 4, then 5.
+Review; CI on the pushed head.

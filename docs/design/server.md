@@ -411,7 +411,9 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`): one job
   per new item, enqueued by the write that ends its `probe`, or its last `convert`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
-  the first page's default version. Details under [Derivatives](#derivatives).
+  every page's default version, one job for the item; a page that fails does not stop
+  the rest, and the job then fails. Migration `0024-page-thumbnails` enqueues it too
+  ([Pages](#pages)). Details under [Derivatives](#derivatives).
 - **Ready** ([decision
   0057](../decisions/0057-an-item-appears-once-its-thumbnails-are-made.md)). A new item
   is [processing](#items) until its `probe`, its `convert` jobs and its `thumbnails` job
@@ -1081,9 +1083,8 @@ measured, and a 10-bit encode's speed is not known.
   (owner's choice, 2026-12-09,
   [decision 0046](../decisions/0046-ffmpeg-decodes-what-image-cannot-and-no-video-previews.md)).
 - A video's thumbnail is a poster frame; an audio file's is its embedded cover art, and
-  one without has none. Only the first page's default version gets thumbnails (owner's
-  choice, 2026-12-09; every page's, as designed on 2026-12-28 and not built:
-  [Pages](#pages)), which for a converted file is the conversion; when the conversion
+  one without has none. Every page's default version gets thumbnails
+  ([Pages](#pages)), which for a converted file is the conversion; when the conversion
   carries no picture (an Opus made from a sound with cover art) and the page has an
   original, the thumbnails are made from the original's (owner's choice, 2026-12-17).
   They are named by the default version's blob either way.
@@ -1228,15 +1229,20 @@ measured, and a 10-bit encode's speed is not known.
     fine), for `purge` and `reconcile`; `list(folder)` gives the blobs with at least one
     thumbnail in that folder, for `reconcile`, and skips and logs a name that is not one. There is no table: a file that exists is
     a thumbnail made, and duplicate items share it.
-  - *The job* reads the first page's default version, and its original when it has
-    one. An item gone (purged while
-    processing included) is success with nothing to set or announce. An item with no
-    page, or whose two files both exist already (another item's job made them), is
-    success with nothing made. A blob not stored is a permanent failure. Otherwise the
+  - *The job* goes through the item's pages in order, reading of each its default
+    version, and its original when it has one. An item gone (purged while
+    processing included) is success with nothing to set or announce. A page
+    whose two files both exist already (another item's job, or an earlier run, made
+    them) is skipped, so a run again makes only what is missing. A blob not stored is a
+    permanent failure. Otherwise the
     picture is decoded and both sizes are made and written (the server stopping is
-    checked between them). A file with no picture (an audio file without cover art,
+    checked before each page and between sizes, and ends the run at once). A file with
+    no picture (an audio file without cover art,
     random bytes) is decoded again from the page's original, if it has one and it is
-    stored, and with no picture there either is success with nothing made. Its run publishes nothing: every ending
+    stored, and with no picture there either is success with nothing made. A page that
+    fails does not keep the later pages from theirs: once all have been tried the job
+    fails with the first failure's message, as retryable when any page's failure was,
+    else for good. Its run publishes nothing and reports no progress: every ending
     but a requeue may make the item ready ([Jobs](#jobs)), and the runner publishes that
     notice once the ending's write has committed.
   - *The source.* The file is decoded by `image` first, with its EXIF orientation applied.
@@ -1413,6 +1419,24 @@ largest measured size, so the ladder with 1600 is slightly underestimated.
 Video items, ffmpeg poster frames, HEIC, JPEG XL and AVIF originals, reading originals
 from disk and any other machine were not measured; a low-power always-on server would be
 several times slower.
+
+**A page of an item**, measured on 2027-01-01 by the ignored test `what_a_page_costs`
+(`tests/thumbnails.rs`) on the same desktop, in the Ubuntu 26.10 dev container, Rust
+1.101.0, release profile: one item of 100 different 12 MP JPEGs (3.3 MB each), its
+`thumbnails` job timed from running to gone. The machine's load average was between 3
+and 6.
+
+| Per page | Measured |
+|---|---|
+| Time, both sizes: decode, resize, encode and write | 235 ms (23.5 s for the item) |
+| 256 px | 2.1 KiB (1.9 to 2.3) |
+| 512 px | 6.5 KiB (5.5 to 7.1) |
+
+The job takes the pages one after another, so at that rate an item of `ITEM_PAGES`
+(1,000) such pages takes about 4 minutes and holds one of the two `thumbnails` jobs
+that run at once. The pictures are `ffmpeg`'s `testsrc2` with noise, which leaves
+little detail at thumbnail size: photographs take more, about 44 KiB for both sizes in
+the mean above.
 
 ## HTTP API
 
@@ -1964,25 +1988,26 @@ Designed by `design-gnome-pages` on 2026-12-28 for
 [an item of several pages](interaction.md#an-item-of-several-pages)
 ([data-model.md](data-model.md#adding-and-reshaping), decisions
 [0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md) to
-[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)), and **not built**:
-nothing in this section exists yet, and where it changes something built that is
+[0170](../decisions/0170-a-page-leaves-its-item-by-the-trash.md)). **Built** are a
+thumbnail for every page and the most pages a commit takes (the two parts below).
+**Not built** is everything after them, and where that changes something built it is
 said. The slices that build it write the exact schemas here and measure it.
 
 **A thumbnail for every page.** The `thumbnails` job makes both sizes from the
-default version of every page of an item, not of the first alone, and an item is
-ready when every page's are made or found impossible
-([Derivatives](#derivatives), which today says the first page only: owner's choice of
-2026-12-09, changed by [decision
+default version of every page of an item, and an item is ready when every page's are
+made or found impossible ([Derivatives](#derivatives), [decision
 0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md)). They are
-addressed as any thumbnail is, by the item and the version's blob ([Media](#media)),
-so the address needs nothing new. A migration enqueues a `thumbnails` job for each
-ready item of more than one page that a library already holds, and the building slice
-measures what a page costs.
+addressed as any thumbnail is, by the item and the version's blob ([Media](#media)).
+Migration `0024-page-thumbnails` enqueues one `thumbnails` job, with no device, for
+each ready item of more than one page that the library already holds, in the Trash or
+out of it; a processing item's own jobs are still to run. What a page costs is under
+[Measured thumbnail cost](#measured-thumbnail-cost).
 
 **How many pages.** An item holds at most `hoard_api::ITEM_PAGES` pages, pending
 ones counted: 1,000, which can be raised later and not lowered. A request that
-would take an item past it changes nothing and answers `too_many_pages` (409), a new
-code. A client knows the constant.
+would take an item past it changes nothing and answers `too_many_pages` (409). A
+client knows the constant. Built is the commit's refusal ([The
+commit](#the-commit)); no other request adds pages yet.
 
 **A new item of several files** ([decision
 0169](../decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md), which
@@ -3295,6 +3320,7 @@ Every response whose status is not a success has a JSON body of one shape,
 | `not_convertible` | 410 | `GET /api/items/{id}` of an item refused in the last 30 days because the library could not read or convert its file |
 | `not_trashed` | 409 | `DELETE /api/items/{id}` of an item that is not in the Trash ([Trash](#trash)) |
 | `result_changed` | 409 | A selection names everything in a smart collection by a query that is not the collection's any more; nothing is changed ([Many items at once](#many-items-at-once)) |
+| `too_many_pages` | 409 | A commit names more than `hoard_api::ITEM_PAGES` uploads, the most pages an item holds; nothing is claimed ([Pages](#pages)) |
 | `upload_incomplete` | 409 | A commit names an upload whose offset is short of its length |
 | `upload_too_large` | 413 | The upload's length exceeds the maximum (`i64::MAX`) or the free space on the library's disk |
 | `unsupported_media_type` | 415 | A PATCH's `Content-Type` is not `application/offset+octet-stream` |
@@ -3781,8 +3807,9 @@ not is ignored).
 
 The steps, in this order:
 
-1. Parse the IDs (one that does not parse is `not_found`); refuse an empty list or a
-   repeat, and a `time_zone` that is not a zone name.
+1. Parse the IDs (one that does not parse is `not_found`); refuse an empty list, more
+   than `hoard_api::ITEM_PAGES` of them (`too_many_pages`) or a repeat, and a
+   `time_zone` that is not a zone name.
 2. **Look before claiming.** Read each upload's row and offset: none, or another user's,
    is `not_found`; past its time `upload_expired`; an offset short of its length
    `upload_incomplete`. Then **check** the tags and collections in one read

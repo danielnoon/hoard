@@ -104,8 +104,9 @@ unless it says otherwise.
    its life, as a grid does.
 5. **State**: `Reading` until rows are first read, and again when a list that never had
    rows is read after a failure. A read over rows there are leaves the state until it
-   answers. A failure keeps the rows, but `Gone` empties them. In a search a 400 is an
-   empty list: no name is that long, as `query::tags_for` takes it. The listener is told
+   answers. A failure keeps the rows, but `Gone` empties them. A search of text over 128
+   characters, trimmed and counted as the server counts it, is an empty list with nothing
+   sent; every 400 is a failure, as a library too old to search tags answers. The listener is told
    when the state or the rows differ from what it was last told, and is dropped when it
    returns an error.
 6. **Tests**: `tests/tag_lists.rs`, on `support::{Harness, Counting}` and its gate, as
@@ -128,8 +129,26 @@ Built, 2027-01-01 (fe0ddf14). Step 1 of `finish-slice`: every check shown by
 `capabilities_make_the_abilities`; no client test sent `text` before, the search test now
 does. Step 2: CI runs on fe0ddf14. Step 3: done; the one file the plan does not list is a
 test's literal of `Abilities` in `hoard-gnome`'s `place_row.rs`. Step 4: done, with
-decision 0214. Step 5: the review is out.
+decision 0214. Step 5: the review has run (Opus, on fe0ddf14); findings 1 to 4
+are open, below. Its fifth (a read that fails the same way over rows there are is not told
+again) is dropped: GNOME offers Try Again only where no rows are shown, and there
+`Reading` is told between.
 
 ## Next step
 
-Sort the review's findings.
+Fix, in `shell/tag_lists.rs`, `tests/tag_lists.rs` and core.md's Tags:
+
+1. **Defect.** `Reader::read` takes every 400 of a search for a text too long. A library of
+   v0.2.0 has the same API version, knows no `text` and answers 400 too, so a search there
+   says that nothing matches; and a text of 65 KB fails before the server sees it. Do as
+   step 5 of the plan now says. Test both: too long is `Ready` with no rows and no
+   request, and a 400 is `Failed { Refused { status: 400 } }`.
+2. **Missing test.** A switch of this device's sensitive items (`change_this_device`)
+   reads the list again: the count of a tag on a sensitive item changes with no `reload`.
+3. **Test that can fail by timing.** `a_failed_read_is_said_and_keeps_the_rows` compares
+   every state told after waiting on the list's own state, which is set before the
+   listener is called. Wait on what was told.
+4. **Missing test.** `Connected` alone: the restarted server of
+   `a_list_is_read_again_when_the_stream_connects_again` sends a `reset` too. A list whose
+   first read fails while the stream is not open yet (`GatedClient::hold_opens`) is read,
+   with no `reload`, once it opens.

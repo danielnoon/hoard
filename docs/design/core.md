@@ -1290,6 +1290,8 @@ impl GridModel {
   waited; when none got an answer the tiles are put back as they were before the first,
   and that before a reload that waited, so that one that fails leaves the order the library
   last gave. A reorder whose sending panicked is put back and reloads.
+  Only a list shown moved is put back; children kept to be put back are read again after a
+  change of items, as those shown are.
   A step or a place that moves nothing reloads nothing. A reload by the app, a new order
   and a new search are read at once and forget what was before; a reorder that is answered
   after one of them, and changed something, reads the grid again. The positions kept with the selection
@@ -1298,7 +1300,8 @@ impl GridModel {
 - **Under an open viewer** nothing moves: a reorder is not shown, and the grid catches up
   once the last one closes, as at an edit. Of one shown before the viewer opened, the
   putting back and the reload wait for that too, in that order; what departed under the
-  viewer does not come back with the tiles.
+  viewer does not come back with the tiles, and items put back are read again as they are
+  shown.
 - **`Refused`, with nothing sent and no tile moved:** another place, a smart collection,
   another order than the collection's own, a search, "everything", a position that is a
   folder tile or not loaded, a selection of another library, an `out_of` that is this
@@ -1372,8 +1375,9 @@ pub enum CollectionError {
     NoLibrary,
     NoAnswer { detail: String },
     NotAllowed,
-    /// As `make_collection` finds it: a name too long is the library's refusal, the
-    /// rest is found before anything is sent.
+    /// As `make_collection` finds it: a name over 128 characters as sent that the library
+    /// refuses is too long, and the rest is found before anything is sent. A name the
+    /// library alone refuses, one of invisible characters, is `Refused`.
     InvalidName { problem: NameProblem },
     /// A sibling has the name, where the collection is or would be: `named` is the
     /// collection it was refused for, `None` where it could not be read.

@@ -9,7 +9,7 @@ use hoard_api::{
 };
 
 use super::ShellModel;
-use super::records::{NameProblem, ShellCollectionKind, checked_name};
+use super::records::{MAX_NAME_CHARS, NameProblem, ShellCollectionKind, checked_name};
 use crate::api::{ApiClient, ClientError};
 use crate::grid::PathStep;
 use crate::http::HttpError;
@@ -189,14 +189,16 @@ impl ShellModel {
             checked_name(&name).map_err(|problem| CollectionError::InvalidName { problem })?;
         let (library, client) = self.library()?;
         self.in_turn(library, async move {
+            let long = name.chars().count() > MAX_NAME_CHARS;
             let change = CollectionChange {
                 name: Some(name.clone()),
                 ..CollectionChange::default()
             };
             match client.change_collection(CollectionId(id), change).await {
                 Ok(_) => Ok(()),
-                // The rest of the name was checked before it was sent.
-                Err(ClientError::Refused { status: 400, .. }) => {
+                // Another 400 is not for its length: of a name of invisible characters
+                // alone, which the library takes for none.
+                Err(ClientError::Refused { status: 400, .. }) if long => {
                     Err(CollectionError::InvalidName {
                         problem: NameProblem::TooLong,
                     })

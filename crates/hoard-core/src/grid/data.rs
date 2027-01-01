@@ -733,6 +733,7 @@ impl Data {
         }
         self.children_again
             .extend(self.children.in_flight.iter().copied());
+        self.placing.recounted();
     }
 
     /// Drops the pages of the earlier generation that are not where the shown tiles

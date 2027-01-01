@@ -72,6 +72,12 @@ impl Desktop {
         self.gate.hold(HttpMethod::Patch, COLLECTIONS, At::Send)
     }
 
+    /// Holds the changes of `collection` alone before they are sent.
+    fn hold_moves_of(&self, collection: CollectionId) -> Arc<RequestGate> {
+        let path = format!("{COLLECTIONS}/{}", collection.0);
+        self.gate.hold(HttpMethod::Patch, &path, At::Send)
+    }
+
     /// How many ranges of collections were asked for.
     fn ranges_read(&self) -> usize {
         let read = format!("GET {COLLECTIONS}?");
@@ -312,6 +318,12 @@ async fn a_rename_takes_a_good_name_and_says_why_it_refuses_another() {
     let long = shell.rename_collection(hands.0, "x".repeat(129)).await;
     let problem = NameProblem::TooLong;
     assert_eq!(long, Err(CollectionError::InvalidName { problem }));
+    // Invisible, which the core's check lets through and the library refuses as empty.
+    let unseen = shell.rename_collection(hands.0, "\u{200B}".into()).await;
+    assert!(
+        matches!(unseen, Err(CollectionError::Refused { .. })),
+        "{unseen:?}"
+    );
     let taken = shell.rename_collection(feet.0, " fingers".into()).await;
     let named = Some("fingers".into());
     assert_eq!(taken, Err(CollectionError::NameTaken { named }));
@@ -413,6 +425,70 @@ async fn a_move_that_is_refused_says_why_and_moves_nothing() {
         );
     }
     assert_eq!(tree(&harness).await, before);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_name_taken_by_a_move_goes_unnamed_when_it_cannot_be_read() {
+    let harness = Harness::local_only(0).await;
+    let owner = harness.owner();
+    let [hands, feet] = make_all(&owner, ["Hands", "Feet"], None).await;
+    let shoe = make(&owner, "Shoe", Some(hands)).await;
+    make(&owner, "shoe", Some(feet)).await;
+    let desktop = desktop(&harness).await;
+    let read = format!("GET {COLLECTIONS}/{}", shoe.0);
+    *desktop.fail_once.lock().unwrap() = Some(read);
+
+    let done = desktop
+        .shell()
+        .move_collections(vec![shoe.0], Some(feet.0), None)
+        .await;
+    assert_eq!(done.err(), Some(CollectionError::NameTaken { named: None }));
+    assert!(desktop.fail_once.lock().unwrap().is_none(), "it was read");
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_move_is_undone_in_the_library_it_was_made_in() {
+    let first = Harness::local_only(0).await;
+    let second = Harness::start().await;
+    let [hands, feet] = make_all(&first.owner(), ["Hands", "Feet"], None).await;
+    // The same IDs, which an undo sent here would move.
+    make_all(&second.owner(), ["Arms", "Legs"], None).await;
+    let desktop = desktop(&first).await;
+    let shell = desktop.shell();
+    let before = tree(&first).await;
+    let moved = shell
+        .move_collections(vec![hands.0], Some(feet.0), None)
+        .await
+        .unwrap();
+
+    let link = second.owner().device_code().await.unwrap().link;
+    desktop.core.pair(link, "Phone".into()).await.unwrap();
+    let other = tree(&second).await;
+    shell.undo_move(moved).await.unwrap();
+    assert_eq!(tree(&first).await, before);
+    assert_eq!(tree(&second).await, other);
+    first.stop().await;
+    second.stop().await;
+}
+
+#[tokio::test]
+async fn a_command_is_sent_though_its_future_is_dropped() {
+    let harness = Harness::local_only(0).await;
+    let hands = make(&harness.owner(), "Hands", None).await;
+    let desktop = desktop(&harness).await;
+    let shell = desktop.shell();
+    let held = desktop.hold_moves_of(hands);
+    let renaming = {
+        let shell = shell.clone();
+        taken(async move { shell.rename_collection(hands.0, "Feet".into()).await }).await
+    };
+    drop(renaming);
+    held.reached(1).await;
+    held.open();
+    // A command given after it, which waits its turn.
+    assert_eq!(shell.collection(hands.0).await.unwrap().name, "Feet");
     harness.stop().await;
 }
 
@@ -636,6 +712,9 @@ async fn pages_of_children_asked_for_before_a_reorder_do_not_overwrite_it() {
     });
     let watched = grid.watch(orders.clone());
     let read = desktop.ranges_read();
+    // `passed` and `settled` say that the answers are on their way, not that the grid has
+    // them: that it drops them is held by the unit test
+    // `while_folder_tiles_are_moved_neither_list_is_read_and_an_older_answer_is_dropped`.
     answers.open();
     answers.passed(2).await;
     desktop.settled().await;
@@ -708,7 +787,7 @@ async fn a_refusal_reloads_the_grid() {
     // Only the answers tell of the changes.
     let _opens = desktop.gate.hold_opens();
     let grid = grid_in(&desktop, home).await;
-    // The one to go before is moved out elsewhere, which the grid is not told.
+    // The one to go before is deleted elsewhere, which the grid is not told.
     let gone = CollectionId(start[3]);
     harness.owner().delete_collection(gone).await.unwrap();
     let held = desktop.hold_moves();
@@ -787,7 +866,7 @@ async fn where_children_cannot_be_reordered_it_is_refused_and_nothing_is_sent_or
         name: "tag".into(),
         parent: None,
     };
-    owner.make_tag(tag).await.unwrap();
+    let tag = owner.make_tag(tag).await.unwrap().id;
     let desktop = desktop(&harness).await;
     let sent = desktop.changes_sent();
 
@@ -825,15 +904,26 @@ async fn where_children_cannot_be_reordered_it_is_refused_and_nothing_is_sent_or
         tiles.len() == 11 && !tiles.contains(&Tile::Waiting)
     })
     .await;
-    let _held = desktop.gate.hold(HttpMethod::Get, COLLECTIONS, At::Send);
+    let held = desktop.gate.hold(HttpMethod::Get, COLLECTIONS, At::Send);
     refused(&grid, 500, "an item").await;
     refused(&grid, 250, "a tile not loaded").await;
     refused(&grid, 600, "past the end").await;
 
+    held.open();
+
+    // Unfinished, so that nothing is read of it while the tiles are compared.
     let search = GridSearch {
-        text: "title:red".into(),
+        text: "(".into(),
         everywhere: false,
     };
+    for (place, what) in [
+        (Place::Collections, "a search at the top level"),
+        (Place::Tag { id: tag.0 }, "a search in a tag"),
+    ] {
+        let grid = grid_of(&desktop, place).await;
+        grid.set_search(Some(search.clone())).unwrap();
+        refused(&grid, 0, what).await;
+    }
     grid.set_search(Some(search)).unwrap();
     refused(&grid, 1, "a search").await;
     let placed = grid.place_children(vec![start[0]], None).await;

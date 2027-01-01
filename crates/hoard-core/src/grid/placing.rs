@@ -84,14 +84,18 @@ impl<'a> Moving<'a> {
     }
 }
 
-/// The tiles as they were before the first of the reorders shown.
-#[derive(Debug)]
+/// Each list as it was before the first of the reorders shown of it; `None` for one that
+/// none moved.
+#[derive(Debug, Default)]
 struct Before {
-    children: BTreeMap<u32, Loaded>,
-    items: BTreeMap<u32, Loaded>,
+    children: Option<BTreeMap<u32, Loaded>>,
+    items: Option<ItemsBefore>,
+}
+
+#[derive(Debug)]
+struct ItemsBefore {
+    pages: BTreeMap<u32, Loaded>,
     asked_of: Option<AskedOf>,
-    /// One of the reorders shown was of items.
-    items_moved: bool,
 }
 
 /// The reorders of this grid that are not answered yet, and what is to be done once they are.
@@ -131,8 +135,17 @@ impl Placing {
 
     /// The tiles kept to be put back.
     pub(super) fn kept_tiles(&mut self) -> impl Iterator<Item = &mut Tile> {
-        let pages = (self.before.iter_mut()).flat_map(|before| before.items.values_mut());
+        let items = (self.before.iter_mut()).flat_map(|before| &mut before.items);
+        let pages = items.flat_map(|items| items.pages.values_mut());
         pages.flat_map(|loaded| &mut loaded.tiles)
+    }
+
+    /// Items changed: the children kept to be put back are to be read again too.
+    pub(super) fn recounted(&mut self) {
+        let children = (self.before.iter_mut()).flat_map(|before| &mut before.children);
+        for loaded in children.flat_map(BTreeMap::values_mut) {
+            loaded.fresh = false;
+        }
     }
 }
 
@@ -255,16 +268,18 @@ impl Data {
         let Some(target) = target else {
             return;
         };
-        let before = Before {
-            children: self.children.pages.clone(),
-            items: self.items.pages.clone(),
-            asked_of: self.asked_of.clone(),
-            items_moved: false,
-        };
-        if self.show_moved(kind, moved, target) {
-            let before = self.placing.before.get_or_insert(before);
-            if kind == ListKind::Items {
-                before.items_moved = true;
+        let pages = self.list_mut(kind).pages.clone();
+        let asked_of = self.asked_of.clone();
+        if !self.show_moved(kind, moved, target) {
+            return;
+        }
+        let before = self.placing.before.get_or_insert_default();
+        match kind {
+            ListKind::Children => {
+                before.children.get_or_insert(pages);
+            }
+            ListKind::Items => {
+                (before.items).get_or_insert(ItemsBefore { pages, asked_of });
                 // What was asked for until now is of the order before.
                 self.departures += 1;
                 self.forget_positions();
@@ -315,7 +330,7 @@ impl Data {
         }
         let watched = !self.viewers.is_empty();
         if !watched {
-            self.put_back();
+            self.put_back(false);
         }
         if reload && watched {
             self.catch_up = true;
@@ -326,40 +341,54 @@ impl Data {
     }
 
     /// Takes the items that departed under a viewer out of the tiles kept to be put back.
-    /// These are given up where one was not loaded then: the places after it are not known.
+    /// Those of the items are given up where one was not loaded then: the places after it
+    /// are not known.
     pub(super) fn forget_in_before(&mut self, gone: &HashSet<ItemId>) {
         let Some(mut before) = self.placing.before.take() else {
             return;
         };
-        let mut at = Vec::new();
-        for (page, loaded) in &before.items {
-            let tiles = (u64::from(*page) * PAGE..).zip(&loaded.tiles);
-            let left =
-                tiles.filter(|(_, tile)| item_of(tile).is_some_and(|(id, _)| gone.contains(&id)));
-            at.extend(left.map(|(at, _)| at));
+        if let Some(mut items) = before.items.take() {
+            let mut at = Vec::new();
+            for (page, loaded) in &items.pages {
+                let tiles = (u64::from(*page) * PAGE..).zip(&loaded.tiles);
+                let left = tiles
+                    .filter(|(_, tile)| item_of(tile).is_some_and(|(id, _)| gone.contains(&id)));
+                at.extend(left.map(|(at, _)| at));
+            }
+            if at.len() == gone.len() {
+                items.pages = closed_up(items.pages, &at);
+                before.items = Some(items);
+            }
         }
-        if at.len() == gone.len() {
-            before.items = closed_up(before.items, &at);
+        if before.children.is_some() || before.items.is_some() {
             self.placing.before = Some(before);
         }
     }
 
     /// Puts the tiles back where they were before the reorders that got no answer, if none
-    /// is out and any was shown.
-    pub(super) fn put_back(&mut self) {
+    /// is out and any was shown. `watched` is whether a viewer was open meanwhile, under
+    /// which a page may have been refreshed in place: the items are then read again.
+    pub(super) fn put_back(&mut self, watched: bool) {
         if self.placing.out > 0 {
             return;
         }
         let Some(before) = self.placing.before.take() else {
             return;
         };
-        self.children.pages = before.children;
-        self.items.pages = before.items;
-        if before.items_moved {
+        if let Some(children) = before.children {
+            self.children.pages = children;
+        }
+        if let Some(mut items) = before.items {
+            if watched {
+                for loaded in items.pages.values_mut() {
+                    loaded.fresh = false;
+                }
+            }
+            self.items.pages = items.pages;
             // What was read since was laid among the tiles moved.
             self.departures += 1;
             self.forget_positions();
-            self.asked_of = before.asked_of;
+            self.asked_of = items.asked_of;
         }
         self.state.tiles_version += 1;
     }

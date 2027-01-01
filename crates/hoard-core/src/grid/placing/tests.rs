@@ -404,7 +404,7 @@ fn under_an_open_viewer_nothing_moves_until_it_closes() {
     assert!(data.state.may_have_changed);
     let generation = data.generation;
     data.close_viewer(VIEWER);
-    assert_eq!(data.items.pages, pages);
+    assert_eq!(data.items.pages[&0].tiles, pages[&0].tiles);
     assert_eq!(data.generation, generation);
 
     // And so is what the library answered read.
@@ -577,4 +577,82 @@ fn one_reload_after_the_last_answer_reads_both_lists() {
             [(ListKind::Children, 0), (ListKind::Items, 0)]
         );
     }
+}
+
+#[test]
+fn a_recount_while_a_reorder_is_out_is_not_hidden_by_the_tiles_kept() {
+    // Of the items, whose putting back leaves the children alone, and of the children.
+    for kind in [ListKind::Items, ListKind::Children] {
+        let mut data = with_folders(grid(10, [0]), 5);
+        data.reorder_taken(kind, &[0], Some(3));
+        data.recount_children();
+        data.reorder_ended(kind, Ended::NoAnswer);
+        assert_eq!(folders(&data), [0, 1, 2, 3, 4]);
+        let stale = data.children.pages.values().all(|page| !page.fresh);
+        assert!(stale, "{kind:?}: read again");
+    }
+}
+
+/// [`tile`] of `n` with a title, as a refresh brings it.
+fn retitled(n: u64) -> Tile {
+    let mut tile = tile(n);
+    if let Tile::Item { item } = &mut tile {
+        item.title = Some("new".into());
+    }
+    tile
+}
+
+#[test]
+fn a_child_step_lost_under_a_viewer_keeps_what_was_refreshed_under_it() {
+    let mut data = with_folders(grid(300, [0]), 5);
+    data.reorder_taken(ListKind::Children, &[0], Some(2));
+    data.viewers.insert(VIEWER);
+    data.reorder_ended(ListKind::Children, Ended::NoAnswer);
+    data.store(ListKind::Items, 0, (0..100).map(retitled).collect());
+    let items = data.items.pages.clone();
+    data.close_viewer(VIEWER);
+    assert_eq!(folders(&data), [0, 1, 2, 3, 4]);
+    assert_eq!(data.items.pages, items);
+}
+
+#[test]
+fn a_child_step_lost_under_a_viewer_goes_back_whatever_item_departed() {
+    let mut data = with_folders(grid(300, [0]), 5);
+    data.reorder_taken(ListKind::Children, &[0], Some(2));
+    data.viewers.insert(VIEWER);
+    data.reorder_ended(ListKind::Children, Ended::NoAnswer);
+    // One on a page read since, which the tiles kept would not hold.
+    data.store(ListKind::Items, 1, (100..200).map(tile).collect());
+    data.command_taken(id(150), Change::MoveToTrash);
+    data.command_answered(id(150), Change::MoveToTrash, &Ok(()));
+    assert_eq!(data.departed.len(), 1);
+    data.close_viewer(VIEWER);
+    assert_eq!(folders(&data), [0, 1, 2, 3, 4]);
+    assert_eq!(data.items.total, Some(299));
+}
+
+#[test]
+fn items_put_back_at_a_viewers_closing_are_read_again() {
+    let mut data = grid(300, [0]);
+    let pages = data.items.pages.clone();
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
+    data.viewers.insert(VIEWER);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
+    data.close_viewer(VIEWER);
+    assert_eq!(data.items.pages[&0].tiles, pages[&0].tiles);
+    assert_eq!(pages_asked(&mut data), [0, 1]);
+}
+
+#[test]
+fn a_child_reorder_and_an_item_reorder_out_at_once_both_go_back() {
+    let mut data = with_folders(grid(10, [0]), 5);
+    let pages = (data.children.pages.clone(), data.items.pages.clone());
+    data.reorder_taken(ListKind::Children, &[0], Some(3));
+    data.reorder_taken(ListKind::Items, &[0], Some(3));
+    assert_eq!(folders(&data), [1, 2, 0, 3, 4]);
+    assert_eq!(loaded(&data)[0], (0, id(1)));
+    data.reorder_ended(ListKind::Children, Ended::NoAnswer);
+    assert_eq!(folders(&data), [1, 2, 0, 3, 4], "one is still out");
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
+    assert_eq!((data.children.pages, data.items.pages), pages);
 }

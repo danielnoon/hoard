@@ -104,26 +104,10 @@ Replanned, 2027-01-01: step 2 said that a 400 to a rename is a name too long. A 
 invisible characters alone passes `checked_name` and is refused as empty, so only a name over
 `MAX_NAME_CHARS` as sent is `TooLong`, as `make_collection` has it; another 400 is `Refused`.
 
+Fixed, 2027-01-01: the five points of the review. `tests/collections.rs` 16 passed, the
+core's unit tests 480, filing 10, item order 18, grid 46, viewer 54; clippy clean for
+`hoard-core` with `-D warnings`.
+
 ## Next step
 
-The implementer fixes these, each behaviour with a test that fails before it, and reports:
-
-1. **Putting back touches only what moved** (`grid/placing.rs`). `Before` keeps each list only
-   once that list was shown moved, and `put_back` writes back only those.
-   `forget_in_before` gives up the items alone, never the children. What changed meanwhile is
-   not hidden by the tiles kept: `recount_children` marks the kept children to be read again
-   too, and kept items put back at a viewer's closing are read again as they are shown, since
-   a page may have been refreshed in place under it.
-2. **`rename_collection`**: as replanned above.
-3. **server.md**, last bullet of "Several collections at once": stepping one among its
-   siblings is `PATCH /api/collections` with `keep` and `to`; the other route only renames and
-   places before a sibling.
-4. **Tests missing:** a recount while a reorder is out and then lost; a child step lost under a
-   viewer, with an item refreshed and with one departed; a child reorder and an item reorder
-   out at once; a rename to U+200B; `NameTaken` with `None` when the name cannot be read;
-   `undo_move` after another library became active; a command whose future is dropped after its
-   first poll is still sent; `Refused` for a search at the top level and in a tag's own grid.
-5. `pages_of_children_asked_for_before_a_reorder_do_not_overwrite_it` waits for a request that
-   does not prove the grid took the old answers: make it wait for what it checks, or say in it
-   that the unit test holds the rule. The comment in `a_refusal_reloads_the_grid` says moved
-   where the test deletes.
+The orchestrator: check the fixes, push, check CI, the roadmap's line.

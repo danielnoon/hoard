@@ -2853,8 +2853,9 @@ all of it or none, and needs `arrange_collections`.
   nothing when it is refused or changes nothing.
 - A `Collection` also answers `collection_count`: how many collections are beneath it,
   at every depth, for the question an app asks before deleting it. A smart one's is 0.
-- Renaming one collection, and stepping one among its siblings, are `PATCH
-  /api/collections/{id}`.
+- Renaming one collection, and placing one before a sibling, are `PATCH
+  /api/collections/{id}`; stepping one among its siblings is `PATCH /api/collections` with
+  `keep` and `to`.
 
 ### Slideshows
 

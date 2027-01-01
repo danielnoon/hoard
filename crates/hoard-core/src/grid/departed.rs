@@ -897,7 +897,7 @@ impl Data {
         self.put_off.clear();
         let catch_up = std::mem::take(&mut self.catch_up);
         if self.departed.is_empty() {
-            self.put_back();
+            self.put_back(true);
             if catch_up {
                 self.apply(Reaction::ReloadNow, None);
             }
@@ -912,7 +912,7 @@ impl Data {
         self.departed.clear();
         self.departures += 1;
         self.state.tiles_version += 1;
-        self.put_back();
+        self.put_back(true);
         self.apply(Reaction::ReloadNow, None);
     }
 

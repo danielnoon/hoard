@@ -9,7 +9,7 @@ use std::task::Poll;
 use hoard_api::{ServerEvent, TagId, TagSummary, TagsQuery};
 use tokio::sync::Notify;
 
-use super::{PAGE, ShellError, ShellModel};
+use super::{MAX_NAME_CHARS, PAGE, ShellError, ShellModel};
 use crate::api::{ApiClient, ClientError};
 use crate::events::{Connection, EventStream, Subscription, Update};
 use crate::grid::{GridFailure, PathStep};
@@ -266,6 +266,10 @@ impl Reader {
     async fn read(&self) -> Result<Vec<TagRow>, ClientError> {
         let (parent, text) = match &self.of {
             Of::Children(parent) => (*parent, None),
+            // No name is that long, and a long enough one would not be sent whole.
+            Of::Search(text) if text.trim().chars().count() > MAX_NAME_CHARS => {
+                return Ok(Vec::new());
+            }
             Of::Search(text) => (None, Some(text)),
         };
         let mut rows = Vec::new();
@@ -279,13 +283,7 @@ impl Reader {
                 limit: PAGE,
                 until,
             };
-            let range = match self.client.tags(query).await {
-                // A text the library refuses, as one too long, is no tag's name.
-                Err(ClientError::Refused { status: 400, .. }) if text.is_some() => {
-                    return Ok(Vec::new());
-                }
-                answer => answer?,
-            };
+            let range = self.client.tags(query).await?;
             until = range.until;
             let got = range.tags.len();
             offset += got as u32;

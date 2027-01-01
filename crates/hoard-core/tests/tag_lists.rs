@@ -3,7 +3,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hoard_api::{ItemTagsChange, NewCollection, NewTag, TagChange, TagChoice, TagId, TagsMove};
+use hoard_api::{
+    DeviceChange, ItemId, ItemStateChange, ItemTagsChange, NewCollection, NewTag, TagChange,
+    TagChoice, TagId, TagsMove,
+};
 use hoard_core::grid::{GridFailure, PathStep};
 use hoard_core::http::HttpMethod;
 use hoard_core::http::testing::{At, GatedClient, HANG};
@@ -25,6 +28,7 @@ struct Desktop {
     urls: Arc<Mutex<Vec<String>>>,
     gate: Arc<GatedClient>,
     fail_once: Arc<Mutex<Option<String>>>,
+    reject_once: Arc<Mutex<Option<String>>>,
     open: Arc<std::sync::atomic::AtomicUsize>,
     _dir: Scratch,
 }
@@ -35,6 +39,7 @@ async fn core_of(harness: &Harness, bundled: bool) -> Desktop {
     let tap = Counting::new(&harness.socket);
     let (urls, gate) = (tap.urls.clone(), tap.gate.clone());
     let (fail_once, open) = (tap.fail_once.clone(), tap.open.clone());
+    let reject_once = tap.reject_once.clone();
     let (store, tcp) = (dir.path().join("device"), harness.tcp());
     let core = tokio::task::spawn_blocking(move || {
         HoardCore::new(
@@ -51,6 +56,7 @@ async fn core_of(harness: &Harness, bundled: bool) -> Desktop {
         urls,
         gate,
         fail_once,
+        reject_once,
         open,
         _dir: dir,
     }
@@ -116,19 +122,21 @@ impl Listed {
             .await;
     }
 
-    async fn ready(&self) {
-        self.until("Ready", |list| list.state() == TagListState::Ready)
+    /// Waits until the state last told is `state`.
+    async fn last_told(&self, state: TagListState) {
+        self.told
+            .until(&format!("{state:?} told"), |told| {
+                told.last() == Some(&state)
+            })
             .await;
     }
 
+    async fn ready(&self) {
+        self.last_told(TagListState::Ready).await;
+    }
+
     async fn failed(&self, reason: GridFailure) {
-        self.until("Failed", |list| {
-            list.state()
-                == TagListState::Failed {
-                    reason: reason.clone(),
-                }
-        })
-        .await;
+        self.last_told(TagListState::Failed { reason }).await;
     }
 
     fn names(&self) -> Vec<String> {
@@ -232,7 +240,7 @@ async fn make_silently(harness: &Harness, names: Vec<String>) {
 }
 
 /// Adds an item carrying `tag`.
-async fn tag_an_item(harness: &Harness, tag: TagId) {
+async fn tag_an_item(harness: &Harness, tag: TagId) -> ItemId {
     let item = harness.add_item().await;
     let change = ItemTagsChange {
         add: vec![TagChoice::Id(tag)],
@@ -240,6 +248,7 @@ async fn tag_an_item(harness: &Harness, tag: TagId) {
     };
     let owner = harness.owner();
     owner.change_item_tags(item, change).await.unwrap();
+    item
 }
 
 fn row(id: TagId, name: &str) -> TagRow {
@@ -341,11 +350,91 @@ async fn a_search_finds_tags_anywhere_by_name_and_by_alias() {
     found.matched_alias = Some("Felines".into());
     assert_eq!(by_alias.list.rows(), [found]);
 
-    for text in ["   ".to_owned(), "x".repeat(129)] {
+    let blank = desktop.search("   ");
+    blank.ready().await;
+    assert_eq!(blank.list.rows(), []);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_text_too_long_for_a_name_finds_nothing_and_is_not_sent() {
+    let harness = Harness::local_only(0).await;
+    let desktop = core_of(&harness, true).await;
+
+    for text in ["x".repeat(129), "x".repeat(70_000)] {
         let nothing = desktop.search(&text);
         nothing.ready().await;
         assert_eq!(nothing.list.rows(), []);
     }
+    assert_eq!(desktop.reads(), Vec::<String>::new());
+    // The longest text there is, counted as the server counts it: trimmed.
+    let longest = desktop.search(&format!("  {}  ", "é".repeat(128)));
+    longest.ready().await;
+    assert_eq!(desktop.reads().len(), 1);
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_search_the_library_refuses_has_failed() {
+    let harness = Harness::local_only(0).await;
+    let desktop = core_of(&harness, true).await;
+    // As a library too old to search tags answers.
+    *desktop.reject_once.lock().unwrap() = Some("GET /api/tags".into());
+
+    let search = desktop.search("cat");
+    search.told.until("a state", |told| !told.is_empty()).await;
+    assert!(
+        matches!(
+            search.list.state(),
+            TagListState::Failed {
+                reason: GridFailure::Refused { status: 400, .. }
+            }
+        ),
+        "{:?}",
+        search.list.state()
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_switch_of_the_devices_sensitive_items_reads_a_list_again() {
+    let harness = Harness::local_only(0).await;
+    let animals = make(&harness, "Animals", None).await;
+    let item = tag_an_item(&harness, animals).await;
+    let hidden = ItemStateChange {
+        sensitive: Some(true),
+        ..ItemStateChange::default()
+    };
+    harness.owner().change_item(item, hidden).await.unwrap();
+    let desktop = core_of(&harness, true).await;
+    desktop.connected().await;
+    let top = desktop.list(None);
+    top.ready().await;
+    assert_eq!(top.list.rows()[0].item_count, 0);
+
+    let shows = DeviceChange {
+        shows_sensitive: Some(true),
+        ..DeviceChange::default()
+    };
+    let client = desktop.core.active_client().unwrap();
+    client.change_this_device(shows).await.unwrap();
+    top.until("the item counted", |list| list.rows()[0].item_count == 1)
+        .await;
+    harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_list_is_read_when_the_stream_first_opens() {
+    let harness = Harness::local_only(0).await;
+    make(&harness, "Animals", None).await;
+    let desktop = core_of(&harness, true).await;
+    let opens = desktop.gate.hold_opens();
+    *desktop.fail_once.lock().unwrap() = Some("GET /api/tags".into());
+
+    let top = desktop.list(None);
+    top.failed(GridFailure::NoAnswer).await;
+    opens.open();
+    top.named(&["Animals"]).await;
     harness.stop().await;
 }
 

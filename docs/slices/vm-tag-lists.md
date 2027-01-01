@@ -136,19 +136,7 @@ again) is dropped: GNOME offers Try Again only where no rows are shown, and ther
 
 ## Next step
 
-Fix, in `shell/tag_lists.rs`, `tests/tag_lists.rs` and core.md's Tags:
-
-1. **Defect.** `Reader::read` takes every 400 of a search for a text too long. A library of
-   v0.2.0 has the same API version, knows no `text` and answers 400 too, so a search there
-   says that nothing matches; and a text of 65 KB fails before the server sees it. Do as
-   step 5 of the plan now says. Test both: too long is `Ready` with no rows and no
-   request, and a 400 is `Failed { Refused { status: 400 } }`.
-2. **Missing test.** A switch of this device's sensitive items (`change_this_device`)
-   reads the list again: the count of a tag on a sensitive item changes with no `reload`.
-3. **Test that can fail by timing.** `a_failed_read_is_said_and_keeps_the_rows` compares
-   every state told after waiting on the list's own state, which is set before the
-   listener is called. Wait on what was told.
-4. **Missing test.** `Connected` alone: the restarted server of
-   `a_list_is_read_again_when_the_stream_connects_again` sends a `reset` too. A list whose
-   first read fails while the stream is not open yet (`GatedClient::hold_opens`) is read,
-   with no `reload`, once it opens.
+The review's findings 1 to 4 are fixed (2027-01-01): `tests/tag_lists.rs` (15 tests) and
+`tests/shell.rs` pass, clippy is clean on `hoard-core`, and the tests for 2 and 4 fail
+with `MeChanged` and `Connected` taken out of `asks_for_a_read`. The orchestrator checks
+the fixes, pushes and reads CI.

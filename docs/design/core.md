@@ -1566,8 +1566,10 @@ impl TagList {
   one call at a time, and is dropped when it returns an error. Dropping the list stops
   it and lets go of its share of the event stream.
 - A search's text is sent as typed, once typing has paused, as a search of
-  items is; a list for a text that was replaced is dropped. Blank text, and text over
-  the server's 128 characters, are `Ready` with no rows.
+  items is; a list for a text that was replaced is dropped. Blank text is `Ready`
+  with no rows. So is text over 128 characters, trimmed and counted as the server
+  counts it, for which nothing is sent. Every refusal of a search is a failure: a
+  library too old to search tags answers 400, which does not mean nothing matches.
 
 **A tag's commands** are the `ShellModel`'s.
 

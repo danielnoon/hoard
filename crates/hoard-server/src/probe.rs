@@ -149,7 +149,7 @@ impl Job for Probe {
         let mut updates = Vec::new();
         let mut meta = Meta::default();
         let mut refused: Vec<(i64, RefusalReason)> = Vec::new();
-        // The first failure worth retrying, of a page that is refused at the last attempt.
+        // The first failure worth retrying, of a page refused since this is the last attempt.
         let mut failure = None;
         // The sound whose embedded cover is to be the item's, and the cover's stream.
         let mut covered: Option<(PathBuf, usize)> = None;
@@ -175,7 +175,14 @@ impl Job for Probe {
                     continue;
                 };
                 let read = match read_file(context.programs().ffprobe, &path, &zone).await {
-                    Err(error) if judged && !error.is_permanent() && !error.is_stopped() => {
+                    // Before the last attempt it ends the run: nothing is refused while a
+                    // page may yet be read.
+                    Err(error)
+                        if judged
+                            && context.attempt() >= Self::MAX_ATTEMPTS
+                            && !error.is_permanent()
+                            && !error.is_stopped() =>
+                    {
                         tracing::warn!("page {} of item {item} was not read: {error}", page.id);
                         failure.get_or_insert(error);
                         refused.push((page.id, RefusalReason::NotConvertible));
@@ -245,17 +252,9 @@ impl Job for Probe {
             }
         }
 
-        if failure.is_some() {
-            // The stop may be what ended `ffprobe`.
-            if context.is_stopping() {
-                return Err(Failure::stopped());
-            }
-            // Nothing is refused while a page may yet be read.
-            if context.attempt() < Self::MAX_ATTEMPTS
-                && let Some(failure) = failure
-            {
-                return Err(failure);
-            }
+        // The stop may be what ended `ffprobe`.
+        if failure.is_some() && context.is_stopping() {
+            return Err(Failure::stopped());
         }
         if !refused.is_empty() {
             let none_fine = refused.len() == found.pages.len();
@@ -2342,8 +2341,9 @@ mod tests {
     }
 
     /// A processing item whose pages' files are `files`, and an `ffprobe` that goes by what
-    /// a file holds: "stuck" ends it by a signal, "text" is no media to it, and anything
-    /// else is a PNG titled by what it holds.
+    /// a file holds: "stuck" ends it by a signal, "held" the same once the file `go` is
+    /// beside it, "text" is no media to it, and anything else is a PNG titled by what it
+    /// holds. It adds what each file it reads holds to the file `read` beside it.
     #[cfg(unix)]
     struct Judged {
         scratch: crate::scratch::Scratch,
@@ -2390,8 +2390,13 @@ mod tests {
                 "ffprobe",
                 r#"for file; do :; done
 held=$(cat "$file")
+beside=$(dirname "$0")
+echo "$held" >> "$beside/read"
 case $held in
     stuck*) kill -9 $$ ;;
+    held*)
+        while [ ! -e "$beside/go" ]; do sleep 0.01; done
+        kill -9 $$ ;;
     text*) exit 1 ;;
 esac
 echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "height": 1}],
@@ -2411,6 +2416,15 @@ echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "hei
 
         /// Runs the probe at its `attempt`th attempt; how it ended and what it published.
         async fn run(&self, attempt: u32) -> (Result<(), Failure>, Vec<hoard_api::ServerEvent>) {
+            self.run_until(attempt, std::future::pending()).await
+        }
+
+        /// As [`Judged::run`], the server stopping once `stopped` completes.
+        async fn run_until(
+            &self,
+            attempt: u32,
+            stopped: impl Future<Output = ()>,
+        ) -> (Result<(), Failure>, Vec<hoard_api::ServerEvent>) {
             use crate::blobs::BlobStore;
             use crate::events::{Events, Next};
             use crate::thumbnails::Thumbnails;
@@ -2418,19 +2432,29 @@ echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "hei
 
             let hub = Events::new();
             let mut stream = hub.subscribe(None);
-            let (context, _events, _stop) = Context::for_test(
+            let (context, _events, stop) = Context::for_test(
                 self.database.clone(),
                 BlobStore::open(self.scratch.path()).unwrap(),
                 Thumbnails::open(self.scratch.path()).unwrap(),
                 hub.clone(),
             );
-            let ended = Probe {
+            let probe = Probe {
                 item: self.item,
                 time_zone: None,
                 device: Some(4),
             }
-            .run(context.at_attempt(attempt, self.programs))
-            .await;
+            .run(context.at_attempt(attempt, self.programs));
+            let stopping = async {
+                stopped.await;
+                stop.send(Some(std::time::Instant::now())).unwrap();
+                // `ffprobe` is ended only now that the server is stopping.
+                std::fs::write(self.scratch.path().join("go"), "").unwrap();
+                std::future::pending::<()>().await;
+            };
+            let ended = tokio::select! {
+                ended = probe => ended,
+                () = stopping => unreachable!("it never completes"),
+            };
             // What it published is here already; a last one marks the end.
             hub.tags_changed(None);
             let mut published = Vec::new();
@@ -2441,6 +2465,15 @@ echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "hei
                 published.push(next.event);
             }
             (ended, published)
+        }
+
+        /// What the files `ffprobe` has read hold, in the order it read them.
+        fn read(&self) -> Vec<String> {
+            std::fs::read_to_string(self.scratch.path().join("read"))
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
         }
 
         async fn found(&self) -> Option<items::Item> {
@@ -2483,29 +2516,31 @@ echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "hei
     async fn a_file_ffprobe_keeps_failing_on_is_refused_by_itself_at_the_last_attempt() {
         use hoard_api::PageState;
 
-        let judged = Judged::new(&["stuck", "text", "Second", "Third"]).await;
-        // While the file may yet be read nothing is refused, the text included.
+        let judged = Judged::new(&["text", "stuck", "Second", "Third"]).await;
+        // While the file may yet be read nothing is refused, the text included, and the
+        // files after it are not read for nothing.
         let (ended, published) = judged.run(Probe::MAX_ATTEMPTS - 1).await;
         let failure = ended.unwrap_err();
         assert!(!failure.is_permanent(), "{failure}");
         assert_eq!(published, []);
         assert_eq!(judged.states().await, [Ok(PageState::Pending); 4]);
         assert_eq!(judged.found().await.unwrap().title, None);
+        assert_eq!(judged.read(), ["text", "stuck"]);
 
         let (ended, published) = judged.run(Probe::MAX_ATTEMPTS).await;
         ended.unwrap();
         assert_eq!(
             published,
             [
-                judged.refusal(0, RefusalReason::NotConvertible),
-                judged.refusal(1, RefusalReason::NotMedia),
+                judged.refusal(0, RefusalReason::NotMedia),
+                judged.refusal(1, RefusalReason::NotConvertible),
             ]
         );
         assert_eq!(
             judged.states().await,
             [
-                Err(RefusalReason::NotConvertible),
                 Err(RefusalReason::NotMedia),
+                Err(RefusalReason::NotConvertible),
                 Ok(PageState::Pending),
                 Ok(PageState::Pending),
             ]
@@ -2519,6 +2554,30 @@ echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "hei
             .map(|page| (page.id, page.position))
             .collect();
         assert_eq!(pages, [(judged.pages[2], 0), (judged.pages[3], 1)]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stop_that_ends_ffprobe_refuses_nothing_at_the_last_attempt() {
+        use crate::scratch::HANG;
+        use hoard_api::PageState;
+
+        let judged = Judged::new(&["First", "held"]).await;
+        let reading = async {
+            while judged.read().len() < 2 {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a poll: nothing announces that ffprobe has begun; HANG bounds it"
+                )]
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let run = judged.run_until(Probe::MAX_ATTEMPTS, reading);
+        let (ended, published) = tokio::time::timeout(HANG, run).await.unwrap();
+        let failure = ended.unwrap_err();
+        assert!(failure.is_stopped(), "{failure}");
+        assert_eq!(published, []);
+        assert_eq!(judged.states().await, [Ok(PageState::Pending); 2]);
     }
 
     #[cfg(unix)]

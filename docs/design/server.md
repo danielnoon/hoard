@@ -324,8 +324,9 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   attachments are not judged), every page's whatever the others' are: a version the store has no local file for, one `ffprobe`
   cannot read, or one that is neither in the set nor convertible [refuses](#from-a-file-to-a-ready-item)
   its page. When `ffprobe` fails on one in a way worth retrying (killed, over its time),
-  the other pages are still read; before the last attempt the run then fails and refuses
-  nothing, and at the last that page is refused as `not_convertible`. The
+  the run fails at once before the last attempt, reading no more pages and refusing
+  nothing; at the last that page is refused as `not_convertible` and the others are still
+  read. The
   refused pages are deleted together in a step (`Context::step`), as one of `purge`'s batches
   is: take the store's `Removal`; in one write `items::refuse::refuse_pages` deletes them, while the item is
   processing, and the `blobs` rows nothing else names (`purge::delete_unnamed`), closes up
@@ -641,7 +642,7 @@ server and every client show or play (owner's choices, 2026-12-16,
 The server is the judge. It reads each new file and finds its format **in the set**,
 **convertible**, or neither: a file in the set is stored and shown as it was added, a
 convertible one is converted into the set with the file kept as the page's
-[original](data-model.md#items-and-their-files), and any other is refused as an item.
+[original](data-model.md#items-and-their-files), and any other is [refused](#from-a-file-to-a-ready-item) with its page.
 
 ### The set
 
@@ -1032,7 +1033,8 @@ measured, and a 10-bit encode's speed is not known.
     the item and the reason: not media Hoard takes, or the library could not read or
     convert it. So is every other stream that would have been told of the item
     becoming ready: an upload that matched the item while it was processing waits for
-    it ([Ingest](#ingest)), another user's included, and fails with it. The core's
+    it ([Ingest](#ingest)), another user's included, and fails with it; the page it
+    matched may also be refused by itself. The core's
     upload list shows that file as failed with the reason ([core.md](core.md)).
   - A commit that matched a ready item made no item and is not affected.
   - **The notice** (owner's choice, 2026-12-17, over a field on `items_changed`): an
@@ -1741,7 +1743,8 @@ changed by: it is not an edit. `PATCH /api/items/{id}` changes the other states 
 processing item and leaves it processing. No `items_changed` names a processing item
 but one that says it was deleted from the Trash: its commit, its probe and any edit to it
 (its states, tags, fields or collections) publish nothing about it, and the notice that
-makes it ready is its first, or the `item_refused` that refuses it its only one. Emptying
+makes it ready, or the `item_refused` that refuses it, is its first, but for a
+`page_refused` for each page [refused by itself](#pages) before. Emptying
 the Trash, deleting a selection of it ([Jobs](#jobs)) and deleting [one item](#trash) in it
 delete a trashed processing item too, naming it in their notices.
 
@@ -3894,7 +3897,8 @@ The steps, in this order:
 announces it ([Jobs](#jobs)); a page whose file is refused is removed and announced as
 `page_refused`, and an item left none as `item_refused` ([Pages](#pages)). `existing` and `restored` change no item's state, a processing match
 included, which stays processing; the answer names it all the same, and an uploader
-waits for it to be ready as for its own ([core.md](core.md)).
+waits for it to be ready as for its own ([core.md](core.md)), and its page may be refused
+by itself before.
 
 `items_changed` is published once per change, with the caller's device: `added`
 publishes nothing, as its item is processing; `existing` and `restored` only when

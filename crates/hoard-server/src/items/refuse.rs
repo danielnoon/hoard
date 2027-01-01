@@ -563,6 +563,64 @@ mod tests {
     }
 
     #[test]
+    fn a_page_of_a_sensitive_item_in_the_trash_is_refused_by_itself_and_its_notice_hidden() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let item = add(&tx, &["bad", "good"], &[]);
+        let ids = items::page_ids(&tx, item).unwrap();
+        tx.execute(
+            "UPDATE items SET sensitive = 1, trashed_at = 1 WHERE id = ?1",
+            [item.as_bytes().as_slice()],
+        )
+        .unwrap();
+        let refused = refuse_pages(&tx, item, &[(ids[0], RefusalReason::NotMedia)])
+            .unwrap()
+            .unwrap();
+        assert_eq!(placed(&tx, item), [(ids[1], 0)]);
+        assert_eq!(
+            refused.notices(item, Some(5)),
+            [Notice::PageRefused(PageRefusal {
+                item,
+                page: ids[0],
+                reason: RefusalReason::NotMedia,
+                device: Some(5),
+                hidden: true,
+            })]
+        );
+        let state = |page, actor, triages| page_state(&tx, item, page, actor, triages).unwrap();
+        assert_eq!(
+            state(ids[0], SEES_ALL, true),
+            Some(Err(RefusalReason::NotMedia))
+        );
+        assert_eq!(state(ids[1], SEES_ALL, true), Some(Ok(PageState::Pending)));
+        assert_eq!(state(ids[0], SEES_PLAIN, true), None);
+        assert_eq!(state(ids[0], SEES_ALL, false), None);
+
+        // Its last page refused, it goes whole, and its pages are told to the same few.
+        let refused = refuse_pages(&tx, item, &[(ids[1], RefusalReason::NotConvertible)])
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            refused.notices(item, Some(5)),
+            [Notice::Refused(Refusal {
+                item,
+                reason: RefusalReason::NotConvertible,
+                device: Some(5),
+                hidden: true,
+            })]
+        );
+        let state = |page, actor, triages| page_state(&tx, item, page, actor, triages).unwrap();
+        for (page, reason) in [
+            (ids[0], RefusalReason::NotMedia),
+            (ids[1], RefusalReason::NotConvertible),
+        ] {
+            assert_eq!(state(page, SEES_ALL, true), Some(Err(reason)));
+            assert_eq!(state(page, SEES_PLAIN, true), None);
+            assert_eq!(state(page, SEES_ALL, false), None);
+        }
+    }
+
+    #[test]
     fn an_item_left_no_page_is_refused_whole_each_page_keeping_its_own_reason() {
         let mut connection = new_database();
         let tx = connection.transaction().unwrap();

@@ -208,7 +208,7 @@ async fn remove_thumbnails(context: &Context, blobs: Vec<BlobId>) -> usize {
 
 /// Deletes the held files whose modified time is more than [`HELD_FOR`] ago, with their
 /// thumbnails, under the store's removal, except those in `not_put_back`: a row names them
-/// and only putting them back failed; then the `refused_items` rows older than that, in
+/// and only putting them back failed; then the `refused_items` and `refused_pages` rows older than that, in
 /// one write. Gives how many files it could not delete, the write counting as one if it
 /// fails, each of them logged. A held file that a row names was put back by its folder's pass, or is in
 /// `not_put_back`, so rows are not read again here.
@@ -518,6 +518,11 @@ mod tests {
                          VALUES (?1, 'not_media', 0, 0, ?2)",
                         rusqlite::params![[seed; 16].as_slice(), at],
                     )?;
+                    tx.execute(
+                        "INSERT INTO refused_pages (item_id, page_id, reason, refused_at) \
+                         VALUES (?1, 1, 'not_media', ?2)",
+                        rusqlite::params![[seed; 16].as_slice(), at],
+                    )?;
                 }
                 Ok::<_, db::Error>(())
             })
@@ -525,17 +530,19 @@ mod tests {
             .unwrap();
         let (context, _events, _stop) = library.context();
         Reconcile.run(context).await.unwrap();
-        let left: Vec<Vec<u8>> = library
-            .database
-            .read(|connection| {
-                connection
-                    .prepare("SELECT item_id FROM refused_items")?
-                    .query_map([], |row| row.get(0))?
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .await
-            .unwrap();
-        assert_eq!(left, vec![vec![2u8; 16]]);
+        for table in ["refused_items", "refused_pages"] {
+            let left: Vec<Vec<u8>> = library
+                .database
+                .read(move |connection| {
+                    connection
+                        .prepare(&format!("SELECT item_id FROM {table}"))?
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .await
+                .unwrap();
+            assert_eq!(left, vec![vec![2u8; 16]], "{table}");
+        }
     }
 
     #[tokio::test]

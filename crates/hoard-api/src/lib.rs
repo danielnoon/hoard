@@ -2503,9 +2503,9 @@ pub enum ErrorCode {
     RangeNotSatisfiable,
     /// The server is stopping, and does not start what the request asks for.
     Stopping,
-    /// The item was refused: its file is not media Hoard takes.
+    /// The item, or the page, was refused: its file is not media Hoard takes.
     NotMedia,
-    /// The item was refused: the library could not read or convert its file.
+    /// The item, or the page, was refused: the library could not read or convert its file.
     NotConvertible,
     /// The item is not in the Trash, and only an item there can be deleted for good.
     NotTrashed,

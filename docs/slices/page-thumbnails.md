@@ -16,20 +16,20 @@ library already holds included, and refuses to make an item of more than
 
 ## Acceptance checks
 
-- [ ] An item committed of three pictures has, once it is ready, both sizes of each
+- [x] An item committed of three pictures has, once it is ready, both sizes of each
   page's thumbnail served at `GET /api/items/{id}/files/{blob}/thumbnails/{size}`.
-- [ ] A page with no picture (a sound without a cover) between two pictures leaves the
+- [x] A page with no picture (a sound without a cover) between two pictures leaves the
   item ready, its own thumbnail 404 and the other two served.
-- [ ] A page whose thumbnail fails does not keep a later page from getting its own: the
+- [x] A page whose thumbnail fails does not keep a later page from getting its own: the
   job's `run` on an item whose first page's blob is not stored and whose second's is
   makes the second's and then fails.
-- [ ] A page converted on the way in gets its thumbnails from its conversion, or from its
+- [x] A page converted on the way in gets its thumbnails from its conversion, or from its
   original where the conversion has no picture, whichever page it is.
-- [ ] Migration `0024` enqueues one `thumbnails` job for each ready item of more than one
+- [x] Migration `0024` enqueues one `thumbnails` job for each ready item of more than one
   page, in the Trash or out of it, whose payload reads back as `MakeThumbnails` with that
   item and no device; and none for an item of one page or a processing one.
-- [ ] `POST /api/items` with `ITEM_PAGES` + 1 uploads answers 409 `too_many_pages`.
-- [ ] What a page costs, in time and in bytes, is measured and written in server.md.
+- [x] `POST /api/items` with `ITEM_PAGES` + 1 uploads answers 409 `too_many_pages`.
+- [x] What a page costs, in time and in bytes, is measured and written in server.md.
 - [ ] CI passes on the pushed head.
 
 ## Out of scope
@@ -101,6 +101,23 @@ library already holds included, and refuses to make an item of more than
 Approved by the owner, 2027-01-01. All five steps are done. Measured: 235 ms and 8.6 KiB a
 page (server.md, "Measured thumbnail cost").
 
+The checks are demonstrated (the named tests run again by the orchestrator, 2027-01-01), scope and
+documents compared, and the review has run once. Not reviewed again: the fixes below.
+
 ## Next step
 
-Review; CI on the pushed head.
+Fix the review's findings, all in the files this slice changed:
+
+1. A panic in one page (`page_thumbnails`' `resume_unwind`, and the `expect` on ffmpeg's
+   PNG in `thumbnails/decode.rs`) must not keep the later pages from theirs: it becomes a
+   retryable `Failure` of that page. Test it if a seam exists; add none for it.
+2. The commit's OpenAPI 409 names `upload_incomplete` beside `too_many_pages`, and the
+   default no longer does. `cargo xtask openapi`.
+3. `what_a_page_costs`' comment does not claim the detail of a photograph, and server.md's
+   caveat covers the time (and the 1,000-page estimate) as it does the bytes.
+4. server.md, "Pages": until the backfill's job for an item has run, its later pages'
+   thumbnails answer 404, and nothing announces them when they are made; and jobs run
+   oldest first, so a large backfill delays a new item becoming ready (issue #42).
+5. Tests: the three pages' served thumbnails have their own pictures' shapes; the
+   conversion is told from the original by what the thumbnail shows, if that can be had
+   simply; a second run over several pages makes only what is missing.

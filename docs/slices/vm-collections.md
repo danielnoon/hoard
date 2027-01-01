@@ -91,8 +91,8 @@ Against a real `hoard-server`, in a new `tests/collections.rs`, unless it says o
 
 ## State
 
-Planned.
+Approved by the owner, 2026-12-31. Not begun.
 
 ## Next step
 
-The owner approves the plan.
+The implementer begins with step 1 of the plan.

@@ -1975,11 +1975,12 @@ ready when every page's are made or found impossible
 2026-12-09, changed by [decision
 0164](../decisions/0164-an-items-pages-are-a-grid-of-their-own.md)). They are
 addressed as any thumbnail is, by the item and the version's blob ([Media](#media)),
-so the address needs nothing new. The building slice makes them for the pages of the
-items a library already holds, in the background, and measures what a page costs.
+so the address needs nothing new. A migration enqueues a `thumbnails` job for each
+ready item of more than one page that a library already holds, and the building slice
+measures what a page costs.
 
 **How many pages.** An item holds at most `hoard_api::ITEM_PAGES` pages, pending
-ones counted, a constant the building slice sets, not under 1,000. A request that
+ones counted: 1,000, which can be raised later and not lowered. A request that
 would take an item past it changes nothing and answers `too_many_pages` (409), a new
 code. A client knows the constant.
 

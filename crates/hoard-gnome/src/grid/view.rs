@@ -26,10 +26,12 @@ use super::tile::{self, Click};
 use super::tile_menu;
 use crate::item_actions::Verb;
 use crate::item_states::{
-    self, Change as StateChange, Command, Dimming, Leaving, Run, Stage, Subject,
+    self, Change as StateChange, Command, Dimming, Leaving, Run, Selections, SentSelection, Stage,
+    Subject,
 };
 use crate::navigation::{count_leads, count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
+use crate::selection_actions::StateChangeAsked;
 use crate::strings;
 use hoard_core::api::ThumbnailSize;
 
@@ -342,10 +344,14 @@ pub struct PageEvents {
     pub state_action: Box<dyn Fn(StateChange, Subject)>,
     /// Delete Permanently was chosen for an item, which is asked about first.
     pub ask_delete: Box<dyn Fn(Subject)>,
+    /// An action was taken on the selection, by a selected tile's menu or by a key.
+    pub selection_action: Box<dyn Fn(StateChangeAsked)>,
     /// "Empty Trash…" above the Trash's grid was pressed.
     pub empty_trash: Box<dyn Fn()>,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
+    /// Ctrl+Z: presses the Undo of the toast that shows.
+    pub undo: Box<dyn Fn()>,
     /// The library changed under a range being selected, so part of it was given up.
     pub range_lost: Box<dyn Fn()>,
 }
@@ -409,6 +415,9 @@ enum SelectionKey {
     Open {
         details: bool,
     },
+    /// Does a change to the selection, if the place and the role offer it: Delete and
+    /// Ctrl+M.
+    State(StateChange),
     /// Does nothing while items are being selected.
     Nothing,
 }
@@ -421,6 +430,7 @@ fn selection_key(
     selecting: bool,
     rows: i64,
     ltr: bool,
+    run: Run,
 ) -> Option<SelectionKey> {
     use gdk::ModifierType as Held;
     let held = modifiers & (Held::CONTROL_MASK | Held::ALT_MASK | Held::SHIFT_MASK);
@@ -447,12 +457,8 @@ fn selection_key(
                 details: !held.is_empty(),
             })
         }
-        _ if state_key(key, modifiers, Run::default()).is_some()
-            || search::typed_char(key, modifiers).is_some() =>
-        {
-            Some(SelectionKey::Nothing)
-        }
-        _ => None,
+        _ if search::typed_char(key, modifiers).is_some() => Some(SelectionKey::Nothing),
+        _ => state_key(key, modifiers, run).map(SelectionKey::State),
     }
 }
 
@@ -493,6 +499,15 @@ fn state_key(key: gdk::Key, modifiers: gdk::ModifierType, run: Run) -> Option<St
         }
         _ => None,
     }
+}
+
+/// Whether `key` with `modifiers` is Ctrl+Z.
+fn undo_key(key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    let held = modifiers
+        & (gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SHIFT_MASK);
+    held == gdk::ModifierType::CONTROL_MASK && matches!(key, gdk::Key::z | gdk::Key::Z)
 }
 
 /// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
@@ -605,6 +620,7 @@ impl GridPage {
         window: Width,
         width: i32,
         leaving: Leaving,
+        selections: Selections,
         events: PageEvents,
     ) -> Rc<GridPage> {
         let list = GridListModel::new(grid.clone());
@@ -615,6 +631,8 @@ impl GridPage {
             .max(0) as u64;
         let dimming: Rc<Dimming> = Rc::default();
         dimming.leaving.replace(leaving);
+        dimming.selections.replace(selections);
+        dimming.place.set(Some(grid.state().place));
         dimming
             .run
             .set(item_states::run_of(&grid.state(), Run::default()));
@@ -909,8 +927,16 @@ impl GridPage {
                 let ltr = page.view.direction() != gtk::TextDirection::Rtl;
                 let columns = page.columns.get();
                 let rows = page.page_step() / i64::from(columns.max(1));
+                // Ctrl+Z undoes what the toast says was done.
+                if undo_key(key, state) {
+                    if !(page.events.is_repeat)() {
+                        (page.events.undo)();
+                    }
+                    return glib::Propagation::Stop;
+                }
+                let selecting = page.selecting.on.get();
                 if page.may_select()
-                    && let Some(key) = selection_key(key, state, page.selecting.on.get(), rows, ltr)
+                    && let Some(key) = selection_key(key, state, selecting, rows, ltr, page.run())
                 {
                     page.selection_key(key);
                     return glib::Propagation::Stop;
@@ -1096,6 +1122,7 @@ impl GridPage {
     /// pill): the answered items are forgotten.
     pub fn reload_asked(&self) {
         self.dimming.leaving.borrow_mut().forget_answered();
+        self.dimming.selections.borrow_mut().forget_answered();
         self.reload();
     }
 
@@ -1252,7 +1279,30 @@ impl GridPage {
                     self.open_with(position, details);
                 }
             }
+            SelectionKey::State(change) => {
+                if !(self.events.is_repeat)() {
+                    self.selection_change(match change {
+                        StateChange::Trash => Some(StateChangeAsked::Trash),
+                        StateChange::Triage => Some(StateChangeAsked::Triage),
+                        StateChange::Restore => Some(StateChangeAsked::Restore),
+                        StateChange::DeleteForGood => Some(StateChangeAsked::DeleteForGood),
+                        StateChange::ReturnToInbox => None,
+                    });
+                }
+            }
             SelectionKey::Nothing => {}
+        }
+    }
+
+    /// Asks the window to do `asked` to the selection, if the place and the role offer
+    /// it and something is still being selected.
+    fn selection_change(&self, asked: Option<StateChangeAsked>) {
+        let offered = item_states::offered(self.run(), self.abilities.get());
+        if let Some(asked) = asked
+            && asked.offered(offered)
+            && self.selecting.on.get()
+        {
+            (self.events.selection_action)(asked);
         }
     }
 
@@ -1317,10 +1367,33 @@ impl GridPage {
         self.list.refill();
     }
 
+    /// A selection's action got to `stage`: its items' tiles dim, or are as they were.
+    pub fn selection_stage(&self, sent: &SentSelection, stage: Stage) {
+        // That of the state the page shows, so that the reload after the answer is later.
+        let version = self.tiles_version();
+        self.dimming
+            .selections
+            .borrow_mut()
+            .stage(sent, stage, version);
+        self.prune_leaving();
+        self.list.refill();
+    }
+
+    fn tiles_version(&self) -> u64 {
+        self.state
+            .borrow()
+            .as_ref()
+            .map_or(0, |state| state.tiles_version)
+    }
+
     /// Forgets the answered items no tile shows any more.
     fn prune_leaving(&self) {
-        self.dimming
-            .prune(|| self.list.shows_an_item(), |id| self.list.shows(id));
+        self.dimming.prune(
+            || self.list.shows_an_item(),
+            |id| self.list.shows(id),
+            self.tiles_version(),
+            |of| self.list.shows_any(|id| of.holds(id.to_owned())),
+        );
     }
 
     /// The item at `position` of the core's, unless it is on its way out: such a tile
@@ -1497,20 +1570,32 @@ impl GridPage {
         add("open-original", |page, target| {
             page.item_action(Verb::OpenOriginalWith, target);
         });
-        for (action, change) in [
-            (&self.triage, StateChange::Triage),
-            (&self.trash, StateChange::Trash),
-            (&self.restore, StateChange::Restore),
-            (&self.delete, StateChange::DeleteForGood),
+        for (action, change, asked) in [
+            (&self.triage, StateChange::Triage, StateChangeAsked::Triage),
+            (&self.trash, StateChange::Trash, StateChangeAsked::Trash),
+            (
+                &self.restore,
+                StateChange::Restore,
+                StateChangeAsked::Restore,
+            ),
+            (
+                &self.delete,
+                StateChange::DeleteForGood,
+                StateChangeAsked::DeleteForGood,
+            ),
         ] {
+            let asked = Some(asked);
             let weak = weak.clone();
             action.connect_activate(move |_, _| {
                 let Some(page) = weak.upgrade() else { return };
                 let target = page.menu_for.borrow().clone();
-                if let Some(target) = target
-                    && page.is_still_there(&target)
-                {
-                    page.state_change(target.position(), change);
+                match target {
+                    // Nothing once the mode has ended under the menu.
+                    Some(tile_menu::Target::Selection { .. }) => page.selection_change(asked),
+                    Some(target) if page.is_still_there(&target) => {
+                        page.state_change(target.position(), change);
+                    }
+                    _ => {}
                 }
             });
             group.add_action(action);
@@ -1563,9 +1648,15 @@ impl GridPage {
         let Some(loaded) = self.grid.tiles(position, 1).pop() else {
             return;
         };
-        let Some(target) = tile_menu::Target::of(position, &loaded) else {
+        let Some(mut target) = tile_menu::Target::of(position, &loaded) else {
             return;
         };
+        // A selected tile's menu is the selection's.
+        if matches!(target, tile_menu::Target::Item { .. })
+            && !self.grid.selected_in(position, 1).is_empty()
+        {
+            target = tile_menu::Target::Selection { position };
+        }
         // A folder's menu is Open alone, which a folder does not do while items are being
         // selected.
         let selecting = self.selecting.on.get();
@@ -1577,8 +1668,15 @@ impl GridPage {
             tile_menu::Target::Item { .. } => {
                 let offered = item_states::offered(self.run(), self.abilities.get());
                 let has_original = matches!(&loaded, Tile::Item { item } if item.has_original);
-                let select = self.may_select() && self.grid.selected_in(position, 1).is_empty();
-                tile_menu::item(offered, has_original, select)
+                tile_menu::item(offered, has_original, self.may_select())
+            }
+            tile_menu::Target::Selection { .. } => {
+                let offered = item_states::offered(self.run(), self.abilities.get());
+                let menu = tile_menu::selection(offered);
+                if menu.n_items() == 0 {
+                    return;
+                }
+                menu
             }
             tile_menu::Target::Folder { .. } => self.folder_menu.clone(),
         };
@@ -2509,7 +2607,7 @@ mod tests {
     #[test]
     fn the_keys_that_select() {
         use gdk::{Key, ModifierType as Held};
-        let key = |key, held, selecting| selection_key(key, held, selecting, 3, true);
+        let key = |key, held, selecting| selection_key(key, held, selecting, 3, true, Run::Inbox);
         let none = Held::empty();
         for selecting in [false, true] {
             assert_eq!(key(Key::space, none, selecting), Some(SelectionKey::Toggle));
@@ -2544,7 +2642,7 @@ mod tests {
         }
         // A right-to-left layout turns Left and Right round.
         assert_eq!(
-            selection_key(Key::Left, Held::SHIFT_MASK, false, 3, false),
+            selection_key(Key::Left, Held::SHIFT_MASK, false, 3, false, Run::Inbox),
             Some(SelectionKey::Extend(Movement::Along(1)))
         );
         assert_eq!(movement(Key::Right, 3, false), Some(Movement::Along(-1)));
@@ -2563,13 +2661,23 @@ mod tests {
                 Held::ALT_MASK,
                 SelectionKey::Open { details: true },
             ),
-            (Key::Delete, none, SelectionKey::Nothing),
-            (Key::m, Held::CONTROL_MASK, SelectionKey::Nothing),
+            (Key::Delete, none, SelectionKey::State(StateChange::Trash)),
+            (
+                Key::m,
+                Held::CONTROL_MASK,
+                SelectionKey::State(StateChange::Triage),
+            ),
             (Key::x, none, SelectionKey::Nothing),
             (Key::X, Held::SHIFT_MASK, SelectionKey::Nothing),
         ] {
-            assert_eq!(selection_key(pressed, held, true, 3, true), Some(does));
-            assert_eq!(selection_key(pressed, held, false, 3, true), None);
+            assert_eq!(
+                selection_key(pressed, held, true, 3, true, Run::Inbox),
+                Some(does)
+            );
+            assert_eq!(
+                selection_key(pressed, held, false, 3, true, Run::Inbox),
+                None
+            );
         }
     }
 

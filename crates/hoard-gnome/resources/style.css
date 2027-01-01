@@ -27,6 +27,11 @@ gridview.hoard-grid > child:focus-visible {
   outline-offset: 5px;
 }
 
+/* A toast shows above the action bar while items are being selected. */
+toastoverlay.hoard-over-action-bar > toast {
+  margin-bottom: 58px;
+}
+
 /* A tile whose item is on its way out of the grid. */
 .hoard-tile-leaving {
   opacity: 0.5;

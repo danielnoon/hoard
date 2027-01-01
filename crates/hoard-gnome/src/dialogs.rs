@@ -138,6 +138,7 @@ fn selection_keys(select: bool) -> Vec<(&'static str, &'static str)> {
             "<Shift>Left <Shift>Right <Shift>Up <Shift>Down",
         ),
         (strings::select_all(), "<Control>a"),
+        (strings::undo(), "<Control>z"),
         (strings::shortcut_stop_selecting(), "Escape"),
     ]
 }
@@ -190,7 +191,13 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            ["Select", "Select a Range", "Select All", "Stop Selecting"]
+            [
+                "Select",
+                "Select a Range",
+                "Select All",
+                "Undo",
+                "Stop Selecting"
+            ]
         );
     }
 }

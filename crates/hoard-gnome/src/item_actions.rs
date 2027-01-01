@@ -22,6 +22,7 @@ use hoard_core::viewer::{ViewerItem, ViewerStatus};
 
 use crate::originals::{Originals, Outcome, Source, Which, toast_name};
 use crate::strings;
+use crate::toasts::Toasts;
 use crate::viewer::States;
 use crate::viewer::shown;
 
@@ -87,7 +88,7 @@ impl Latest {
 /// and Cancel, which stops reading the item as well as fetching its file.
 struct Attempt {
     originals: Rc<Originals>,
-    toasts: adw::ToastOverlay,
+    toasts: Rc<Toasts>,
     /// The file's name once the item is read, for the toast.
     name: RefCell<Option<String>>,
     /// The item's id, once known: what Cancel stops the fetch of.
@@ -146,7 +147,7 @@ impl Attempt {
                 attempt.cancel();
             }
         });
-        self.toasts.add_toast(toast.clone());
+        self.toasts.add_progress(toast.clone());
         *self.toast.borrow_mut() = Some(toast);
     }
 
@@ -186,7 +187,7 @@ fn source(item: &ViewerItem, which: Which) -> Option<Source<'_>> {
 pub struct ItemActions {
     core: Arc<HoardCore>,
     originals: Rc<Originals>,
-    toasts: adw::ToastOverlay,
+    toasts: Rc<Toasts>,
     copies: Latest,
 }
 
@@ -194,7 +195,7 @@ impl ItemActions {
     pub fn new(
         core: Arc<HoardCore>,
         originals: Rc<Originals>,
-        toasts: adw::ToastOverlay,
+        toasts: Rc<Toasts>,
     ) -> Rc<ItemActions> {
         Rc::new(ItemActions {
             core,
@@ -234,7 +235,7 @@ impl ItemActions {
             // Decoding takes a moment too.
             if put && this.copies.is_current(number) {
                 this.toasts
-                    .add_toast(adw::Toast::new(strings::copied_to_clipboard()));
+                    .add(adw::Toast::new(strings::copied_to_clipboard()));
             }
         });
     }
@@ -248,7 +249,7 @@ impl ItemActions {
             };
             let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
             launcher.set_always_ask(true);
-            let window = this.toasts.root().and_downcast::<gtk::Window>();
+            let window = this.toasts.overlay().root().and_downcast::<gtk::Window>();
             match launcher.launch_future(window.as_ref()).await {
                 Ok(()) => {}
                 // The person closed the chooser.
@@ -256,7 +257,7 @@ impl ItemActions {
                 Err(error) => {
                     eprintln!("hoard-gnome: could not open the file: {error}");
                     this.toasts
-                        .add_toast(adw::Toast::new(strings::could_not_open_file()));
+                        .add(adw::Toast::new(strings::could_not_open_file()));
                 }
             }
         });
@@ -316,7 +317,7 @@ impl ItemActions {
 
     fn failed(&self) {
         self.toasts
-            .add_toast(adw::Toast::new(strings::could_not_get_file()));
+            .add(adw::Toast::new(strings::could_not_get_file()));
     }
 
     /// A picture as a texture, decoded off the main thread, and the file; the rest as
@@ -339,7 +340,12 @@ impl ItemActions {
         providers.push(gdk::ContentProvider::for_value(&files.to_value()));
         let content = gdk::ContentProvider::new_union(&providers);
         // A clipboard that refuses is logged and not told as a success.
-        match self.toasts.clipboard().set_content(Some(&content)) {
+        match self
+            .toasts
+            .overlay()
+            .clipboard()
+            .set_content(Some(&content))
+        {
             Ok(()) => true,
             Err(error) => {
                 eprintln!("hoard-gnome: the clipboard did not take the item: {error}");

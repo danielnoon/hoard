@@ -628,6 +628,13 @@ impl GridListModel {
             .any(|(_, object)| matches!(object.tile(), Some(Tile::Item { item }) if item.id == id))
     }
 
+    /// Whether a tile GTK holds shows an item `is` holds for.
+    pub fn shows_any(&self, is: impl Fn(&str) -> bool) -> bool {
+        let live = self.imp().positions.borrow().table().live();
+        live.iter()
+            .any(|(_, object)| matches!(object.tile(), Some(Tile::Item { item }) if is(&item.id)))
+    }
+
     /// Says which tiles are on screen, `count` from the core's position `first`, when
     /// that has changed.
     pub fn show(&self, first: u64, count: u64) {

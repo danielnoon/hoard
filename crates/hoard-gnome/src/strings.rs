@@ -3200,14 +3200,14 @@ pub fn empty_the_trash_body() -> &'static str {
     "Every item in the Trash will be permanently deleted with its files. This can't be undone."
 }
 
-/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet
-pub fn emptying() -> &'static str {
-    "Emptying…"
+/// GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted and nothing is counted yet
+pub fn deleting() -> &'static str {
+    "Deleting…"
 }
 
-/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many
-pub fn emptying_count(done: u64, total: u64) -> String {
-    format!("Emptying… {done} of {total}")
+/// GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted: how many are, of how many
+pub fn deleting_count(done: u64, total: u64) -> String {
+    format!("Deleting… {done} of {total}")
 }
 
 /// GNOME toast: the library did not take the request to empty the Trash
@@ -3215,9 +3215,9 @@ pub fn could_not_empty_trash() -> &'static str {
     "Couldn't empty the Trash"
 }
 
-/// GNOME toast: emptying the Trash began and then failed
+/// GNOME toast: deleting items of the Trash, or emptying it, began and then failed
 pub fn trash_not_emptied() -> &'static str {
-    "The Trash could not be emptied completely"
+    "Some items in the Trash could not be deleted"
 }
 
 /// GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it
@@ -3348,6 +3348,119 @@ pub fn select_all() -> &'static str {
 /// GNOME header while selecting items, its title: how many are selected, one or more
 pub fn selected_count(count: u64) -> String {
     format!("{count} Selected")
+}
+
+/// GNOME toast after a selection was moved to the Trash: how many the library moved
+pub fn items_moved_to_trash(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item moved to Trash")
+    } else {
+        format!("{count} items moved to Trash")
+    }
+}
+
+/// GNOME toast after a selection was marked as triaged: how many the library marked
+pub fn items_marked_triaged(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item marked as triaged")
+    } else {
+        format!("{count} items marked as triaged")
+    }
+}
+
+/// GNOME toast after a selection was restored from the Trash: how many the library restored
+pub fn items_restored(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item restored")
+    } else {
+        format!("{count} items restored")
+    }
+}
+
+/// GNOME toast after an action on a selection, or its Undo, that the library had nothing to change by
+pub fn no_items_changed() -> &'static str {
+    "No items were changed"
+}
+
+/// GNOME toast: moving a selection to the Trash did not work
+pub fn could_not_trash_selected() -> &'static str {
+    "Couldn't move the selected items to the Trash"
+}
+
+/// GNOME toast: marking a selection as triaged did not work
+pub fn could_not_triage_selected() -> &'static str {
+    "Couldn't mark the selected items as triaged"
+}
+
+/// GNOME toast: restoring a selection from the Trash did not work
+pub fn could_not_restore_selected() -> &'static str {
+    "Couldn't restore the selected items"
+}
+
+/// GNOME toast: the library did not take the request to delete a selection of the Trash for good
+pub fn could_not_delete_selected() -> &'static str {
+    "Couldn't delete the selected items"
+}
+
+/// GNOME toast: the Undo of an action on a selection did not work
+pub fn could_not_undo() -> &'static str {
+    "Couldn't undo that"
+}
+
+/// GNOME toast: everything in a smart collection was to be acted on, and another device has changed the collection's query since
+pub fn collection_changed() -> &'static str {
+    "This collection has changed. Select the items again."
+}
+
+/// GNOME toast: more items were picked by hand than one action can take; the number is the library's limit
+pub fn too_many_selected(limit: u64) -> String {
+    format!("Too many items are selected. Use Select All, or select fewer than {limit}.")
+}
+
+/// GNOME dialog's heading before more items are moved to the Trash than can be undone
+pub fn move_items_question(count: u64) -> String {
+    if count == 1 {
+        format!("Move {count} Item to Trash?")
+    } else {
+        format!("Move {count} Items to Trash?")
+    }
+}
+
+/// GNOME dialog's heading before more items are marked as triaged than can be undone
+pub fn triage_items_question(count: u64) -> String {
+    if count == 1 {
+        format!("Mark {count} Item as Triaged?")
+    } else {
+        format!("Mark {count} Items as Triaged?")
+    }
+}
+
+/// GNOME dialog's heading before more items are restored than can be undone
+pub fn restore_items_question(count: u64) -> String {
+    if count == 1 {
+        format!("Restore {count} Item?")
+    } else {
+        format!("Restore {count} Items?")
+    }
+}
+
+/// GNOME dialog, under the heading that asks before acting on more items than can be undone
+pub fn too_many_to_undo_body() -> &'static str {
+    "This is too many items to undo at once. Each can still be changed back by hand."
+}
+
+/// GNOME dialog's heading before a selection of the Trash is deleted for good
+pub fn permanently_delete_items(count: u64) -> String {
+    if count == 1 {
+        format!("Permanently Delete {count} Item?")
+    } else {
+        format!("Permanently Delete {count} Items?")
+    }
+}
+
+/// GNOME dialog, under the heading that asks whether to delete a selection for good
+pub fn permanently_delete_items_body() -> &'static str {
+    "They will be removed from the library with their files. This can't be undone."
 }
 
 /// GNOME grid while selecting items, what a screen reader says of a tile that is selected

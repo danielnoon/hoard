@@ -62,6 +62,16 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     section
 }
 
+/// A selected tile's menu: what acts on the selection's state as `offered` now, alone.
+pub fn selection(offered: StateActions) -> gio::Menu {
+    let menu = gio::Menu::new();
+    let acting = state_section(GROUP, Some(offered));
+    if acting.n_items() > 0 {
+        menu.append_section(None, &acting);
+    }
+    menu
+}
+
 /// An item's menu: Open and Details, then Copy and Open in Another App, with Open
 /// Original in Another App when `has_original`, then what acts on its state as `offered`
 /// now, and last Select when `select`: the popover keeps its former height when entries come
@@ -120,8 +130,18 @@ pub fn left_to_menu(menu_open: bool, key: gtk::gdk::Key) -> bool {
 /// can put another item at its position, and the menu's actions are for this one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    Item { position: u64, id: String },
-    Folder { position: u64, id: i64 },
+    Item {
+        position: u64,
+        id: String,
+    },
+    Folder {
+        position: u64,
+        id: i64,
+    },
+    /// A selected tile: the menu is the selection's, not the tile's.
+    Selection {
+        position: u64,
+    },
 }
 
 impl Target {
@@ -143,7 +163,9 @@ impl Target {
 
     pub fn position(&self) -> u64 {
         match self {
-            Target::Item { position, .. } | Target::Folder { position, .. } => *position,
+            Target::Item { position, .. }
+            | Target::Folder { position, .. }
+            | Target::Selection { position } => *position,
         }
     }
 
@@ -242,6 +264,39 @@ mod tests {
             actions(&super::item(admin, false, false)).pop(),
             Some(vec!["tile.restore".to_owned(), "tile.delete".to_owned()])
         );
+    }
+
+    #[test]
+    fn a_selected_tiles_menu_holds_the_selections_actions_alone_for_each_run_and_role() {
+        use hoard_core::shell::Abilities;
+
+        use crate::item_states::{Run, offered};
+
+        let role = |triage, delete| Abilities {
+            add: false,
+            make_collection: false,
+            see_trash: triage,
+            administer: false,
+            edit: false,
+            make_tags: false,
+            triage,
+            delete_for_good: delete,
+        };
+        let (editor, admin, viewer) = (role(true, false), role(true, true), role(false, false));
+        for (run, who, expected) in [
+            (Run::Inbox, editor, &["tile.triage", "tile.trash"][..]),
+            (Run::Inbox, admin, &["tile.triage", "tile.trash"]),
+            (Run::Elsewhere, editor, &["tile.trash"]),
+            (Run::Elsewhere, admin, &["tile.trash"]),
+            (Run::Trash, editor, &["tile.restore"]),
+            (Run::Trash, admin, &["tile.restore", "tile.delete"]),
+            (Run::Inbox, viewer, &[]),
+            (Run::Elsewhere, viewer, &[]),
+            (Run::Trash, viewer, &[]),
+        ] {
+            let menu = selection(offered(run, who));
+            assert_eq!(actions(&menu).concat(), expected, "{run:?} {who:?}");
+        }
     }
 
     #[test]

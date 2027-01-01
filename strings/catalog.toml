@@ -2963,22 +2963,22 @@ text = "Empty the Trash?"
 note = "GNOME dialog, under \"Empty the Trash?\""
 text = "Every item in the Trash will be permanently deleted with its files. This can't be undone."
 
-[emptying]
-note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet"
-text = "Emptying…"
+[deleting]
+note = "GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted and nothing is counted yet"
+text = "Deleting…"
 
-[emptying_count]
-note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many"
+[deleting_count]
+note = "GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted: how many are, of how many"
 args = { done = "number", total = "number" }
-text = "Emptying… {done} of {total}"
+text = "Deleting… {done} of {total}"
 
 [could_not_empty_trash]
 note = "GNOME toast: the library did not take the request to empty the Trash"
 text = "Couldn't empty the Trash"
 
 [trash_not_emptied]
-note = "GNOME toast: emptying the Trash began and then failed"
-text = "The Trash could not be emptied completely"
+note = "GNOME toast: deleting items of the Trash, or emptying it, began and then failed"
+text = "Some items in the Trash could not be deleted"
 
 [can_no_longer_delete]
 note = "GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it"
@@ -3107,6 +3107,95 @@ note = "GNOME header while selecting items, its title: how many are selected, on
 args = { count = "number" }
 text = "{count} selected"
 label = true
+
+# Acting on a selection (GNOME; docs/design/gnome-screens.md, What follows a selection's action).
+
+[items_moved_to_trash]
+note = "GNOME toast after a selection was moved to the Trash: how many the library moved"
+args = { count = "number" }
+one = "{count} item moved to Trash"
+other = "{count} items moved to Trash"
+
+[items_marked_triaged]
+note = "GNOME toast after a selection was marked as triaged: how many the library marked"
+args = { count = "number" }
+one = "{count} item marked as triaged"
+other = "{count} items marked as triaged"
+
+[items_restored]
+note = "GNOME toast after a selection was restored from the Trash: how many the library restored"
+args = { count = "number" }
+one = "{count} item restored"
+other = "{count} items restored"
+
+[no_items_changed]
+note = "GNOME toast after an action on a selection, or its Undo, that the library had nothing to change by"
+text = "No items were changed"
+
+[could_not_trash_selected]
+note = "GNOME toast: moving a selection to the Trash did not work"
+text = "Couldn't move the selected items to the Trash"
+
+[could_not_triage_selected]
+note = "GNOME toast: marking a selection as triaged did not work"
+text = "Couldn't mark the selected items as triaged"
+
+[could_not_restore_selected]
+note = "GNOME toast: restoring a selection from the Trash did not work"
+text = "Couldn't restore the selected items"
+
+[could_not_delete_selected]
+note = "GNOME toast: the library did not take the request to delete a selection of the Trash for good"
+text = "Couldn't delete the selected items"
+
+[could_not_undo]
+note = "GNOME toast: the Undo of an action on a selection did not work"
+text = "Couldn't undo that"
+
+[collection_changed]
+note = "GNOME toast: everything in a smart collection was to be acted on, and another device has changed the collection's query since"
+text = "This collection has changed. Select the items again."
+
+[too_many_selected]
+note = "GNOME toast: more items were picked by hand than one action can take; the number is the library's limit"
+args = { limit = "number" }
+text = "Too many items are selected. Use Select All, or select fewer than {limit}."
+
+[move_items_question]
+note = "GNOME dialog's heading before more items are moved to the Trash than can be undone"
+args = { count = "number" }
+one = "Move {count} item to Trash?"
+other = "Move {count} items to Trash?"
+label = true
+
+[triage_items_question]
+note = "GNOME dialog's heading before more items are marked as triaged than can be undone"
+args = { count = "number" }
+one = "Mark {count} item as triaged?"
+other = "Mark {count} items as triaged?"
+label = true
+
+[restore_items_question]
+note = "GNOME dialog's heading before more items are restored than can be undone"
+args = { count = "number" }
+one = "Restore {count} item?"
+other = "Restore {count} items?"
+label = true
+
+[too_many_to_undo_body]
+note = "GNOME dialog, under the heading that asks before acting on more items than can be undone"
+text = "This is too many items to undo at once. Each can still be changed back by hand."
+
+[permanently_delete_items]
+note = "GNOME dialog's heading before a selection of the Trash is deleted for good"
+args = { count = "number" }
+one = "Permanently delete {count} item?"
+other = "Permanently delete {count} items?"
+label = true
+
+[permanently_delete_items_body]
+note = "GNOME dialog, under the heading that asks whether to delete a selection for good"
+text = "They will be removed from the library with their files. This can't be undone."
 
 [tile_selected]
 note = "GNOME grid while selecting items, what a screen reader says of a tile that is selected"

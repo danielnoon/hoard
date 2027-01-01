@@ -162,8 +162,11 @@ screenshot:
 
 ## State
 
-Approved by the owner, 2026-12-31.
+Approved by the owner, 2026-12-31. Steps 1 to 8 and 10 are built and committed, with their
+tests. Departures so far: the file wait's toast is not one that "stays" (`Toasts::add_progress`),
+so that another toast does not take its Cancel away; and "everything" less some dims only in
+grids of the place it was taken from, since it holds every other item too.
 
 ## Next step
 
-The implementer begins at step 1.
+Step 9 (see it in the real app), then step 11 (documents).

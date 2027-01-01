@@ -13,11 +13,12 @@ use std::sync::Arc;
 use adw::prelude::*;
 use futures_channel::oneshot;
 use gtk::{gdk, glib};
-use hoard_core::grid::{GridState, SearchAnswer};
+use hoard_core::grid::{GridState, SearchAnswer, Selected};
 use hoard_core::shell::{Abilities, Place, ShellModel, StateError, TrashEmptying};
 
 use crate::pending;
 use crate::strings;
+use crate::toasts::Toasts;
 use crate::viewer::editing::ToastText;
 
 /// What is done to an item's state.
@@ -500,12 +501,106 @@ impl Leaving {
     }
 }
 
+/// What says which items a selection names.
+pub trait Holds {
+    fn holds_item(&self, id: &str) -> bool;
+}
+
+impl Holds for Arc<Selected> {
+    fn holds_item(&self, id: &str) -> bool {
+        self.holds(id.to_owned())
+    }
+}
+
+/// A selection whose action is sent: what the tiles of its items are dimmed by.
+#[derive(Clone)]
+pub struct SentSelection<T = Arc<Selected>> {
+    /// Higher for a later one.
+    pub serial: u64,
+    pub of: T,
+    pub change: Change,
+    /// The place of the grid it was taken from.
+    pub place: Place,
+    /// Whether it is everything in that grid, less some: then it holds items the grid
+    /// never had, those of other places among them.
+    pub everything: bool,
+}
+
+/// The selections on their way, and those done whose items' tiles may not be gone yet.
+#[derive(Clone)]
+pub struct Selections<T = Arc<Selected>>(Vec<(SentSelection<T>, Option<u64>)>);
+
+impl<T> Default for Selections<T> {
+    fn default() -> Selections<T> {
+        Selections(Vec::new())
+    }
+}
+
+impl<T: Holds + Clone> Selections<T> {
+    /// `Begun` adds it; `Done`, answered at the grid's `tiles_version`, keeps it until the
+    /// grid has caught up; `Failed`, which is also an answer of nothing changed, an Undo
+    /// and a delete for good the library has taken, forgets it.
+    pub fn stage(&mut self, sent: &SentSelection<T>, stage: Stage, tiles_version: u64) {
+        match stage {
+            Stage::Begun => self.0.push((sent.clone(), None)),
+            Stage::Done => {
+                for (held, answered) in &mut self.0 {
+                    if held.serial == sent.serial {
+                        *answered = Some(tiles_version);
+                    }
+                }
+            }
+            Stage::Failed => self.0.retain(|(held, _)| held.serial != sent.serial),
+        }
+    }
+
+    /// Keeps those on their way alone, for the pages made meanwhile to start from.
+    pub fn on_the_way(&mut self, sent: &SentSelection<T>, stage: Stage) {
+        match stage {
+            Stage::Begun => self.stage(sent, stage, 0),
+            Stage::Done | Stage::Failed => self.stage(sent, Stage::Failed, 0),
+        }
+    }
+
+    /// Whether the item `id` is on its way out of `run`, in a grid of `place`.
+    pub fn out(&self, run: Run, place: Place, id: &str) -> bool {
+        self.0.iter().any(|(sent, _)| {
+            leaves(run, sent.change)
+                && (!sent.everything || sent.place == place)
+                && sent.of.holds_item(id)
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Forgets the answered ones the grid has caught up with: a selection picked by hand
+    /// when no tile shown is held by it, and everything at a later `tiles_version` than
+    /// that of its answer, since it holds items added later too.
+    pub fn prune(&mut self, tiles_version: u64, shows_held: impl Fn(&T) -> bool) {
+        self.0.retain(|(sent, answered)| match answered {
+            None => true,
+            Some(at) if sent.everything => tiles_version <= *at,
+            Some(_) => shows_held(&sent.of),
+        });
+    }
+
+    /// Forgets the answered ones: the person reads the place again.
+    pub fn forget_answered(&mut self) {
+        self.0.retain(|(_, answered)| answered.is_none());
+    }
+}
+
 /// What a grid dims: the run of the tiles it shows, and what was done to their items.
 /// The page and its tiles share it.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Dimming {
     pub run: Cell<Run>,
+    /// The place of the grid.
+    pub place: Cell<Option<Place>>,
     pub leaving: RefCell<Leaving>,
+    pub selections: RefCell<Selections>,
     /// Whether the page has shown an item's tile.
     read: Cell<bool>,
 }
@@ -514,18 +609,35 @@ impl Dimming {
     /// Forgets the answered ids that no tile shows any more (`Leaving::prune`), once the
     /// page has shown an item's tile: until then its first read, which may be from before
     /// the change, is still to come.
-    pub fn prune(&self, shows_item: impl Fn() -> bool, still_shown: impl Fn(&str) -> bool) {
+    pub fn prune(
+        &self,
+        shows_item: impl Fn() -> bool,
+        still_shown: impl Fn(&str) -> bool,
+        tiles_version: u64,
+        shows_held: impl Fn(&Arc<Selected>) -> bool,
+    ) {
         if !self.read.get() {
             self.read.set(shows_item());
         }
         // With none on its way, the tiles are not looked through.
-        if self.read.get() && !self.leaving.borrow().is_empty() {
-            self.leaving.borrow_mut().prune(still_shown);
+        if self.read.get() {
+            if !self.leaving.borrow().is_empty() {
+                self.leaving.borrow_mut().prune(still_shown);
+            }
+            if !self.selections.borrow().is_empty() {
+                self.selections
+                    .borrow_mut()
+                    .prune(tiles_version, shows_held);
+            }
         }
     }
 
     pub fn dims(&self, id: &str) -> bool {
         self.leaving.borrow().out(self.run.get(), id)
+            || self
+                .place
+                .get()
+                .is_some_and(|place| self.selections.borrow().out(self.run.get(), place, id))
     }
 }
 
@@ -629,7 +741,7 @@ pub type OnStage = Box<dyn Fn(&Command, Stage)>;
 /// The window's actions on an item's state.
 pub struct ItemStates {
     shell: Arc<ShellModel>,
-    toasts: adw::ToastOverlay,
+    toasts: Rc<Toasts>,
     /// The toast of the last action or failure.
     toast: RefCell<Option<adw::Toast>>,
     /// The item and the change the toast says were done, while it is one that does.
@@ -641,6 +753,8 @@ pub struct ItemStates {
     /// What the shell last said of emptying the Trash.
     emptying: Cell<TrashEmptying>,
     on_stage: OnStage,
+    /// The toast of the last move to the Trash, whose Undo a delete for good takes away.
+    moved: RefCell<Option<adw::Toast>>,
     /// What the toast says failed, while a newer happening can put it out of date.
     failure: RefCell<Option<Failure>>,
     /// Called as each question closes.
@@ -650,7 +764,7 @@ pub struct ItemStates {
 impl ItemStates {
     pub fn new(
         shell: Arc<ShellModel>,
-        toasts: adw::ToastOverlay,
+        toasts: Rc<Toasts>,
         on_stage: OnStage,
         on_question_closed: Box<dyn Fn()>,
     ) -> Rc<ItemStates> {
@@ -663,6 +777,7 @@ impl ItemStates {
             asking: Cell::new(false),
             emptying: Cell::new(TrashEmptying::No),
             on_stage,
+            moved: RefCell::new(None),
             failure: RefCell::new(None),
             on_question_closed,
         })
@@ -698,7 +813,11 @@ impl ItemStates {
                     }
                 });
             }
-            self.show(toast, Some((subject.id.clone(), change)));
+            if change == Change::Trash {
+                self.note_moved(toast.clone());
+            }
+            let undo = change.undo().is_some();
+            self.show(toast, Some((subject.id.clone(), change)), undo);
         }
         let this = self.clone();
         self.send(change, subject.clone(), async move |result| {
@@ -723,19 +842,24 @@ impl ItemStates {
     /// with that subject, whose id is taken now and not looked up again.
     pub fn ask_delete(self: &Rc<Self>, subject: Subject, then: impl FnOnce(Subject) + 'static) {
         let question = delete_question(subject.name.as_deref());
-        self.ask(question, move |_| then(subject), || {});
+        let appearance = adw::ResponseAppearance::Destructive;
+        self.ask(question, appearance, move |_| then(subject), || {});
     }
 
     /// Asks whether to empty the Trash, and on "Empty Trash" alone does. `closed` is
     /// called once the question has closed, however it was answered.
     pub fn ask_empty_trash(self: &Rc<Self>, closed: impl Fn() + 'static) {
-        self.ask(empty_trash_question(), |this| this.empty_trash(), closed);
+        let appearance = adw::ResponseAppearance::Destructive;
+        let confirmed = |this: &Rc<ItemStates>| this.empty_trash();
+        self.ask(empty_trash_question(), appearance, confirmed, closed);
     }
 
-    /// Presents `question` over the window, unless one is open already.
-    fn ask(
+    /// Presents `question` over the window, unless one is open already, with its other
+    /// response as `appearance`.
+    pub(crate) fn ask(
         self: &Rc<Self>,
         question: Question,
+        appearance: adw::ResponseAppearance,
         confirmed: impl FnOnce(&Rc<Self>) + 'static,
         closed: impl Fn() + 'static,
     ) {
@@ -747,7 +871,7 @@ impl ItemStates {
             (RESPONSES.cancel, strings::cancel()),
             (RESPONSES.confirm, question.confirm),
         ]);
-        dialog.set_response_appearance(RESPONSES.confirm, adw::ResponseAppearance::Destructive);
+        dialog.set_response_appearance(RESPONSES.confirm, appearance);
         // Enter and Escape give nothing up.
         dialog.set_default_response(Some(RESPONSES.default));
         dialog.set_close_response(RESPONSES.close);
@@ -765,6 +889,7 @@ impl ItemStates {
         });
         let keys = self
             .toasts
+            .overlay()
             .root()
             .and_downcast::<gtk::Window>()
             .map(|window| (guard_focus(&dialog, &window), window));
@@ -783,7 +908,7 @@ impl ItemStates {
                 closed();
             }
         });
-        dialog.present(Some(&self.toasts));
+        dialog.present(Some(self.toasts.overlay()));
     }
 
     /// Asks the library to empty the Trash, counted for quitting until it has taken the
@@ -838,7 +963,7 @@ impl ItemStates {
             let name = subject.name.as_deref();
             if let Some(text) = undo_failure(&error, change, name, carried_out) {
                 let again = Rc::downgrade(&this);
-                this.failed(text, None, move || {
+                this.failed_undo(text, move || {
                     if let Some(this) = again.upgrade() {
                         this.undo(change, subject.clone(), None);
                     }
@@ -904,30 +1029,57 @@ impl ItemStates {
         failure: Option<Failure>,
         again: impl Fn() + 'static,
     ) {
-        let toast = toast(&text.text);
-        if text.retry {
-            toast.set_button_label(Some(strings::try_again()));
-            toast.connect_button_clicked(move |_| again());
-        }
-        self.show(toast, None);
+        self.show(failure_with_retry(&text, again), None, false);
         *self.failure.borrow_mut() = failure;
     }
 
+    /// An Undo's failure: Ctrl+Z presses its Try Again.
+    fn failed_undo(self: &Rc<Self>, text: ToastText, again: impl Fn() + 'static) {
+        self.show(failure_with_retry(&text, again), None, text.retry);
+    }
+
+    /// `toast` says something was moved to the Trash.
+    pub(crate) fn note_moved(&self, toast: adw::Toast) {
+        *self.moved.borrow_mut() = Some(toast);
+    }
+
+    /// Takes down the toast of the last move to the Trash, if it still shows.
+    pub(crate) fn drop_move_toast(&self) {
+        let moved = self.moved.take();
+        if let Some(toast) = moved {
+            toast.dismiss();
+        }
+    }
+
     /// Shows `toast` at once, in place of the one before; `said` is what it says was
-    /// done.
-    fn show(&self, toast: adw::Toast, said: Option<(String, Change)>) {
+    /// done, and Ctrl+Z presses its button when `undo`.
+    pub(crate) fn show(&self, toast: adw::Toast, said: Option<(String, Change)>, undo: bool) {
         *self.said.borrow_mut() = said;
         self.failure.take();
         let before = self.toast.borrow_mut().replace(toast.clone());
         if let Some(before) = before {
             before.dismiss();
         }
-        self.toasts.add_toast(toast);
+        if undo {
+            self.toasts.add_with_undo(toast);
+        } else {
+            self.toasts.add(toast);
+        }
     }
 }
 
-/// A toast of `text`, which is not markup.
-fn toast(text: &str) -> adw::Toast {
+/// A failure's toast, with Try Again where it can help.
+fn failure_with_retry(text: &ToastText, again: impl Fn() + 'static) -> adw::Toast {
+    let toast = toast(&text.text);
+    if text.retry {
+        toast.set_button_label(Some(strings::try_again()));
+        toast.connect_button_clicked(move |_| again());
+    }
+    toast
+}
+
+/// A toast of `text`, which is not markup, shown ahead of any that wait.
+pub(crate) fn toast(text: &str) -> adw::Toast {
     adw::Toast::builder()
         .use_markup(false)
         .title(text)
@@ -1445,12 +1597,12 @@ mod tests {
         page.leaving.replace(record.clone());
         page.leaving.borrow_mut().stage(&command(1, Trash), Done);
         // Nothing read: the first read may be from before the change.
-        page.prune(|| false, |_| false);
+        page.prune(|| false, |_| false, 0, |_| false);
         assert!(page.dims("a"));
-        page.prune(|| true, |id| id == "a");
+        page.prune(|| true, |id| id == "a", 0, |_| false);
         assert!(page.dims("a"));
         // Once it has shown an item, though it shows none now.
-        page.prune(|| false, |_| false);
+        page.prune(|| false, |_| false, 0, |_| false);
         assert!(!page.dims("a"));
     }
 
@@ -1618,5 +1770,101 @@ mod tests {
         assert_eq!(next_position(0, 1, left(&[0])), None);
         assert_eq!(next_position(1, 3, left(&[0, 1, 2])), None);
         assert_eq!(next_position(0, 0, left(&[])), None);
+    }
+    /// A selection naming the ids in `.0`, or everything but them.
+    #[derive(Clone)]
+    struct Names(Vec<&'static str>, bool);
+
+    impl Holds for Names {
+        fn holds_item(&self, id: &str) -> bool {
+            self.0.contains(&id) != self.1
+        }
+    }
+
+    fn sent(serial: u64, of: Names, change: Change) -> SentSelection<Names> {
+        let everything = of.1;
+        SentSelection {
+            serial,
+            of,
+            change,
+            place: Place::All,
+            everything,
+        }
+    }
+
+    /// By hand and everything less some: each dims `a` and not `b`.
+    fn selections() -> [Names; 2] {
+        [Names(vec!["a"], false), Names(vec!["b"], true)]
+    }
+
+    #[test]
+    fn the_tiles_of_a_selection_dim_from_its_action_until_it_fails_or_is_undone() {
+        for of in selections() {
+            let move_out = sent(1, of, Change::Trash);
+            let mut dimmed = Selections::default();
+            assert!(!dimmed.out(Run::Elsewhere, Place::All, "a"));
+            dimmed.stage(&move_out, Begun, 3);
+            assert!(dimmed.out(Run::Elsewhere, Place::All, "a"));
+            assert!(!dimmed.out(Run::Elsewhere, Place::All, "b"));
+            // A failure, an answer of nothing changed and an Undo are the same to it.
+            dimmed.stage(&move_out, Failed, 3);
+            assert!(dimmed.is_empty());
+            // A change that keeps the item in the run dims nothing.
+            let mut kept = Selections::default();
+            kept.stage(&sent(2, move_out.of.clone(), Change::Triage), Begun, 3);
+            assert!(!kept.out(Run::Elsewhere, Place::All, "a"));
+            assert!(kept.out(Run::Inbox, Place::All, "a"));
+            // A delete for good takes its items out of the Trash.
+            let mut deleted = Selections::default();
+            deleted.stage(&sent(3, move_out.of, Change::DeleteForGood), Begun, 3);
+            assert!(deleted.out(Run::Trash, Place::All, "a"));
+        }
+    }
+
+    #[test]
+    fn an_answered_selection_stays_dimmed_until_the_reload() {
+        let [by_hand, everything] = selections();
+        let mut dimmed = Selections::default();
+        let action = sent(1, by_hand, Change::Trash);
+        dimmed.stage(&action, Begun, 3);
+        dimmed.prune(9, |_| false);
+        assert!(!dimmed.is_empty(), "not answered");
+        dimmed.stage(&action, Done, 3);
+        dimmed.prune(3, |_| true);
+        assert!(dimmed.out(Run::Elsewhere, Place::All, "a"));
+        // Picked by hand: once no tile shown is held by it.
+        dimmed.prune(3, |_| false);
+        assert!(dimmed.is_empty());
+
+        // Everything holds items added later too: once the grid has read again.
+        let action = sent(2, everything, Change::Trash);
+        dimmed.stage(&action, Begun, 3);
+        dimmed.stage(&action, Done, 3);
+        dimmed.prune(3, |_| false);
+        assert!(dimmed.out(Run::Elsewhere, Place::All, "a"));
+        // Nor in the grid of another place, which it does not name.
+        assert!(!dimmed.out(Run::Elsewhere, Place::Inbox, "a"));
+        dimmed.prune(4, |_| true);
+        assert!(dimmed.is_empty());
+    }
+
+    #[test]
+    fn a_page_made_meanwhile_starts_with_the_selections_not_answered() {
+        let [by_hand, everything] = selections();
+        let (first, second) = (
+            sent(1, by_hand, Change::Trash),
+            sent(2, everything, Change::Trash),
+        );
+        let mut held = Selections::default();
+        held.on_the_way(&first, Begun);
+        held.on_the_way(&second, Begun);
+        held.on_the_way(&first, Done);
+        held.on_the_way(&second, Failed);
+        assert!(held.is_empty());
+        // And the person's own reload forgets the answered.
+        held.stage(&first, Begun, 0);
+        held.stage(&first, Done, 0);
+        held.forget_answered();
+        assert!(held.is_empty());
     }
 }

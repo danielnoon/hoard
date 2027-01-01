@@ -41,8 +41,8 @@ pub fn trash_end(emptying: &TrashEmptying, abilities: Abilities, empty: bool) ->
     match *emptying {
         TrashEmptying::Running { done, total } if abilities.see_trash => {
             End::Progress(total.map_or_else(
-                || strings::emptying().to_owned(),
-                |total| strings::emptying_count(done, total),
+                || strings::deleting().to_owned(),
+                |total| strings::deleting_count(done, total),
             ))
         }
         TrashEmptying::No | TrashEmptying::Failed if abilities.delete_for_good && !empty => {
@@ -728,11 +728,11 @@ mod tests {
             for empty in [false, true] {
                 assert_eq!(
                     trash_end(&counting, abilities, empty),
-                    End::Progress("Emptying…".to_owned())
+                    End::Progress("Deleting…".to_owned())
                 );
                 assert_eq!(
                     trash_end(&counted, abilities, empty),
-                    End::Progress("Emptying… 500 of 2140".to_owned())
+                    End::Progress("Deleting… 500 of 2140".to_owned())
                 );
             }
         }

@@ -55,6 +55,15 @@ mod item_actions;
 // Moving an item to the Trash and marking one triaged.
 mod item_states;
 
+/// The same for a selection.
+mod selection_actions;
+
+/// The bar under the grid while items are selected.
+mod action_bar;
+
+/// The window's toasts.
+mod toasts;
+
 /// An item's original, fetched into the app's cache.
 mod originals;
 

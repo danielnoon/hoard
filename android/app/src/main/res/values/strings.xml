@@ -1318,14 +1318,14 @@
     <string name="empty_the_trash_question">Empty the Trash?</string>
     <!-- GNOME dialog, under "Empty the Trash?" -->
     <string name="empty_the_trash_body">Every item in the Trash will be permanently deleted with its files. This can\'t be undone.</string>
-    <!-- GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet -->
-    <string name="emptying">Emptying…</string>
-    <!-- GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many -->
-    <string name="emptying_count">Emptying… %1$d of %2$d</string>
+    <!-- GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted and nothing is counted yet -->
+    <string name="deleting">Deleting…</string>
+    <!-- GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted: how many are, of how many -->
+    <string name="deleting_count">Deleting… %1$d of %2$d</string>
     <!-- GNOME toast: the library did not take the request to empty the Trash -->
     <string name="could_not_empty_trash">Couldn\'t empty the Trash</string>
-    <!-- GNOME toast: emptying the Trash began and then failed -->
-    <string name="trash_not_emptied">The Trash could not be emptied completely</string>
+    <!-- GNOME toast: deleting items of the Trash, or emptying it, began and then failed -->
+    <string name="trash_not_emptied">Some items in the Trash could not be deleted</string>
     <!-- GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it -->
     <string name="can_no_longer_delete">You can no longer delete items permanently</string>
     <!-- GNOME viewer, the title of the page where the media would be, for an item that is in the Trash -->
@@ -1378,6 +1378,61 @@
     <string name="select_all">Select all</string>
     <!-- GNOME header while selecting items, its title: how many are selected, one or more -->
     <string name="selected_count">%1$d selected</string>
+    <!-- GNOME toast after a selection was moved to the Trash: how many the library moved -->
+    <plurals name="items_moved_to_trash">
+        <item quantity="one">%1$d item moved to Trash</item>
+        <item quantity="other">%1$d items moved to Trash</item>
+    </plurals>
+    <!-- GNOME toast after a selection was marked as triaged: how many the library marked -->
+    <plurals name="items_marked_triaged">
+        <item quantity="one">%1$d item marked as triaged</item>
+        <item quantity="other">%1$d items marked as triaged</item>
+    </plurals>
+    <!-- GNOME toast after a selection was restored from the Trash: how many the library restored -->
+    <plurals name="items_restored">
+        <item quantity="one">%1$d item restored</item>
+        <item quantity="other">%1$d items restored</item>
+    </plurals>
+    <!-- GNOME toast after an action on a selection, or its Undo, that the library had nothing to change by -->
+    <string name="no_items_changed">No items were changed</string>
+    <!-- GNOME toast: moving a selection to the Trash did not work -->
+    <string name="could_not_trash_selected">Couldn\'t move the selected items to the Trash</string>
+    <!-- GNOME toast: marking a selection as triaged did not work -->
+    <string name="could_not_triage_selected">Couldn\'t mark the selected items as triaged</string>
+    <!-- GNOME toast: restoring a selection from the Trash did not work -->
+    <string name="could_not_restore_selected">Couldn\'t restore the selected items</string>
+    <!-- GNOME toast: the library did not take the request to delete a selection of the Trash for good -->
+    <string name="could_not_delete_selected">Couldn\'t delete the selected items</string>
+    <!-- GNOME toast: the Undo of an action on a selection did not work -->
+    <string name="could_not_undo">Couldn\'t undo that</string>
+    <!-- GNOME toast: everything in a smart collection was to be acted on, and another device has changed the collection's query since -->
+    <string name="collection_changed">This collection has changed. Select the items again.</string>
+    <!-- GNOME toast: more items were picked by hand than one action can take; the number is the library's limit -->
+    <string name="too_many_selected">Too many items are selected. Use Select All, or select fewer than %1$d.</string>
+    <!-- GNOME dialog's heading before more items are moved to the Trash than can be undone -->
+    <plurals name="move_items_question">
+        <item quantity="one">Move %1$d item to Trash?</item>
+        <item quantity="other">Move %1$d items to Trash?</item>
+    </plurals>
+    <!-- GNOME dialog's heading before more items are marked as triaged than can be undone -->
+    <plurals name="triage_items_question">
+        <item quantity="one">Mark %1$d item as triaged?</item>
+        <item quantity="other">Mark %1$d items as triaged?</item>
+    </plurals>
+    <!-- GNOME dialog's heading before more items are restored than can be undone -->
+    <plurals name="restore_items_question">
+        <item quantity="one">Restore %1$d item?</item>
+        <item quantity="other">Restore %1$d items?</item>
+    </plurals>
+    <!-- GNOME dialog, under the heading that asks before acting on more items than can be undone -->
+    <string name="too_many_to_undo_body">This is too many items to undo at once. Each can still be changed back by hand.</string>
+    <!-- GNOME dialog's heading before a selection of the Trash is deleted for good -->
+    <plurals name="permanently_delete_items">
+        <item quantity="one">Permanently delete %1$d item?</item>
+        <item quantity="other">Permanently delete %1$d items?</item>
+    </plurals>
+    <!-- GNOME dialog, under the heading that asks whether to delete a selection for good -->
+    <string name="permanently_delete_items_body">They will be removed from the library with their files. This can\'t be undone.</string>
     <!-- GNOME grid while selecting items, what a screen reader says of a tile that is selected -->
     <string name="tile_selected">Selected</string>
     <!-- GNOME grid while selecting items, what a screen reader says of a tile that is not selected -->

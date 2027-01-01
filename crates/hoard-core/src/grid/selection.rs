@@ -6,6 +6,8 @@
 //! of everything. Every call takes the next number of a sequence, and so does a range it
 //! asks for. An answer writes only the items named last before its range, so the order in
 //! which ranges answer does not matter. Positions here are those of the grid's items.
+//!
+//! In place of items a selection can hold collections, which [`collections`] keeps.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -21,12 +23,16 @@ use hoard_api::{
 use super::Inner;
 use super::data::{Data, PAGE, Step};
 use super::records::{
-    Run, SelectedSensitive, SelectionSize, SelectionState, SelectionSummaryState, Tile,
+    Run, SelectedSensitive, Selecting, SelectionSize, SelectionState, SelectionSummaryState, Tile,
 };
 use super::search::SearchRead;
 use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::shell::Place;
 use crate::states::StateError;
+
+mod collections;
+
+use collections::Collections;
 
 /// The most IDs one request answers.
 const RANGE_IDS: u64 = 10_000;
@@ -435,11 +441,16 @@ pub(super) struct Selection {
     order: u64,
     lost: bool,
     tally: Tally,
+    /// Held in place of items: while there is anything here, nothing else is selected.
+    collections: Collections,
 }
 
 impl Selection {
     fn is_empty(&self) -> bool {
-        !self.everything && self.tally.count == 0 && self.unread.is_empty()
+        !self.everything
+            && self.tally.count == 0
+            && self.unread.is_empty()
+            && self.collections.is_empty()
     }
 
     fn count(&self, total: u64) -> u64 {
@@ -568,6 +579,14 @@ impl Selection {
         changed
     }
 
+    /// Holds no item any more, nor waits for one.
+    fn drop_items(&mut self) {
+        self.everything = false;
+        self.named.clear();
+        self.unread.clear();
+        self.recount();
+    }
+
     /// An item has left the grid by this device's doing: it leaves the set, and no range
     /// asked for before brings it back. `at` is where the grid holds it.
     fn leave(&mut self, id: ItemId, at: Option<u64>) -> bool {
@@ -690,7 +709,12 @@ impl Selection {
         }
     }
 
-    fn state(&self, total: u64, version: u64, summary: SelectionSummaryState) -> SelectionState {
+    fn state(
+        &self,
+        (holds, total): (Selecting, u64),
+        version: u64,
+        summary: SelectionSummaryState,
+    ) -> SelectionState {
         let Tally {
             unread,
             sensitive,
@@ -699,9 +723,13 @@ impl Selection {
             ..
         } = self.tally;
         SelectionState {
-            count: self.count(total),
+            holds,
+            count: match holds {
+                Selecting::Collections => self.collections.count(),
+                _ => self.count(total),
+            },
             everything: self.everything,
-            reading: self.unread.iter().any(|range| !range.failed),
+            reading: self.unread.iter().any(|range| !range.failed) || self.collections.is_reading(),
             range_lost: self.lost,
             size: self.size(total),
             sensitive: if self.everything || unread + unknown > 0 || (sensitive > 0 && plain > 0) {
@@ -891,6 +919,9 @@ impl Data {
 
     /// Selects the tiles from `first` to `last`, or takes them out.
     pub(super) fn select(&mut self, first: u64, last: u64, selected: bool) {
+        if self.selecting() == Selecting::Collections {
+            return;
+        }
         self.begin_selecting();
         let (first, last) = (first.min(last), first.max(last));
         let Some((children, total)) = self.child_tiles().zip(self.items.total) else {
@@ -906,6 +937,9 @@ impl Data {
         let asked = self.range_over(span, &picked);
         let selection = self.selection.as_mut().expect("it was begun");
         let begun = asked.is_some();
+        if selected {
+            selection.collections = Collections::default();
+        }
         if selection.select(&picked, asked, selected) {
             self.selection_version += 1;
         }
@@ -955,8 +989,13 @@ impl Data {
     }
 
     pub(super) fn select_all(&mut self) {
+        if self.selects_all_collections() {
+            self.select_children(0, u64::MAX, true);
+            return;
+        }
         self.begin_selecting();
         let selection = self.selection.as_mut().expect("it was begun");
+        selection.collections = Collections::default();
         self.selection_version += u64::from(selection.select_all());
     }
 
@@ -1133,7 +1172,7 @@ impl Data {
         let total = self.library_total().unwrap_or(0);
         let version = self.selection_version;
         (self.selection.as_ref())
-            .map(|selection| selection.state(total, version, self.summary_state()))
+            .map(|s| s.state((self.selecting(), total), version, self.summary_state()))
     }
 
     /// Whether anything is selected, and no more than a request can name.

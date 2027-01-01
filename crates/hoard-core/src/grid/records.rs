@@ -436,14 +436,26 @@ pub struct GridState {
     pub unseen: bool,
 }
 
-/// What is selected in a grid, apart from which tiles.
+/// What a grid's selection holds: one kind, never both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Selecting {
+    Nothing,
+    Items,
+    Collections,
+}
+
+/// What is selected in a grid, apart from which tiles. `everything`, `size`, `sensitive` and
+/// `summary` are of items: for collections they are false, `Fits`, `None` and `None`.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SelectionState {
-    /// The items picked; or, with `everything`, the grid's count less those taken out.
+    /// What is selected, which `count` counts. `Nothing` while the count is 0.
+    pub holds: Selecting,
+    /// The collections picked; or the items picked; or, with `everything`, the grid's count
+    /// less those taken out.
     pub count: u64,
     /// Everything in the result is selected, less what was taken out again.
     pub everything: bool,
-    /// The items of a range made over tiles that are not loaded are still being read.
+    /// What is at the tiles of a range that were not loaded is still being read.
     pub reading: bool,
     /// A range could not be read as the person made it, and was given up. True until the
     /// next call that changes the selection.
@@ -452,7 +464,8 @@ pub struct SelectionState {
     pub size: SelectionSize,
     /// Whether the selected items are sensitive, as far as the grid knows.
     pub sensitive: SelectedSensitive,
-    /// Rises with every change of what is selected: a list asks `selected_in` again.
+    /// Rises with every change of what is selected: a list asks `selected_in` and
+    /// `selected_children_in` again.
     pub version: u64,
     /// What the items have in common, while [`GridModel::summarise_selection`] keeps it.
     ///

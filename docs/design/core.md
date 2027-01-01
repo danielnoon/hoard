@@ -727,7 +727,10 @@ pub struct GridState {
 }
 
 pub struct SelectionState {
-    /// The items picked; or, with `everything`, the grid's count less those taken out.
+    /// What is selected, which `count` counts. `Nothing` while the count is 0.
+    pub holds: Selecting,
+    /// The collections picked; or the items picked; or, with `everything`, the grid's
+    /// count less those taken out.
     pub count: u64,
     /// Everything in the result is selected, less what was taken out again.
     pub everything: bool,
@@ -779,7 +782,8 @@ impl GridModel {
     pub fn select(&self, first: u64, last: u64, selected: bool);
     /// Selects the tile if it is not selected, and takes it out if it is.
     pub fn toggle(&self, position: u64);
-    /// Selects everything in the result.
+    /// Selects everything in the result, or every collection among the children
+    /// ("A selection of collections", below).
     pub fn select_all(&self);
     /// The selected positions among `count` from `first`, as runs in order.
     pub fn selected_in(&self, first: u64, count: u64) -> Vec<Run>;
@@ -803,12 +807,13 @@ impl Selected {
 
 **How it is held.**
 
-1. **As items.** Either a set of item IDs, or "everything" with a set of IDs taken
-   out. Positions are how an app says what a person pointed at; nothing is kept as a
-   position but a range whose items are not yet known (rule 3). With each ID the core
-   also keeps the position its tile had when it was picked, which says in what order
-   [a slideshow](#a-slideshow) plays them, and until a range over tiles that are not
-   loaded has answered, which of them `count` is not to count twice, or not at all. The
+1. **As items**, or in their place as collections, which [A selection of
+   collections](#collections) says; these rules are of items. Either a set of item IDs, or
+   "everything" with a set of IDs taken out. Positions are how an app says what a person
+   pointed at; nothing is kept as a position but a range whose items are not yet known
+   (rule 3). With each ID the core also keeps the position its tile had when it was picked,
+   which says in what order [a slideshow](#a-slideshow) plays them, and until a range over
+   tiles that are not loaded has answered, which of them `count` is not to count twice, or not at all. The
    last call that names an item decides, whatever the order in which ranges answer. A call
    that can change nothing does nothing: one that takes tiles out with no item picked and
    no range held that may bring one, or selects them with "everything" and none taken out,
@@ -875,7 +880,8 @@ impl Selected {
 6. **`sensitive`** is `All` or `None` when the selection is a set of IDs each picked
    from a loaded tile, or whose tile has loaded since, and they agree, and
    `SomeOrUnknown` otherwise. A tile read again brings its item's value up to date.
-7. **It lasts** through a reload, whoever asked for it, a new order, and a viewer
+7. **It lasts**, whichever kind it holds, through a reload, whoever asked for it, a new
+   order, and a viewer
    opened and closed over the grid. It ends with `end_selecting`, with a new search
    text or scope, with the end of a search, and when the model is dropped. One begun while
    a new search's first read is out is of the items still shown, and ends when the
@@ -1150,10 +1156,9 @@ Built: `make_collection` and `collection_tree`, which the New Collection form, t
 chooser and the details' popover use, filing (`vm-filing`, `hoard_core::shell`), the
 order of items changed by hand (`vm-item-order`, `hoard_core::grid::placing`), and a
 collection's own commands and the order of a place's children (`vm-collections`, the same
-two): "Filing", "The viewer", "An order changed by hand" and "A collection's commands"
-below are as the code has them. **Not built:** the selection of collections. Its
-signatures are the design, and the slice that builds it may change their spelling, not
-what they hold.
+two), and the selection of collections (`vm-select-collections`,
+`hoard_core::grid::selection::collections`): what follows is as the code has it, but for
+what it says is not built.
 
 **Filing** is the `ShellModel`'s, for the reason a selection's commands are: a
 `Selected` outlives its grid, and a drag hands one back after the place has changed.
@@ -1268,6 +1273,7 @@ impl GridModel {
     /// The same for the collections among this place's children.
     pub async fn place_children(&self, collections: Vec<i64>, before: Option<u64>)
         -> Result<Arc<Moved>, CollectionError>;
+    /// The selected collections, or with none selected the one at `position`, one step.
     pub async fn step_children(&self, position: u64, step: Step)
         -> Result<(), CollectionError>;
 }
@@ -1316,14 +1322,18 @@ impl GridModel {
   `place_children` moves those named that are this place's children among themselves, and
   brings in those that are not, which show with the reload; `before` is the position of a
   child, which may be one of those moved. It is `PATCH /api/collections` with the place as
-  `parent`, `keep` and `before`. `step_children` moves the one child at `position`, which
-  is `keep` and `to`. The rules of the items' hold, for both lists: while any reorder is out
+  `parent`, `keep` and `before`. `step_children` moves the
+  selected collections, or with none selected the one child at `position`, which is `keep`
+  and `to`. The rules of the items' hold, for both lists: while any reorder is out
   the grid asks for no page of either and drops the answer to one asked for before. A
   refusal reloads the grid, though no tile was shown moved. With no answer the tiles go
   back and the grid says `may_have_changed`, in any order of its items.
   `Refused`, with nothing sent and no tile moved: a place that holds no collections (a tag
   or the top level of tags included), a smart collection, a search, and a position that is
-  an item or not loaded.
+  an item or not loaded. So is a step of the kind that is not selected: `step_items` while
+  collections are, `step_children` while items are (owner, 2027-01-01); and
+  `step_children` while the selection's `reading` is true, since what it holds is not
+  known yet.
 - `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
   selection of this grid, whose `before` may be one of the items moved, and `PATCH
   /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere, which
@@ -1425,26 +1435,45 @@ impl GridModel {
     pub fn select_children(&self, first: u64, last: u64, selected: bool);
     pub fn toggle_child(&self, position: u64);
     pub fn selected_children_in(&self, first: u64, count: u64) -> Vec<Run>;
-    /// The collections selected, in the grid's order.
+    /// The collections selected, in the grid's order. Those known so far while `reading`
+    /// is true: an app acts on them once it is false.
     pub fn selected_collections(&self) -> Vec<i64>;
 }
 ```
 
 - It is a set of collection IDs, of at most `hoard_api::SELECTION_IDS`: a range or
-  `select_all` that would pass it stops there. `holds` goes back to `Nothing` when the last thing
-  is taken out. `select_all` selects every collection among the children while
-  `holds` is `Collections`, or while it is `Nothing` in a place with no items; every
-  item otherwise.
-- Children that a range or `select_all` covers and that are not loaded are read
-  first, a page at a time, with `reading` true meanwhile. Nothing here is
-  "everything": the set is always the IDs.
-- A collection that leaves the children (deleted or moved, by any device) leaves the
-  selection when the children are read again. The rest of rule 7 holds: it lasts
-  through a reload and ends with a search and with the model.
+  `select_all` that would pass it stops there, with the first of its tiles in the grid's
+  order. `holds` goes back to `Nothing` when the last thing is taken out; the mode stays,
+  and either kind can be selected. `select_all` selects every collection among the children
+  while `holds` is `Collections`, or while it is `Nothing` in a place with children and no
+  items; every item otherwise. With each ID the core keeps the position its tile was last
+  seen at, for the order of `selected_collections` and so that `count` counts none twice.
+- **Tiles that are not loaded** and that a range or `select_all` covers are held as the
+  positions asked for, to be selected or taken out, and a later call takes its positions
+  from an earlier one. `reading` is true meanwhile, `count` counts those to be selected and
+  `selected_children_in` gives them. While a selection of collections is held the grid reads
+  every page of its children, after those shown and under the same limit of reads; each page
+  settles the positions asked for in it. Nothing here is "everything": the set is always
+  the IDs.
+- **Given up.** A reload, a new order, a reorder that moves the children's tiles or puts them
+  back, and a page that cannot be read give up every position still asked for, since it names
+  another tile by then or none: `range_lost` is true until the next change, and what was
+  loaded stays (owner, 2027-01-01). So does a page that answers another count of children
+  than the first of its generation, since its tiles may not be where the grid has them. What
+  is asked for during a reload stands if the first read finds as many children as before.
+  The next call reads a page that failed again.
+- **What left.** A collection that leaves the children (deleted or moved, by any device)
+  leaves the selection when the children are read again: once every page of a generation is
+  read, the IDs in none of them leave. None leaves while the pages do not add up to the count
+  of the first, as when another device moves children between two reads; the next reload
+  settles it.
+- The rest of rule 7 holds: it lasts through a reload, a new order and a viewer, and ends
+  with a search, with `end_selecting` and with the model.
 - `size`, `sensitive` and `summary` are of a selection of items; for collections they
-  are `Fits`, `None` and `None`.
-- Tags are never selected: `select_children` in a tag's grid, or at the top level of
-  tags, changes nothing.
+  are `Fits`, `None` and `None`, `everything` is false, and `selected()` is `None`.
+- Tags are never selected: `select_children` and `toggle_child` in a tag's grid, or at the
+  top level of tags, change nothing, nor do they in a search or a smart collection; they do
+  not begin the mode there.
 
 **In the developer client:** `hoard-dev items-file <into> <item>…` (with `--out-of` and
 `--before`) and `items-unfile <out-of> <item>…`, beside `collections-move`,

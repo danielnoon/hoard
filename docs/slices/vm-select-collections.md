@@ -15,32 +15,32 @@ selected among themselves, and stepped together.
 Pure, in `grid/selection/collections/tests.rs` on `Data`, unless it says `server`: those are in a
 new `tests/select_collections.rs`, against a real `hoard-server`.
 
-- [ ] `select_children` and `toggle_child` select and take out loaded folder tiles of
+- [x] `select_children` and `toggle_child` select and take out loaded folder tiles of
   collections, of any kind; `holds` is `Collections`, `count` counts them, `version` rises with
   each change and with no other call, and `selected_children_in` gives their runs. The items
   among the positions are passed over. (also server)
-- [ ] With items selected, `select_children` and `toggle_child` change nothing; with collections
+- [x] With items selected, `select_children` and `toggle_child` change nothing; with collections
   selected, `select` and `toggle` change nothing. When the last thing selected is taken out,
   `holds` is `Nothing`, the mode stays, and either kind can be selected.
-- [ ] `select_all` selects every collection among the children while `holds` is `Collections`, and
+- [x] `select_all` selects every collection among the children while `holds` is `Collections`, and
   while it is `Nothing` in a place with children and no items; every item otherwise.
-- [ ] Of a place with more children than one page, a range and `select_all` over tiles not
+- [x] Of a place with more children than one page, a range and `select_all` over tiles not
   loaded read them, with `reading` true and the positions counted and given meanwhile; then
   exactly the collections at those positions are selected, a later call deciding for any
   position both name. (also server)
-- [ ] A reload, a new order, a reorder of the children, or a page that cannot be read, while such
+- [x] A reload, a new order, a reorder of the children, or a page that cannot be read, while such
   tiles are out, gives up those not yet read: `range_lost` is true, what was loaded stays.
-- [ ] `selected_collections` answers the IDs in the grid's order, after a reorder too.
-- [ ] A selection of collections lasts through a reload, a new order and a viewer, and ends with
+- [x] `selected_collections` answers the IDs in the grid's order, after a reorder too.
+- [x] A selection of collections lasts through a reload, a new order and a viewer, and ends with
   a search and with `end_selecting`. A collection deleted or moved away, by this device or
   another, leaves it once the children are read again; one that stays, on any page, does not.
   (also server)
-- [ ] A range or `select_all` that would pass `hoard_api::SELECTION_IDS` stops there.
-- [ ] `size`, `sensitive` and `summary` are `Fits`, `None` and `None` for collections, `everything`
+- [x] A range or `select_all` that would pass `hoard_api::SELECTION_IDS` stops there.
+- [x] `size`, `sensitive` and `summary` are `Fits`, `None` and `None` for collections, `everything`
   is false, `selected()` is `None`, and nothing is read for a summary.
-- [ ] `select_children` and `toggle_child` change nothing, the mode included, in a tag's grid, at
+- [x] `select_children` and `toggle_child` change nothing, the mode included, in a tag's grid, at
   the top level of tags, and in a search.
-- [ ] `step_children` moves the selected collections, side by side, as it moves one; shown at the
+- [x] `step_children` moves the selected collections, side by side, as it moves one; shown at the
   call for each `Step`; `Earlier` with the first of them first changes nothing. `step_items` with
   collections selected, and `step_children` with items selected, is `Refused` with nothing
   sent. (server)
@@ -94,8 +94,17 @@ new `tests/select_collections.rs`, against a real `hoard-server`.
 
 ## State
 
-Approved by the owner, 2027-01-01. Not begun.
+Built, 2027-01-01: the core, its tests and the design files. The tests of `hoard-core` named
+by the checks pass on this machine; the full check is CI's.
+
+Settled while building, for the review:
+
+- `step_children` is `Refused` while `reading` is true: what it would move is not known.
+- A page of children that answers another count than the first read, and a reload's first read
+  that finds another count, give up the positions asked for too: they may name other tiles.
+- A range stops at the most a request can name by the order of its positions, whichever end
+  it was made from.
 
 ## Next step
 
-The implementer begins with step 1 of the plan.
+The orchestrator pushes, reads CI's run and has the slice reviewed.

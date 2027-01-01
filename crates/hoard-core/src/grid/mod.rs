@@ -41,12 +41,12 @@ mod selection;
 mod summary;
 
 use data::{Data, Forget, Job, ListKind, Notice, PAGE, Reaction, react_to_reset, same_tiles};
-use placing::{Ended, refused};
+use placing::{Ended, refused, unarranged};
 pub use records::{
     ChildKind, EmptyKind, GridChild, GridError, GridFailure, GridItem, GridOrder, GridSearch,
     GridState, GridStatus, Held, ItemKind, PathStep, RecentSearch, Run, SearchAnswer, SearchView,
-    SelectedSensitive, SelectionSize, SelectionState, SelectionSummary, SelectionSummaryState,
-    SortField, SortKind, SortValue, Step, SummaryField, Thumbnails, Tile,
+    SelectedSensitive, Selecting, SelectionSize, SelectionState, SelectionSummary,
+    SelectionSummaryState, SortField, SortKind, SortValue, Step, SummaryField, Thumbnails, Tile,
 };
 use search::{MAX_QUERY, SearchJob, SearchOutcome, SearchRead};
 pub use selection::Selected;
@@ -655,6 +655,9 @@ impl Inner {
         let place = self.place();
         self.mutate(|data| {
             let collection = data.placeable()?;
+            if data.selecting() == Selecting::Collections {
+                return Err(refused("collections are selected"));
+            }
             if data.selects_everything() {
                 return Err(refused("everything is selected"));
             }
@@ -737,16 +740,28 @@ impl Inner {
     ) -> Result<states::Answer<Moved, CollectionError>, CollectionError> {
         self.mutate(|data| {
             let parent = data.arrangeable()?;
-            let collection = data.child_at(position)?;
-            let target = data.step_target(ListKind::Children, &[position], true, step);
+            let (collections, moved) = match data.selecting() {
+                Selecting::Items => return Err(unarranged("items are selected")),
+                Selecting::Collections if data.is_reading_collections() => {
+                    return Err(unarranged("the selection is still being read"));
+                }
+                Selecting::Collections => {
+                    let selected = data.selected_collections();
+                    let moved = data.loaded_children(&selected);
+                    (selected, moved)
+                }
+                Selecting::Nothing => (vec![data.child_at(position)?], vec![position]),
+            };
+            let all = moved.len() == collections.len();
+            let target = data.step_target(ListKind::Children, &moved, all, step);
             let request = CollectionsMove {
-                collections: Some(vec![CollectionId(collection)]),
+                collections: Some(collections.into_iter().map(CollectionId).collect()),
                 parent: Some(parent.map(CollectionId)),
                 keep: true,
                 to: Some(step.into()),
                 ..CollectionsMove::default()
             };
-            Ok(self.arrange(data, (&[position], target), request))
+            Ok(self.arrange(data, (&moved, target), request))
         })
     }
 
@@ -1267,6 +1282,13 @@ impl Data {
             ListKind::Items => self.library_total(),
         };
         let mut changed = false;
+        if first_read
+            && kind == ListKind::Children
+            && expected.is_some_and(|expected| expected != answer.total)
+        {
+            // Those asked for since the generation began were of another list.
+            self.give_up_children();
+        }
         if first_read {
             let departed = match kind {
                 ListKind::Children => 0,
@@ -1295,6 +1317,7 @@ impl Data {
         } else if expected != Some(answer.total) {
             // The place changed under the snapshot: what is on screen stays.
             self.state.may_have_changed = true;
+            self.list_mut(kind).shifted = true;
         }
         let tiles = match kind {
             ListKind::Children => answer.tiles,
@@ -1603,7 +1626,8 @@ impl GridModel {
 
     /// Selects the tiles from `first` to `last`, or takes them out, beginning a selection
     /// if there is none. Positions are the grid's own; folder tiles among them are passed
-    /// over. The items of tiles that are not loaded are read.
+    /// over. The items of tiles that are not loaded are read. Changes nothing while
+    /// collections are selected.
     pub fn select(&self, first: u64, last: u64, selected: bool) {
         self.inner.mutate(|data| data.select(first, last, selected));
     }
@@ -1613,7 +1637,9 @@ impl GridModel {
         self.inner.mutate(|data| data.toggle(position));
     }
 
-    /// Selects everything in the result.
+    /// Selects every collection among the children while collections are selected, or while
+    /// nothing is in a place that has children and no items; otherwise every item in the
+    /// result.
     pub fn select_all(&self) {
         self.inner.mutate(Data::select_all);
     }
@@ -1625,7 +1651,35 @@ impl GridModel {
         data.selected_in(first, count)
     }
 
-    /// The selection as it stands, to act on. `None` with nothing selected.
+    /// As `select`, over the folder tiles of a place's child collections; the items among the
+    /// positions are passed over. Those not loaded are read. At most
+    /// `hoard_api::SELECTION_IDS` are selected, the first of them. Changes nothing while items
+    /// are selected, where the children are tags, and in a search.
+    pub fn select_children(&self, first: u64, last: u64, selected: bool) {
+        (self.inner).mutate(|data| data.select_children(first, last, selected));
+    }
+
+    /// Selects the folder tile if it is not selected, and takes it out if it is, as
+    /// `select_children` does.
+    pub fn toggle_child(&self, position: u64) {
+        self.inner.mutate(|data| data.toggle_child(position));
+    }
+
+    /// The positions of the selected folder tiles among `count` from `first`, as runs in
+    /// order, from what the grid holds.
+    pub fn selected_children_in(&self, first: u64, count: u64) -> Vec<Run> {
+        let data = self.inner.data.lock().expect("grid lock");
+        data.selected_children_in(first, count)
+    }
+
+    /// The collections selected, in the grid's order. While the selection's `reading` is true
+    /// they are those known so far: act on them once it is false.
+    pub fn selected_collections(&self) -> Vec<i64> {
+        let data = self.inner.data.lock().expect("grid lock");
+        data.selected_collections()
+    }
+
+    /// The items selected, as they stand, to act on. `None` with none selected.
     pub fn selected(&self) -> Option<Arc<Selected>> {
         let names = self.inner.data.lock().expect("grid lock").selected()?;
         let place = self.inner.place();
@@ -1650,7 +1704,7 @@ impl GridModel {
 
     /// Moves the selected items, or with none selected the item at `position`, one step in
     /// the collection's own order, as `place_items` does. A step with nowhere to go changes
-    /// nothing.
+    /// nothing. `Refused` while collections are selected.
     pub async fn step_items(&self, position: u64, step: Step) -> Result<(), FilingError> {
         let wait = self.inner.step_items(position, step)?;
         answer_of(wait).await.map(|_| ())
@@ -1670,8 +1724,10 @@ impl GridModel {
         Ok(Arc::new(answer_of(wait).await?))
     }
 
-    /// Moves the child collection at `position` one step among its siblings, as
-    /// `place_children` does. A step with nowhere to go changes nothing.
+    /// Moves the selected collections, side by side, or with none selected the child
+    /// collection at `position`, one step among their siblings, as `place_children` does. A
+    /// step with nowhere to go changes nothing. `Refused` while items are selected, and while
+    /// the selection's `reading` is true.
     pub async fn step_children(&self, position: u64, step: Step) -> Result<(), CollectionError> {
         let wait = self.inner.step_children(position, step)?;
         answer_of(wait).await.map(|_| ())

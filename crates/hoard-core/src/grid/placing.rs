@@ -3,7 +3,7 @@
 //! has answered
 //! (docs/design/core.md, "Collections", "An order changed by hand").
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use hoard_api::ItemId;
 
@@ -88,8 +88,15 @@ impl<'a> Moving<'a> {
 /// none moved.
 #[derive(Debug, Default)]
 struct Before {
-    children: Option<BTreeMap<u32, Loaded>>,
+    children: Option<ChildrenBefore>,
     items: Option<ItemsBefore>,
+}
+
+#[derive(Debug)]
+struct ChildrenBefore {
+    pages: BTreeMap<u32, Loaded>,
+    /// Where the tile of each selected collection was last seen.
+    selected: HashMap<i64, u64>,
 }
 
 #[derive(Debug)]
@@ -143,7 +150,7 @@ impl Placing {
     /// Items changed: the children kept to be put back are to be read again too.
     pub(super) fn recounted(&mut self) {
         let children = (self.before.iter_mut()).flat_map(|before| &mut before.children);
-        for loaded in children.flat_map(BTreeMap::values_mut) {
+        for loaded in children.flat_map(|children| children.pages.values_mut()) {
             loaded.fresh = false;
         }
     }
@@ -165,7 +172,7 @@ pub(super) enum Ended {
     Reload,
 }
 
-fn unarranged(detail: &str) -> CollectionError {
+pub(super) fn unarranged(detail: &str) -> CollectionError {
     CollectionError::Refused {
         detail: detail.to_owned(),
     }
@@ -270,13 +277,14 @@ impl Data {
         };
         let pages = self.list_mut(kind).pages.clone();
         let asked_of = self.asked_of.clone();
+        let selected = self.places_of_selected();
         if !self.show_moved(kind, moved, target) {
             return;
         }
         let before = self.placing.before.get_or_insert_default();
         match kind {
             ListKind::Children => {
-                before.children.get_or_insert(pages);
+                (before.children).get_or_insert(ChildrenBefore { pages, selected });
             }
             ListKind::Items => {
                 (before.items).get_or_insert(ItemsBefore { pages, asked_of });
@@ -295,6 +303,9 @@ impl Data {
         }
         let list = self.list_mut(kind);
         list.pages = moving.pages(&list.pages, list.total.unwrap_or(0));
+        if kind == ListKind::Children {
+            self.children_moved(|_, at| moving.end_of(at));
+        }
         self.state.tiles_version += 1;
         true
     }
@@ -376,7 +387,8 @@ impl Data {
             return;
         };
         if let Some(children) = before.children {
-            self.children.pages = children;
+            self.children.pages = children.pages;
+            self.children_moved(|id, at| children.selected.get(&id).copied().unwrap_or(at));
         }
         if let Some(mut items) = before.items {
             if watched {

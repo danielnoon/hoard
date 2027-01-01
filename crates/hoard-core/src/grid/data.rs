@@ -64,6 +64,9 @@ pub(super) struct List {
     pub in_flight: BTreeSet<u32>,
     /// Asked for and not answered, until the next `show`.
     pub failed: BTreeMap<u32, GridFailure>,
+    /// A later read of this generation answered another count than the first: its tiles may
+    /// not be where the first had them.
+    pub shifted: bool,
 }
 
 impl List {
@@ -356,6 +359,7 @@ impl Data {
     /// unless `keep_tiles` is false, which clears the tiles.
     pub(super) fn begin_generation(&mut self, keep_tiles: bool) {
         self.keep_or_forget_departed(keep_tiles);
+        self.give_up_children();
         self.placing.overtaken();
         self.generation += 1;
         self.reload_pending = false;
@@ -366,6 +370,7 @@ impl Data {
             list.until = None;
             list.in_flight.clear();
             list.failed.clear();
+            list.shifted = false;
             if keep_tiles {
                 for loaded in list.pages.values_mut() {
                     loaded.fresh = false;
@@ -489,8 +494,8 @@ impl Data {
         }
     }
 
-    /// The pages of `kind` to read, the ones the shown tiles are in first and those
-    /// beside them after.
+    /// The pages of `kind` to read, the ones the shown tiles are in first, and after them
+    /// those beside them and those of children the selection waits for.
     fn wanted(&self, kind: ListKind) -> (Vec<u32>, Vec<u32>) {
         let list = self.list(kind);
         if !self.open(kind) {
@@ -522,6 +527,11 @@ impl Data {
         near.sort_unstable();
         near.dedup();
         near.retain(|page| !covering.contains(page));
+        if kind == ListKind::Children {
+            let of_selection = self.pages_of_selection().into_iter();
+            let others = of_selection.filter(|page| !covering.contains(page));
+            near.extend(others.collect::<Vec<u32>>());
+        }
         (covering, near)
     }
 
@@ -647,6 +657,7 @@ impl Data {
             self.state.refreshing = false;
         }
         self.derive_search();
+        self.follow_collections();
         self.follow_summary();
         self.state.selection = self.selection_state();
         self.state.status = if let Some(reason) = &self.failure {

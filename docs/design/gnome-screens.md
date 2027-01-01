@@ -6723,7 +6723,14 @@ not at a 4.24 tag. Nothing was run.
   sweeps: it sets `GTK_STATE_FLAG_ACTIVE` on the tiles it touches, and on release calls
   `set_selection` once. With no modifier what it swept is to replace the selection, with
   Ctrl or Shift to change it. It then focuses the one selected tile if there is just one.
-- It goes by the tiles' cells, a margin of the tile's own included, and leaves out the
+- It is a child of the view, last of its children, whose CSS name is `rubberband`. GTK
+  makes it when the band begins and removes it after the `set_selection` of its release.
+  It is allocated whole, the part scrolled away included, so that its bounds in the view
+  are the band's, as of the last frame (read, and seen on 2027-01-01).
+- A tile that GTK keeps while it is off the screen, as the focused one, is hidden
+  (`gtk_widget_get_child_visible`) and no longer allocated: its bounds are of where it
+  was before (found on 2027-01-01).
+- What it swept goes by the tiles' cells, a margin of the tile's own included, and leaves out the
   view's `border-spacing`. Released in the room after the last tile, it can name
   positions past the end of the list. One that starts on the first row of pixels under a
   row of tiles takes that row in: GTK passes over a row only when it ends before the

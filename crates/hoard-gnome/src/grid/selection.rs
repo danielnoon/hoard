@@ -2,16 +2,18 @@
 //! and answers GTK from the one the core's grid holds. Of what GTK asks to change it
 //! takes the rubber band alone; every other way of selecting is the page's.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use hoard_core::grid::{GridModel, GridState, Run};
 use hoard_core::shell::{Abilities, Place};
 
+use super::layout::GAP;
 use super::model::{GridListModel, Spaced};
+use super::tile::TileWidget;
 
 /// Whether someone with these `abilities` may act on a selection, which is who selecting
 /// is offered to.
@@ -34,25 +36,75 @@ pub fn has_items(state: &GridState) -> bool {
     state.item_count.is_some_and(|count| count > 0)
 }
 
+/// How much of a tile's width, and of its height, a rubber band covers to take it, so that
+/// one it only brushes is left.
+const TAKEN: f64 = 0.2;
+
+/// A rectangle in the view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Where a view's tiles are, on the screen and off it: all are of one size, so that one of
+/// them gives the place of every other.
+#[derive(Clone, Copy, Debug)]
+pub struct Tiles {
+    /// The list position of a tile, and its place. Its width is a column's, which is not
+    /// of whole pixels.
+    pub position: u32,
+    pub at: Area,
+    pub gap: f64,
+    pub columns: u32,
+    /// Whether a row runs from the left to the right.
+    pub ltr: bool,
+}
+
+impl Tiles {
+    fn place(&self, position: u32) -> Area {
+        let cell = |position: u32| {
+            let columns = self.columns.max(1);
+            (f64::from(position % columns), f64::from(position / columns))
+        };
+        let ((column, row), (from_column, from_row)) = (cell(position), cell(self.position));
+        let forward = if self.ltr { 1.0 } else { -1.0 };
+        Area {
+            x: self.at.x + forward * (column - from_column) * (self.at.width + self.gap),
+            y: self.at.y + (row - from_row) * (self.at.height + self.gap),
+            ..self.at
+        }
+    }
+}
+
+/// Whether a rubber band over `band` takes the tile at the list's `position`.
+pub fn takes(band: Area, tiles: &Tiles, position: u32) -> bool {
+    let covers = |from: f64, length: f64, tile: f64, side: f64| {
+        let covered = (from + length).min(tile + side) - from.max(tile);
+        covered >= TAKEN * side
+    };
+    let tile = tiles.place(position);
+    covers(band.x, band.width, tile.x, tile.width)
+        && covers(band.y, band.height, tile.y, tile.height)
+}
+
 /// The runs of list positions, `(first, count)`, that a rubber band swept, from the two
-/// sets GTK gives on its release in a list of `n_items`: what is selected of `mask`. With
-/// no modifier or with Ctrl the swept are `selected`; with Shift, which would take them
-/// out, `selected` is empty and they are the mask. With no modifier the mask is
-/// everything, so nothing selected of everything is a sweep of nothing, unless tiles were
-/// `touched`: then Shift swept them all.
+/// sets GTK gives on its release: what is selected of `mask`, less what the band does not
+/// take. With no modifier or with Ctrl the swept are `selected`; with Shift, which would
+/// take them out, `selected` is empty and they are the mask. With no modifier the mask is
+/// everything, of which a band that swept nothing takes nothing.
 pub fn swept(
     selected: Vec<(u32, u32)>,
     mask: Vec<(u32, u32)>,
-    n_items: u32,
-    touched: bool,
+    takes: impl Fn(u32) -> bool,
 ) -> Vec<(u32, u32)> {
-    if !selected.is_empty() {
-        selected
-    } else if mask == [(0, n_items)] && !touched {
-        Vec::new()
-    } else {
-        mask
-    }
+    let touched = if selected.is_empty() { mask } else { selected };
+    let positions = touched
+        .into_iter()
+        .flat_map(|(first, count)| first..first + count);
+    super::model::runs(positions.filter(|&position| takes(position)).collect(), 1)
 }
 
 /// The items at the list's `runs`, as the core's first and last positions of each run:
@@ -93,6 +145,52 @@ fn runs_of(set: &gtk::Bitset, n_items: u32) -> Vec<(u32, u32)> {
     super::model::runs(std::iter::once(first).chain(rest).collect(), 1)
 }
 
+/// The tiles the view has widgets of, each with the cell it fills.
+fn cells(view: &gtk::GridView) -> impl Iterator<Item = (gtk::Widget, TileWidget)> {
+    std::iter::successors(view.first_child(), |cell| cell.next_sibling()).filter_map(|cell| {
+        let tile = cell.first_child().and_downcast::<TileWidget>()?;
+        Some((cell, tile))
+    })
+}
+
+/// The view's rubber band while there is one, and where its tiles are, as they were last
+/// laid out. GTK gives the band no name but its widget's in the CSS. The widget has the
+/// whole of it, the part scrolled away too.
+fn band(view: &gtk::GridView) -> Option<(Area, Tiles)> {
+    let place = |widget: &gtk::Widget| {
+        let bounds = widget.compute_bounds(view)?;
+        Some(Area {
+            x: bounds.x().into(),
+            y: bounds.y().into(),
+            width: bounds.width().into(),
+            height: bounds.height().into(),
+        })
+        .filter(|area| area.width > 0.0 && area.height > 0.0)
+    };
+    // It is the last child: GTK puts the tiles before it.
+    let band = std::iter::successors(view.last_child(), |child| child.prev_sibling())
+        .find(|child| child.css_name() == "rubberband")?;
+    // GTK hides a tile that it keeps off the screen and does not place it, so that what it
+    // has for bounds is from before.
+    let (position, at) = cells(view)
+        .filter(|(cell, _)| cell.is_child_visible())
+        .find_map(|(cell, tile)| Some((tile.list_position()?, place(&cell)?)))?;
+    let (columns, gap) = (view.max_columns().max(1), f64::from(GAP));
+    // The width inside the view's padding, shared as `GtkGridView` shares it.
+    let pitch = (f64::from(view.width()) + gap) / f64::from(columns);
+    let tiles = Tiles {
+        position,
+        at: Area {
+            width: pitch - gap,
+            ..at
+        },
+        gap,
+        columns,
+        ltr: view.direction() != gtk::TextDirection::Rtl,
+    };
+    Some((place(&band)?, tiles))
+}
+
 mod imp {
     use super::*;
 
@@ -100,8 +198,10 @@ mod imp {
     pub struct GridSelection {
         pub list: OnceCell<GridListModel>,
         pub grid: OnceCell<Arc<GridModel>>,
-        /// The view, which marks the tiles a rubber band touches as active.
+        /// The view, whose rubber band it is.
         pub view: glib::WeakRef<gtk::GridView>,
+        /// Whether the tiles a rubber band takes are followed, frame by frame.
+        pub following: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -120,18 +220,6 @@ mod imp {
 
         fn grid(&self) -> &Arc<GridModel> {
             self.grid.get().expect("set when made")
-        }
-
-        /// Whether a rubber band touches a tile now.
-        fn touches(&self) -> bool {
-            let mut at = self.view.upgrade().and_then(|view| view.first_child());
-            while let Some(tile) = at {
-                if tile.state_flags().contains(gtk::StateFlags::ACTIVE) {
-                    return true;
-                }
-                at = tile.next_sibling();
-            }
-            false
         }
     }
 
@@ -166,14 +254,17 @@ mod imp {
             set
         }
 
-        /// The rubber band's alone. It adds what was swept, whatever the modifier.
+        /// The rubber band's alone, which is still there. It adds what it took, whatever
+        /// the modifier.
         fn set_selection(&self, selected: &gtk::Bitset, mask: &gtk::Bitset) -> bool {
             let n_items = self.n_items();
+            let Some((band, tiles)) = self.view.upgrade().and_then(|view| band(&view)) else {
+                return false;
+            };
             let swept = swept(
                 runs_of(selected, n_items),
                 runs_of(mask, n_items),
-                n_items,
-                self.touches(),
+                |position| takes(band, &tiles, position),
             );
             let items = items_at(self.list().spaced(), &swept);
             for &(first, last) in &items {
@@ -231,9 +322,52 @@ impl GridSelection {
         model
     }
 
-    /// The view the model is given to.
+    /// The view the model is given to. The tiles its rubber band takes are tinted while it
+    /// is there.
     pub fn set_view(&self, view: &gtk::GridView) {
         self.imp().view.set(Some(view));
+        // Nothing says that a band begins. It does as the pointer moves with the button
+        // down, before the next frame.
+        let motion = gtk::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+        motion.connect_motion({
+            let model = self.downgrade();
+            move |motion, _, _| {
+                let held = motion.current_event_state();
+                if held.contains(gdk::ModifierType::BUTTON1_MASK)
+                    && let Some(model) = model.upgrade()
+                {
+                    model.follow_band();
+                }
+            }
+        });
+        view.add_controller(motion);
+    }
+
+    /// Tints the tiles the rubber band takes, at each frame until there is none.
+    fn follow_band(&self) {
+        let Some(view) = self.imp().view.upgrade() else {
+            return;
+        };
+        if self.imp().following.replace(true) {
+            return;
+        }
+        let model = self.downgrade();
+        view.add_tick_callback(move |view, _| {
+            let band = band(view);
+            for (_, tile) in cells(view) {
+                tile.set_taken(band.as_ref().is_some_and(|(band, tiles)| {
+                    (tile.list_position()).is_some_and(|position| takes(*band, tiles, position))
+                }));
+            }
+            if band.is_some() {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(model) = model.upgrade() {
+                model.imp().following.set(false);
+            }
+            glib::ControlFlow::Break
+        });
     }
 
     /// Has the view ask again which of its tiles are selected.
@@ -290,24 +424,120 @@ mod tests {
         }));
     }
 
+    /// Tiles of 100 by 100 in three columns with gaps of 10, the one at 4, in the middle of
+    /// the second row, at (110, 50).
+    fn tiles() -> Tiles {
+        Tiles {
+            position: 4,
+            at: area(110.0, 50.0, 100.0, 100.0),
+            gap: 10.0,
+            columns: 3,
+            ltr: true,
+        }
+    }
+
+    fn area(x: f64, y: f64, width: f64, height: f64) -> Area {
+        Area {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// Which of the first `count` tiles a band takes.
+    fn taken(band: Area, tiles: &Tiles, count: u32) -> Vec<u32> {
+        (0..count).filter(|&at| takes(band, tiles, at)).collect()
+    }
+
     #[test]
-    fn a_rubber_band_adds_what_it_swept_whatever_the_modifier() {
+    fn a_rubber_band_takes_a_tile_it_covers_a_fifth_of_on_each_axis() {
+        for (width, height, is_taken) in [
+            (20.0, 20.0, true),
+            (19.0, 20.0, false),
+            (20.0, 19.0, false),
+            // The whole of one axis does not make up for the other.
+            (19.0, 100.0, false),
+            (100.0, 19.0, false),
+            (100.0, 20.0, true),
+            (100.0, 100.0, true),
+        ] {
+            // Over the tile's start corner, its end corner, and within it.
+            for (x, y) in [
+                (110.0, 50.0),
+                (210.0 - width, 150.0 - height),
+                (110.0 + (100.0 - width) / 2.0, 50.0 + (100.0 - height) / 2.0),
+            ] {
+                let band = area(x, y, width, height);
+                assert_eq!(takes(band, &tiles(), 4), is_taken, "{band:?}");
+            }
+        }
+        // From the gap before it, which does not count.
+        assert!(!takes(area(101.0, 40.0, 28.0, 60.0), &tiles(), 4));
+        assert!(takes(area(101.0, 40.0, 29.0, 60.0), &tiles(), 4));
+    }
+
+    #[test]
+    fn a_rubber_band_leaves_the_neighbours_it_brushes() {
+        // All of 4, and under a fifth of the tiles around it.
+        assert_eq!(taken(area(85.0, 25.0, 140.0, 140.0), &tiles(), 9), [4]);
+        // A little further on one axis, and on both.
+        assert_eq!(
+            taken(area(75.0, 25.0, 165.0, 140.0), &tiles(), 9),
+            [3, 4, 5]
+        );
+        assert_eq!(
+            taken(area(75.0, 15.0, 165.0, 165.0), &tiles(), 9),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        );
+        // In a gap it takes none.
+        assert!(taken(area(101.0, 0.0, 8.0, 400.0), &tiles(), 9).is_empty());
+    }
+
+    #[test]
+    fn a_rubber_band_takes_tiles_scrolled_away() {
+        // Begun 100 rows above the one at 4, in the first column.
+        let band = area(5.0, 50.0 - 11_000.0, 50.0, 11_050.0);
+        let scrolled = Tiles {
+            position: 304,
+            ..tiles()
+        };
+        let expected: Vec<u32> = (1..=101).map(|row| row * 3).collect();
+        assert_eq!(taken(band, &scrolled, 400), expected);
+    }
+
+    #[test]
+    fn a_rubber_band_counts_from_the_right_in_a_right_to_left_layout() {
+        let tiles = Tiles {
+            ltr: false,
+            ..tiles()
+        };
+        assert_eq!(taken(area(0.0, 50.0, 90.0, 90.0), &tiles, 9), [5]);
+        assert_eq!(taken(area(230.0, 50.0, 90.0, 90.0), &tiles, 9), [3]);
+    }
+
+    #[test]
+    fn a_rubber_band_adds_what_it_took_whatever_the_modifier() {
         let rows = vec![(1, 2), (6, 2)];
         let all = vec![(0, 20)];
+        let takes = |position| [1, 2, 6, 7].contains(&position);
         // No modifier: select the swept, clear the rest.
-        assert_eq!(swept(rows.clone(), all.clone(), 20, true), rows);
+        assert_eq!(swept(rows.clone(), all.clone(), takes), rows);
         // Ctrl: select the swept, keep the rest.
-        assert_eq!(swept(rows.clone(), rows.clone(), 20, true), rows);
+        assert_eq!(swept(rows.clone(), rows.clone(), takes), rows);
         // Shift, and Ctrl+Shift: take the swept out.
-        assert_eq!(swept(vec![], rows.clone(), 20, true), rows);
+        assert_eq!(swept(vec![], rows.clone(), takes), rows);
         // Shift over every tile.
-        assert_eq!(swept(vec![], all.clone(), 20, true), all);
+        assert_eq!(swept(vec![], all.clone(), |_| true), all);
+        // Less the ones it only brushed.
+        assert_eq!(swept(rows, all, |at| at == 2 || at == 6), [(2, 1), (6, 1)]);
     }
 
     #[test]
     fn a_rubber_band_over_nothing_adds_nothing() {
-        assert!(swept(vec![], vec![(0, 20)], 20, false).is_empty());
-        assert!(swept(vec![], vec![], 20, false).is_empty());
+        assert!(swept(vec![], vec![(0, 20)], |_| false).is_empty());
+        assert!(swept(vec![(3, 2)], vec![(0, 20)], |_| false).is_empty());
+        assert!(swept(vec![], vec![], |_| true).is_empty());
     }
 
     #[test]

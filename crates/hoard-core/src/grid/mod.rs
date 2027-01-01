@@ -1363,7 +1363,8 @@ impl GridModel {
         self.inner.mutate(|data| data.select(first, last, selected));
     }
 
-    /// Selects the tile if it is not selected, and takes it out if it is.
+    /// Selects the tile if it is not selected, and takes it out if it is. Taking out the
+    /// last one ends the selection.
     pub fn toggle(&self, position: u64) {
         self.inner.mutate(|data| data.toggle(position));
     }

@@ -406,8 +406,8 @@ pub struct GridState {
     pub scoped_search: bool,
     /// The search last set; `None` while the grid shows its place.
     pub search: Option<SearchView>,
-    /// `None` while nothing is being selected. `Some` with a count of 0 is the mode with
-    /// nothing selected yet.
+    /// `None` while nothing is being selected. `Some` with a count of 0 is the mode begun
+    /// with nothing selected yet.
     pub selection: Option<SelectionState>,
     /// In the Trash, for someone who may empty it: it holds items hidden from them.
     pub unseen: bool,

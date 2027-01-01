@@ -74,8 +74,8 @@ gridview.hoard-grid.selecting .hoard-tile-folder {
   opacity: 0.5;
 }
 
-/* A tile the rubber band touches, which is active without being pressed. */
-gridview.hoard-grid > child:active > .hoard-tile:not(:active):not(.hoard-tile-folder) > .hoard-tile-well {
+/* A tile the rubber band takes, until it is released. */
+.hoard-tile-taken > .hoard-tile-well {
   background-color: alpha(@accent_color, 0.2);
 }
 

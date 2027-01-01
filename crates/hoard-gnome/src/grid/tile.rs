@@ -182,6 +182,21 @@ impl TileWidget {
         (!object.is_filler()).then(|| u64::from(object.position()))
     }
 
+    /// The list's position of the tile, a filler's too; none while it is in no list item.
+    pub fn list_position(&self) -> Option<u32> {
+        let position = self.imp().list_item.upgrade()?.position();
+        (position != gtk::INVALID_LIST_POSITION).then_some(position)
+    }
+
+    /// Tints the tile while a rubber band takes it; never a folder's, nor a filler.
+    pub fn set_taken(&self, taken: bool) {
+        if taken && self.core_position().is_some() && !self.is_folder() {
+            self.add_css_class(TAKEN);
+        } else {
+            self.remove_css_class(TAKEN);
+        }
+    }
+
     /// Whether the tile bound is a folder's.
     fn is_folder(&self) -> bool {
         let bound = self.imp().bound.borrow();
@@ -460,6 +475,9 @@ const LEAVING: &str = "hoard-tile-leaving";
 
 /// The class of a folder's tile, which is dimmed while items are being selected.
 const FOLDER: &str = "hoard-tile-folder";
+
+/// The class of a tile the rubber band takes, before it is released.
+const TAKEN: &str = "hoard-tile-taken";
 
 /// The factory of a grid's tiles. `dimming` says which it dims; `side` is a tile's side as the grid lays it out, which
 /// chooses the thumbnail's size; `selecting` says what a click does; `events` is what is

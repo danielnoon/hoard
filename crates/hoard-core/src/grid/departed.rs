@@ -390,7 +390,7 @@ impl Data {
         let position = self.position_of(item);
         let departed = self.departed_at(item);
         if well && loses {
-            self.leave_selection(item, position.or(departed));
+            self.leave_selection(item, position.or(departed), position.is_some());
         }
         if well {
             // One left alone was this command's, or an earlier one's, whose place this takes.

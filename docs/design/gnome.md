@@ -850,7 +850,7 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   positions mapped by `Spaced`. Not `GtkMultiSelection`, which fetches and keeps every
   item whose selection changes
   ([decision 0015](../decisions/0015-grid-own-selection-model.md)). GTK changes the
-  selection through it by the rubber band alone, whose sweep is added whatever the
+  selection through it by the rubber band alone, which adds whatever the
   modifier: every `GtkListItem` has `selectable` off, and the tile's clicks
   (`tile::click`) and the page's key handler (`view::selection_key`) call the core's
   grid themselves. `GridPage::follow_selection` is the one place that shows a change: at
@@ -859,7 +859,11 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   changed, and sets the class `selecting` on the view, by which the CSS shows the marks.
   The rubber band (`enable-rubberband`) is on only for someone who may select, where
   there can be items; a `GtkGestureDrag` on each tile claims a pointer's drag begun on it, so that
-  none begins there. The window's `Content::refresh_selecting` swaps the content header
+  none begins there. What GTK swept is narrowed by `selection::takes`, a function of the
+  band's rectangle, one tile's place and a position, to the tiles the band covers a fifth
+  of on each axis ([gnome-screens.md](gnome-screens.md#pointer-and-keys-while-selecting)).
+  The same function tints them as the band goes, in a tick callback that runs from
+  the pointer's first movement with the button down until the band is gone. The window's `Content::refresh_selecting` swaps the content header
   for `selection_header.rs`'s.
 - **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
   columns that keep a tile at or under the chosen size

@@ -57,10 +57,10 @@ and key events (step 8), each with a screenshot:
 
 Added by the owner's feedback, 2027-01-01 (step 11), with tests and a screenshot of each that shows:
 
-- [ ] A rubber band takes a tile from 20% of its width and 20% of its height and not under, on
+- [x] A rubber band takes a tile from 20% of its width and 20% of its height and not under, on
       either axis alone neither; what is tinted while it goes is what is selected on release, also
       after the grid scrolled under it.
-- [ ] Taking out the last selected item, by a click, Ctrl+click or Space, ends the mode, with the
+- [x] Taking out the last selected item, by a click, Ctrl+click or Space, ends the mode, with the
       focus on its tile; so does moving the only selected item to the Trash from the viewer. Select
       Items begins with nothing selected and stays. After Select All, taking out every tile ends it.
 
@@ -246,6 +246,14 @@ gnome-screens.md). The crate's tests and clippy pass; not run again in the app.
 
 CI passed on 918c4954. The owner tried the development copy on 2027-01-01: step 11 comes from it.
 
+Step 11, built 2027-01-01: the two crates' aimed tests and clippy pass, and both checks and
+the earlier rubber band checks were seen under a nested compositor. One fault was found
+there and fixed: after the grid scrolled under the band, the tiles' place was taken from a
+tile GTK had hidden. Not seen: a right-to-left layout, which a unit test covers.
+To file or settle: a band of two tiles or more leaves the focus where it was, so that begun
+with the focus in the sidebar or its header, Escape does not end the mode (step 7's Escape
+is the content's alone).
+
 ## Next step
 
-The implementer builds step 11. Then CI, a review of its diff, the development copy again, and close.
+CI, a review of its diff, the development copy again, and close.

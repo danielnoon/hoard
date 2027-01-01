@@ -1394,12 +1394,7 @@ impl GridPage {
 
     /// Whether the keyboard's focus is in the grid.
     pub fn holds_focus(&self) -> bool {
-        self.view
-            .root()
-            .and_then(|root| gtk::prelude::RootExt::focus(&root))
-            .is_some_and(|focus| {
-                focus == *self.view.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.view)
-            })
+        selection::holds_focus(&self.view)
     }
 
     /// Shows the row again: the switch at its start may have appeared or gone.

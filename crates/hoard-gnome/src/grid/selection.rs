@@ -53,8 +53,8 @@ pub struct Area {
 /// them gives the place of every other.
 #[derive(Clone, Copy, Debug)]
 pub struct Tiles {
-    /// The list position of a tile, and its place. Its width is a column's, which is not
-    /// of whole pixels.
+    /// The list position of a tile, and its place. Its width is every column's: GTK shares
+    /// the view's among them in whole pixels, and leaves what remains after the last.
     pub position: u32,
     pub at: Area,
     pub gap: f64,
@@ -153,42 +153,71 @@ fn cells(view: &gtk::GridView) -> impl Iterator<Item = (gtk::Widget, TileWidget)
     })
 }
 
-/// The view's rubber band while there is one, and where its tiles are, as they were last
-/// laid out. GTK gives the band no name but its widget's in the CSS. The widget has the
-/// whole of it, the part scrolled away too.
+/// The widget of the view's rubber band, which is there as long as the band is. GTK gives
+/// it no name but the one it has in the CSS. It is the last child: GTK puts the tiles
+/// before it.
+fn rubber_band(view: &gtk::GridView) -> Option<gtk::Widget> {
+    std::iter::successors(view.last_child(), |child| child.prev_sibling())
+        .find(|child| child.css_name() == "rubberband")
+}
+
+/// Where a child of the view is, as it was last laid out. None before it first was, and of
+/// one that GTK hides: what lies wholly outside the view it does not place, so that its
+/// bounds are from before.
+fn place(view: &gtk::GridView, child: &gtk::Widget) -> Option<Area> {
+    if !child.is_child_visible() {
+        return None;
+    }
+    let bounds = child.compute_bounds(view)?;
+    Some(Area {
+        x: bounds.x().into(),
+        y: bounds.y().into(),
+        width: bounds.width().into(),
+        height: bounds.height().into(),
+    })
+    .filter(|area| area.width > 0.0 && area.height > 0.0)
+}
+
+/// Where the view's rubber band is, the part scrolled away too, and where its tiles are.
+/// None while there is no band, or none that is placed: it takes nothing then.
 fn band(view: &gtk::GridView) -> Option<(Area, Tiles)> {
-    let place = |widget: &gtk::Widget| {
-        let bounds = widget.compute_bounds(view)?;
-        Some(Area {
-            x: bounds.x().into(),
-            y: bounds.y().into(),
-            width: bounds.width().into(),
-            height: bounds.height().into(),
-        })
-        .filter(|area| area.width > 0.0 && area.height > 0.0)
-    };
-    // It is the last child: GTK puts the tiles before it.
-    let band = std::iter::successors(view.last_child(), |child| child.prev_sibling())
-        .find(|child| child.css_name() == "rubberband")?;
-    // GTK hides a tile that it keeps off the screen and does not place it, so that what it
-    // has for bounds is from before.
-    let (position, at) = cells(view)
-        .filter(|(cell, _)| cell.is_child_visible())
-        .find_map(|(cell, tile)| Some((tile.list_position()?, place(&cell)?)))?;
-    let (columns, gap) = (view.max_columns().max(1), f64::from(GAP));
-    // The width inside the view's padding, shared as `GtkGridView` shares it.
-    let pitch = (f64::from(view.width()) + gap) / f64::from(columns);
+    let band = place(view, &rubber_band(view)?)?;
+    let (position, at) =
+        cells(view).find_map(|(cell, tile)| Some((tile.list_position()?, place(view, &cell)?)))?;
     let tiles = Tiles {
         position,
-        at: Area {
-            width: pitch - gap,
-            ..at
-        },
-        gap,
-        columns,
+        at,
+        gap: f64::from(GAP),
+        columns: view.max_columns(),
         ltr: view.direction() != gtk::TextDirection::Rtl,
     };
-    Some((place(&band)?, tiles))
+    Some((band, tiles))
+}
+
+/// Whether the keyboard's focus is in the view.
+pub fn holds_focus(view: &gtk::GridView) -> bool {
+    (view.root())
+        .and_then(|root| gtk::prelude::RootExt::focus(&root))
+        .is_some_and(|focus| focus == *view.upcast_ref::<gtk::Widget>() || focus.is_ancestor(view))
+}
+
+/// Puts the keyboard's focus in the view if it is elsewhere: on a tile on the screen that
+/// was `taken`, a whole one if there is one, so that the grid does not scroll to another.
+fn take_focus(view: &gtk::GridView, taken: impl Fn(u32) -> bool) {
+    if holds_focus(view) {
+        return;
+    }
+    let shown: Vec<(gtk::Widget, Area)> = cells(view)
+        .filter(|(_, tile)| tile.list_position().is_some_and(&taken))
+        .filter_map(|(cell, _)| place(view, &cell).map(|area| (cell, area)))
+        .collect();
+    let height = f64::from(view.height());
+    let whole = |area: &Area| area.y >= 0.0 && area.y + area.height <= height;
+    let tile = (shown.iter().find(|(_, area)| whole(area))).or(shown.first());
+    match tile {
+        Some((cell, _)) => cell.grab_focus(),
+        None => view.grab_focus(),
+    };
 }
 
 mod imp {
@@ -255,10 +284,14 @@ mod imp {
         }
 
         /// The rubber band's alone, which is still there. It adds what it took, whatever
-        /// the modifier.
+        /// the modifier, and the keyboard's focus is in the grid then, where Escape ends the
+        /// selecting.
         fn set_selection(&self, selected: &gtk::Bitset, mask: &gtk::Bitset) -> bool {
             let n_items = self.n_items();
-            let Some((band, tiles)) = self.view.upgrade().and_then(|view| band(&view)) else {
+            let Some(view) = self.view.upgrade() else {
+                return false;
+            };
+            let Some((band, tiles)) = band(&view) else {
                 return false;
             };
             let swept = swept(
@@ -266,11 +299,18 @@ mod imp {
                 runs_of(mask, n_items),
                 |position| takes(band, &tiles, position),
             );
-            let items = items_at(self.list().spaced(), &swept);
+            let spaced = self.list().spaced();
+            let items = items_at(spaced, &swept);
+            if items.is_empty() {
+                return false;
+            }
             for &(first, last) in &items {
                 self.grid().select(first, last, true);
             }
-            !items.is_empty()
+            take_focus(&view, |position| {
+                takes(band, &tiles, position) && !items_at(spaced, &[(position, 1)]).is_empty()
+            });
+            true
         }
 
         fn select_all(&self) -> bool {
@@ -360,7 +400,8 @@ impl GridSelection {
                     (tile.list_position()).is_some_and(|position| takes(*band, tiles, position))
                 }));
             }
-            if band.is_some() {
+            // It may not be placed yet, or be out of sight for now.
+            if rubber_band(view).is_some() {
                 return glib::ControlFlow::Continue;
             }
             if let Some(model) = model.upgrade() {
@@ -504,6 +545,35 @@ mod tests {
         };
         let expected: Vec<u32> = (1..=101).map(|row| row * 3).collect();
         assert_eq!(taken(band, &scrolled, 400), expected);
+    }
+
+    #[test]
+    fn a_rubber_band_finds_the_columns_of_a_width_that_does_not_divide() {
+        // As GTK does it: seven columns in 1000 pixels are 132 wide, and 4 remain.
+        let (width, gap, columns) = (1000, 12, 7);
+        let side = (width + gap) / columns - gap;
+        assert_eq!((side, columns * (side + gap) - gap), (132, 996));
+        let start = |column: i32| f64::from(column * (side + gap));
+        let side = f64::from(side);
+        let tiles = Tiles {
+            position: 5,
+            at: area(start(5), 0.0, side, side),
+            gap: gap.into(),
+            columns: 7,
+            ltr: true,
+        };
+        for column in 0..7 {
+            let at = column as u32;
+            // To a fifth of its width from its start, and from its end.
+            for x in [start(column) - 100.0, start(column) + 0.8 * side] {
+                let over = |more: f64| match x < start(column) {
+                    true => area(x, 0.0, 100.0 + 0.2 * side + more, side),
+                    false => area(x - more, 0.0, 100.0 + more, side),
+                };
+                assert!(takes(over(0.1), &tiles, at), "column {column}");
+                assert!(!takes(over(-0.1), &tiles, at), "column {column}");
+            }
+        }
     }
 
     #[test]

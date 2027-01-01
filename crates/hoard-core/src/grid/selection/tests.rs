@@ -211,9 +211,14 @@ impl World {
 
     /// Moves the item to the Trash by a command of this device's.
     fn trash(&mut self, n: usize) {
-        self.data.command_taken(id(n), Change::MoveToTrash);
+        self.take_out(n, Change::MoveToTrash);
+    }
+
+    /// The same by a `change` that takes an item out.
+    fn take_out(&mut self, n: usize, change: Change) {
+        self.data.command_taken(id(n), change);
         self.items.retain(|item| *item != n);
-        (self.data).command_answered(id(n), Change::MoveToTrash, &Ok(()));
+        (self.data).command_answered(id(n), change, &Ok(()));
         self.data
             .items_changed(&[id(n)], &[ApiPlace::All], Some(MINE), MINE);
         self.follow();
@@ -364,6 +369,13 @@ fn the_last_item_this_device_takes_out_of_the_grid_ends_the_selection() {
             assert!(world.data.selection_version > version);
         }
     }
+    // What takes out an item that has departed already takes nothing from the one left.
+    let mut world = World::new(2);
+    world.data.viewers.insert(VIEWER);
+    world.data.select_all();
+    world.trash(1);
+    world.take_out(1, Change::MarkSensitive);
+    assert_eq!(world.count(), 1);
     // One of none selected takes nothing out.
     let mut world = World::new(50);
     world.data.begin_selecting();
@@ -1385,6 +1397,14 @@ fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize, usize) {
                     world.trash(n);
                     model.take_out(n);
                     both.follow_end(known.then_some(true), total - 1);
+                    if random.below(3) == 0 {
+                        // By another command of this device's, under a viewer on the
+                        // departed.
+                        let world = &mut both.world;
+                        world.take_out(n, Change::MarkSensitive);
+                        let total = world.data.library_total().unwrap();
+                        both.follow_end(None, total);
+                    }
                 }
             }
             18 => {

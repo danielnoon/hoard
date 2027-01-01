@@ -250,33 +250,20 @@ Step 11, built 2027-01-01: the two crates' aimed tests and clippy pass, and both
 the earlier rubber band checks were seen under a nested compositor. One fault was found
 there and fixed: after the grid scrolled under the band, the tiles' place was taken from a
 tile GTK had hidden. Not seen: a right-to-left layout, which a unit test covers.
-To file or settle: a band of two tiles or more leaves the focus where it was, so that begun
-with the focus in the sidebar or its header, Escape does not end the mode (step 7's Escape
-is the content's alone).
 
 Step 11 is built (272111d2), its screenshots compared by the orchestrator, and reviewed once.
 
+Fix round after the review of step 11, 2027-01-01: its five items are done. An item that had
+departed is not counted again when it leaves the selection; a band GTK has hidden takes and
+tints nothing; a column is as wide as a tile's own cell, which GTK made of whole pixels; the tint
+goes on while the band's widget is there; and after a band the focus is in the grid, on a tile it
+took. The two crates' aimed tests and clippy pass. Seen in the app: the hidden band, a band of one
+movement, and Escape after a band begun with the focus in the sidebar. The tint stopping at the
+first frame was not reproduced before its fix.
+
 ## Next step
 
-Fix round after the review of step 11, for the implementer, in one commit (not reviewed again):
-
-1. Core, `grid/departed.rs`, the call of `leave_selection`: an item that had already departed under
-   an open viewer is not in the total any more, so it is not `counted`. Test first: everything
-   selected, two losing commands on the same departed item, one other item left: the selection stays.
-   Let the random test take items out by more than one kind of command, if it can with little.
-2. `grid/selection.rs`, `band`: GTK hides the band's widget and leaves its old bounds when it lies
-   wholly outside the view. It then takes nothing and tints nothing. Say so in gnome-screens.md's
-   "Findings this rests on".
-3. The same, the columns' pitch: GTK divides in whole pixels (`gtkgridview.c`, `column_width`).
-   Divide as it does, and correct the comment. A test with a width that does not divide and a
-   reference tile off the first column.
-4. The tint's tick callback stops at a first frame in which the band is not placed yet. It goes on
-   while the band's widget is there, placed or not.
-5. After a rubber band that took something the keyboard's focus is in the grid (as after the header's
-   button), so that Escape leaves the mode wherever the focus was before. Seen in the running app with
-   the focus in the sidebar first.
-
-Then CI on the pushed head, the development copy for the owner, and close.
+CI on the pushed head, the development copy for the owner, and close.
 
 Not fixed here: the count of "everything" after an item taken out of it leaves the library (an issue).
 The tint is a frame behind the band: dropped, it cannot be told by eye.

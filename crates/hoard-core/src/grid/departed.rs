@@ -390,7 +390,9 @@ impl Data {
         let position = self.position_of(item);
         let departed = self.departed_at(item);
         if well && loses {
-            self.leave_selection(item, position.or(departed), position.is_some());
+            // One that departed has left the grid's count already.
+            let counted = position.is_some() && departed.is_none();
+            self.leave_selection(item, position.or(departed), counted);
         }
         if well {
             // One left alone was this command's, or an earlier one's, whose place this takes.

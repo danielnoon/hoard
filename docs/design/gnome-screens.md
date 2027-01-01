@@ -6727,9 +6727,16 @@ not at a 4.24 tag. Nothing was run.
   makes it when the band begins and removes it after the `set_selection` of its release.
   It is allocated whole, the part scrolled away included, so that its bounds in the view
   are the band's, as of the last frame (read, and seen on 2027-01-01).
-- A tile that GTK keeps while it is off the screen, as the focused one, is hidden
+- A child of the view that lies wholly outside it is hidden
   (`gtk_widget_get_child_visible`) and no longer allocated: its bounds are of where it
-  was before (found on 2027-01-01).
+  was before (found on 2027-01-01). That is so of a tile GTK keeps while it is off the
+  screen, as the focused one, and of the band, when the grid scrolls away from under it
+  with the pointer beyond the view's edge. The band takes and tints nothing then.
+- The columns are of whole pixels, all of one width, and what remains of the view's is
+  left after the last (`column_width`).
+- At its release the band focuses a tile only if one alone is selected. After one that
+  took more the app puts the focus in the grid itself, if it is elsewhere, on a tile the
+  band took.
 - What it swept goes by the tiles' cells, a margin of the tile's own included, and leaves out the
   view's `border-spacing`. Released in the room after the last tile, it can name
   positions past the end of the list. One that starts on the first row of pixels under a

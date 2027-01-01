@@ -45,7 +45,9 @@ platform, and leaves rendering and navigation to each toolkit.
   sent (`route::Route`). A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
-  is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
+  is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`, for
+  `name_taken` of a move of collections the `collection` it was refused for, and for
+  `name_taken` of a tag and `tags_in_use` a `TagRefusal`.
   `prove` (`POST /api/prove`) asks the server at the client's address for
   [the proof](auth.md#proving-the-library) of a device's library, and never sends a
   token, even from a client that holds one; `hoard-dev prove <device> <challenge>` prints
@@ -1501,10 +1503,9 @@ Designed for every app by `design-gnome-tags` on 2026-12-28
 ([interaction.md](interaction.md#tags), decisions
 [0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
 [0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)). Built: the
-lists and the two abilities (`vm-tag-lists`, `hoard_core::shell`). Putting tags on
-items is [an edit](#editing-an-item), and is built. **Not built**: a tag's commands,
-whose signatures below are the design, which the slice that builds them may change in
-spelling, not in what they hold. GNOME is the first user
+lists and the two abilities (`vm-tag-lists`) and a tag's commands (`vm-tag-commands`),
+all in `hoard_core::shell`. Putting tags on items is [an edit](#editing-an-item), and
+is built. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#tags)). What it asks of the library is in
 [server.md](server.md#managing-tags).
 
@@ -1587,7 +1588,8 @@ pub struct TagInfo {
     pub children: u64,
 }
 
-pub struct TakenBy {
+/// The tag that has a refused name.
+pub struct TagHolder {
     pub tag: i64,
     pub name: String,
     /// The alias that has the name, when it is not the tag's name.
@@ -1622,21 +1624,22 @@ impl ShellModel {
 pub struct MovedTags { /* … */ }
 
 pub enum TagError {
-    NoLibrary, NoAnswer, NotAllowed,
+    NoLibrary, NoAnswer { detail: String }, NotAllowed,
     /// As a collection's name: a name too long is the library's refusal, the rest is
     /// found before anything is sent.
     InvalidName { problem: NameProblem },
-    /// `refused` is the name or alias the library would not take.
-    NameTaken { refused: String, by: TakenBy },
+    /// `refused` is the name or alias the library would not take, as it was sent.
+    NameTaken { refused: String, by: TagHolder },
     /// A tag named is no more.
     Gone,
-    /// Under or into itself or a tag beneath it.
-    Refused,
+    /// Under or into itself or a tag beneath it, or a name the library alone refuses,
+    /// one of invisible characters.
+    Refused { detail: String },
     /// More tags than a request names.
     TooMany,
     /// `items` as this person sees them; `more` when other items carry one.
     InUse { items: u64, more: bool, children: u64 },
-    Failed,
+    Failed { detail: String },
 }
 ```
 
@@ -1644,6 +1647,14 @@ pub enum TagError {
   `POST /api/tags/merge` and `POST /api/tags/delete`. Each answers once the library
   has; every `TagList`, every grid of tags and the items' details follow the
   `tags_changed` and `items_changed` the library then sends, as they do today.
+- They wait their turn with the library's other commands, as a collection's do. An
+  undo goes to the library the move was made in.
+- A name is trimmed, and a blank one or one with a control character is `InvalidName`
+  with nothing sent; a slash is allowed. An `edit_tag` with nothing to change sends
+  nothing, as does the undo of a move that changed nothing. Over 100,000 tags to move,
+  merge or delete is `TooMany`, with nothing sent.
+- The library refuses a parent that is no more as it does a name, when a tag is made:
+  after a 400 `make_tag` reads the parent once, and answers `Gone` when there is none.
 - `make_tag` makes a tag where it is asked for; a name typed on an item still makes
   its tag at the top level, through `TagToAdd::New`.
 - **Two more abilities.** `Abilities` gains `manage_tags` (`manage_tags`), and
@@ -1660,8 +1671,9 @@ app makes the manager a stop in it, and calls `keep_last_shown` with the
 top level of Tags for it. The core has nothing for it. What the manager shows (the rows
 open, the selection, the scroll) is the app's too.
 
-**In the developer client:** `hoard-dev tags` with `--text`, `tag-make`, `tag-edit`,
-`tags-move`, `tags-merge` and `tags-delete`, beside the tag commands it has.
+**In the developer client:** `hoard-dev tags` with `--text`, `tag`, `tag-make`,
+`tag-change`, `tags-move`, `tags-merge` and `tags-delete`, beside the other tag
+commands it has.
 
 **What stays in the app:** the tree and its selection; the drag and its targets; the
 choosers; the dialogs and the questions; the toast that keeps a `MovedTags`.

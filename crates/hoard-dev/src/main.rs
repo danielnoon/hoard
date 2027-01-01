@@ -1520,6 +1520,7 @@ async fn download(
             message,
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         }
         .into());
     }
@@ -2623,6 +2624,7 @@ mod tests {
                 unfinished: false,
             }],
             collection: None,
+            tag: None,
         });
         let text = failure_message(failure);
         assert!(

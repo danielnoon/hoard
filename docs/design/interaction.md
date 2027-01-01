@@ -2061,8 +2061,8 @@ For [Collections](#collections); the core has all of it ([core.md](core.md#colle
 
 ### Tags (M3)
 
-For [Tags](#tags) ([core.md](core.md#tags)). Built: the lists and the two
-abilities. Designed, not built: what is shown of one tag and the commands.
+For [Tags](#tags) ([core.md](core.md#tags)). Built, in the
+core: the lists, the two abilities, what is shown of one tag and the commands.
 
 - A tag's children, and the top level, as a list read whole, each tag with its other
   names, its count and whether it holds tags; and the tags a typed text finds

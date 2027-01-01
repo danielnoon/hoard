@@ -15,40 +15,40 @@ take a move back, and say exactly why the library refused.
 Each test is against a real `hoard-server`, in `crates/hoard-core/tests/tag_commands.rs`,
 unless it says otherwise.
 
-- [ ] `tag` answers the name, other names, path, `own_items` (without those of a tag
+- [x] `tag` answers the name, other names, path, `own_items` (without those of a tag
   beneath), `in_use` (true for a trashed item alone, with `own_items` 0) and `children`;
   `Gone` for no tag.
-- [ ] `make_tag` makes a tag at the top level and inside another, with its name trimmed, and
+- [x] `make_tag` makes a tag at the top level and inside another, with its name trimmed, and
   answers its ID; inside a tag that is no more it is `Gone`.
-- [ ] `edit_tag` changes the name and the other names in one request, all or none; giving the
+- [x] `edit_tag` changes the name and the other names in one request, all or none; giving the
   tag one of its other names as its name, and its old name as another, swaps them. With
   nothing to change nothing is sent.
-- [ ] A name that is blank or holds a control character, as a name or another name, is
+- [x] A name that is blank or holds a control character, as a name or another name, is
   `InvalidName` with nothing sent; one of 129 characters is `InvalidName { TooLong }` from
   the library's refusal; "a/b" is a good name; a name of U+200B alone is `Refused`, inside
   another tag too.
-- [ ] `NameTaken` says the name refused, as sent, and who has it: by its name (`alias` none)
+- [x] `NameTaken` says the name refused, as sent, and who has it: by its name (`alias` none)
   and by another name, with the path; from `make_tag`, and from `edit_tag` for the name and
   for an added name.
-- [ ] `move_tags` moves several under a tag and to the top level; `undo_move_tags` puts each
+- [x] `move_tags` moves several under a tag and to the top level; `undo_move_tags` puts each
   back under the parent it had. Of a move that changed nothing it sends nothing. The undo of
   a tag whose old parent is deleted is `Gone` and changes nothing. The undo goes to the
   library the move was made in, though another is shown.
-- [ ] A move of a tag beneath itself is `Refused`; to or of a tag that is no more, `Gone`.
-- [ ] `merge_tags` leaves the items of the merged tags carrying the other, and their names as
+- [x] A move of a tag beneath itself is `Refused`; to or of a tag that is no more, `Gone`.
+- [x] `merge_tags` leaves the items of the merged tags carrying the other, and their names as
   its other names; into a tag beneath one of them is `Refused`, into no tag `Gone`.
-- [ ] `delete_tags` with `only_unused` deletes unused tags; with one in use it deletes none
+- [x] `delete_tags` with `only_unused` deletes unused tags; with one in use it deletes none
   and is `InUse` with `items`, `more` and `children` as the library counts them; without it
   it deletes them. A tag that is no more is passed over.
-- [ ] More than 100,000 tags to move, merge or delete is `TooMany` with nothing sent.
-- [ ] An editor's move is `NotAllowed`; with no library each is `NoLibrary`; a request that
+- [x] More than 100,000 tags to move, merge or delete is `TooMany` with nothing sent.
+- [x] An editor's move is `NotAllowed`; with no library each is `NoLibrary`; a request that
   gets no answer is `NoAnswer`.
-- [ ] The commands wait their turn with the library's others: an edit that is out holds back a
+- [x] The commands wait their turn with the library's others: an edit that is out holds back a
   deletion taken after it.
-- [ ] After a move, a list of tags held (`tag_list`) shows it with no `reload`.
-- [ ] `ClientError::Refused` carries `taken_by` with `refused`, and `in_use`: unit test of
+- [x] After a move, a list of tags held (`tag_list`) shows it with no `reload`.
+- [x] `ClientError::Refused` carries `taken_by` with `refused`, and `in_use`: unit test of
   `refusal` in `api/tests.rs`.
-- [ ] The developer client has a command for each: `tag`, `tag-make`, `tag-change`,
+- [x] The developer client has a command for each: `tag`, `tag-make`, `tag-change`,
   `tags-move`, `tags-merge` and `tags-delete`, built by `manage-tags`, `merge-tags` and the
   slices before; nothing to build, shown by `--help`.
 
@@ -132,8 +132,10 @@ None.
 
 ## State
 
-Approved by the owner, 2027-01-01.
+Built, 2027-01-01: every step done, every check passing locally. Beyond the plan's list,
+`ClientError::Refused` literals in `shell/filing.rs`, `upload_queue/records.rs` and
+`upload_queue/wait.rs` tests took `tag: None`.
 
 ## Next step
 
-The implementer starts at step 1.
+The orchestrator pushes, reads CI and reviews.

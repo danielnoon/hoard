@@ -12,7 +12,9 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hoard_api::{API_VERSION, ApiError, CollectionId, ErrorCode, QueryMistake, ServerInfo};
+use hoard_api::{
+    API_VERSION, ApiError, CollectionId, ErrorCode, QueryMistake, ServerInfo, TagsInUse, TakenBy,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::watch;
@@ -54,6 +56,17 @@ impl fmt::Debug for DeviceToken {
     }
 }
 
+/// What the library says of a refused command on tags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TagRefusal {
+    /// `refused` is the name or alias refused, as the request gave it.
+    Taken {
+        by: TakenBy,
+        refused: String,
+    },
+    InUse(TagsInUse),
+}
+
 /// Why a call did not give its result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
@@ -80,6 +93,9 @@ pub enum ClientError {
         /// For `name_taken` from a move of several collections, one the name was refused
         /// for; `None` otherwise.
         collection: Option<CollectionId>,
+        /// For `name_taken` of a tag's name and for `tags_in_use`, what the library says
+        /// of it; `None` otherwise. Boxed, to keep the error small.
+        tag: Option<Box<TagRefusal>>,
     },
     /// A success whose body is not what the operation returns.
     Protocol {
@@ -437,16 +453,26 @@ impl ApiClient {
 
     /// The failure a non-success response's body describes.
     fn refusal(status: u16, body: &[u8]) -> ClientError {
-        let (code, message, mistakes, collection) = match serde_json::from_slice::<ApiError>(body) {
-            Ok(error) => (error.code, error.message, error.mistakes, error.collection),
-            Err(_) => (ErrorCode::Unknown, String::new(), Vec::new(), None),
+        let Ok(error) = serde_json::from_slice::<ApiError>(body) else {
+            return ClientError::Refused {
+                status,
+                code: ErrorCode::Unknown,
+                message: String::new(),
+                mistakes: Vec::new(),
+                collection: None,
+                tag: None,
+            };
         };
+        let taken = (error.taken_by.zip(error.refused))
+            .map(|(by, refused)| TagRefusal::Taken { by, refused });
+        let tag = taken.or(error.in_use.map(TagRefusal::InUse));
         ClientError::Refused {
             status,
-            code,
-            message,
-            mistakes,
-            collection,
+            code: error.code,
+            message: error.message,
+            mistakes: error.mistakes,
+            collection: error.collection,
+            tag: tag.map(Box::new),
         }
     }
 

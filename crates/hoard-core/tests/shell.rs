@@ -249,6 +249,8 @@ async fn watching_gives_the_library_the_user_the_inbox_and_the_collections() {
             make_tags: true,
             triage: true,
             delete_for_good: true,
+            manage_tags: true,
+            arrange_collections: true,
         }
     );
     assert_eq!(state.inbox_count, Some(2));
@@ -290,6 +292,8 @@ async fn a_viewer_has_no_abilities_and_cannot_make_a_collection() {
             make_tags: false,
             triage: false,
             delete_for_good: false,
+            manage_tags: false,
+            arrange_collections: false,
         }
     );
     assert_eq!(
@@ -686,6 +690,8 @@ async fn forgetting_the_last_library_leaves_the_shell_with_none() {
                 make_tags: false,
                 triage: false,
                 delete_for_good: false,
+                manage_tags: false,
+                arrange_collections: false,
             },
             sensitive_granted: false,
             shows_sensitive: false,

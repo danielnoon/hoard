@@ -123,8 +123,10 @@ unless it says otherwise.
 
 ## State
 
-Approved by the owner, 2027-01-01.
+Built, 2027-01-01: every step of the plan, with `tests/tag_lists.rs` (11 tests) and
+`tests/shell.rs` passing and clippy clean on `hoard-core`. `hoard-gnome`'s and
+Android's literals are changed and not built here; CI builds them.
 
 ## Next step
 
-The implementer starts at step 1.
+The orchestrator pushes, reads CI and reviews.

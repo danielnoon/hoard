@@ -641,6 +641,8 @@ mod tests {
             make_tags: false,
             triage,
             delete_for_good: false,
+            manage_tags: false,
+            arrange_collections: false,
         }
     }
 
@@ -758,6 +760,8 @@ mod tests {
     fn delete_permanently_is_offered_to_an_admin_on_a_trashed_item_in_the_trash() {
         let admin = Abilities {
             delete_for_good: true,
+            manage_tags: true,
+            arrange_collections: true,
             ..triager(true)
         };
         let mut state = ready(ItemKind::Image);

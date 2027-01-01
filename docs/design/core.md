@@ -1500,12 +1500,13 @@ tiles a drop lands, as a position; the chooser and its tree; the toasts with the
 Designed for every app by `design-gnome-tags` on 2026-12-28
 ([interaction.md](interaction.md#tags), decisions
 [0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
-[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)), and **not
-built**: the signatures below are the design, and the slices that build them may
-change their spelling, not what they hold. GNOME is the first user
+[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)). Built: the
+lists and the two abilities (`vm-tag-lists`, `hoard_core::shell`). Putting tags on
+items is [an edit](#editing-an-item), and is built. **Not built**: a tag's commands,
+whose signatures below are the design, which the slice that builds them may change in
+spelling, not in what they hold. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#tags)). What it asks of the library is in
-[server.md](server.md#managing-tags). Putting tags on items is
-[an edit](#editing-an-item), and is built.
+[server.md](server.md#managing-tags).
 
 **The lists** a tree and a chooser are drawn from are the `ShellModel`'s.
 
@@ -1523,18 +1524,23 @@ pub struct TagRow {
     pub matched_alias: Option<String>,
 }
 
-pub enum TagListState { Reading, Ready, Failed { reason: LoadFailure } }
+pub enum TagListState { Reading, Ready, Failed { reason: GridFailure } }
+
+pub trait TagListListener {
+    /// The state or the rows changed.
+    fn on_change(&self, state: TagListState) -> Result<(), ListenerError>;
+}
 
 #[uniffi::export]
 impl ShellModel {
     /// The children of a tag, or the top level: read whole, in pages, and read
     /// again when the library's tags change. Held by the app while it shows it. Its
     /// counts are as of the last read: `reload` reads them again.
-    pub fn tag_list(&self, parent: Option<i64>, observer: Arc<dyn TagListObserver>)
-        -> Arc<TagList>;
+    pub fn tag_list(&self, parent: Option<i64>, listener: Arc<dyn TagListListener>)
+        -> Result<Arc<TagList>, ShellError>;
     /// The tags a text finds anywhere in the tree, read whole in the same way.
-    pub fn tag_search(&self, text: String, observer: Arc<dyn TagListObserver>)
-        -> Arc<TagList>;
+    pub fn tag_search(&self, text: String, listener: Arc<dyn TagListListener>)
+        -> Result<Arc<TagList>, ShellError>;
 }
 
 #[uniffi::export]
@@ -1545,11 +1551,23 @@ impl TagList {
 }
 ```
 
-- A list is `GET /api/tags`, by `parent` or by `text`, a page after another until it
-  is whole; the observer is told when its state or its rows change. A tree holds one
-  for the top level and one for each tag it has opened.
+- A list is `GET /api/tags`, by `parent` or by `text`, pages of 500 on one snapshot
+  until it is whole. It is of the library shown when it was made, and is `NoLibrary`
+  with none. A tree holds one for the top level and one for each tag it has opened.
+- It reads when made, at `reload`, and when the event stream connects, says `reset`,
+  `tags_changed` or `me_changed` (the counts are of the items this device sees).
+  `items_changed` reads nothing. Every notice waiting is taken before a read, so a burst
+  costs one read in flight and one after it.
+- It is `Reading` until its rows are first read, and again while a list that never had
+  rows is read after a failure; over rows there are, a read changes nothing until it
+  answers. A failure keeps the rows, but for `Gone`, a parent that is no more, which
+  empties them. No timer tries a failed read again.
+- The listener is told when the state or the rows differ from what it was last told,
+  one call at a time, and is dropped when it returns an error. Dropping the list stops
+  it and lets go of its share of the event stream.
 - A search's text is sent as typed, once typing has paused, as a search of
-  items is; a list for a text that was replaced is dropped.
+  items is; a list for a text that was replaced is dropped. Blank text, and text over
+  the server's 128 characters, are `Ready` with no rows.
 
 **A tag's commands** are the `ShellModel`'s.
 
@@ -1628,7 +1646,7 @@ pub enum TagError {
   its tag at the top level, through `TagToAdd::New`.
 - **Two more abilities.** `Abilities` gains `manage_tags` (`manage_tags`), and
   `arrange_collections` (`arrange_collections`), which
-  [Collections](#collections) needs and did not name: ten booleans.
+  [Collections](#collections) needs and did not name: ten booleans. Built.
 - A move of a tag and a tag beneath it moves the outer one, as the library has it;
   the app need not thin the selection.
 - A grid whose place was a tag that is merged or deleted fails as a place that is
@@ -2891,7 +2909,7 @@ pub struct ProblemRow {
     pub can_retry: bool,
 }
 
-pub enum ListState { Reading, Ready, Failed { reason: LoadFailure } }
+pub enum ListState { Reading, Ready, Failed { reason: GridFailure } }
 
 pub enum SettingsFailure { NoAnswer, NotAllowed, NameTaken, NameRefused, Gone, Used, NotSharing, NotRetryable, Failed }
 
@@ -3483,12 +3501,13 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
   or `Other`; each `None` until read), `connection` and `emptying` (a `TrashEmptying`:
   `No`, `Running { done, total }` or `Failed`, made from the `purge` jobs' events by the
-  rules of [An item's state](#an-items-state)). `Abilities` are eight booleans,
+  rules of [An item's state](#an-items-state)). `Abilities` are ten booleans,
   all false until read: `add` (`edit_items`), `make_collection`
   (`create_tags_and_collections`), `see_trash` (`triage`), `administer`
   (`administer`), `edit` (change an item's tags and fields: `edit_items`),
-  `make_tags` (`create_tags_and_collections`), `triage` (`triage`) and
-  `delete_for_good` (`empty_trash`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
+  `make_tags` (`create_tags_and_collections`), `triage` (`triage`),
+  `delete_for_good` (`empty_trash`), `manage_tags` (`manage_tags`) and
+  `arrange_collections` (`arrange_collections`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
   { next_attempt_in_ms, held_back }` (the addresses the platform's [gate](#addresses) held back at the last choice) or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error. Through
   `Refused` the core goes on trying, and `Connected` follows, with no `Retrying` between,

@@ -112,7 +112,7 @@ refused by itself, announced and readable afterwards.
 
 ## State
 
-Waiting for the owner's approval.
+Approved by the owner, 2027-01-01.
 
 ## Next step
 

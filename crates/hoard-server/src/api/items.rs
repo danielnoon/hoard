@@ -287,8 +287,8 @@ fn user_name(
     responses(
         (status = 201, description = "A new item was made", body = Committed),
         (status = 200, description = "The file was held already: `existing`, `restored` or `hidden`", body = Committed),
-        (status = 409, description = "`too_many_pages`: more uploads than an item holds pages", body = ApiError),
-        (status = "default", description = "The request failed; `upload_expired`, `upload_incomplete`", body = ApiError),
+        (status = 409, description = "`too_many_pages`: more uploads than an item holds pages; `upload_incomplete`", body = ApiError),
+        (status = "default", description = "The request failed; `upload_expired`", body = ApiError),
     ),
 )]
 pub async fn commit(

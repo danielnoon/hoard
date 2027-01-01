@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use hoard_api::ItemId;
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
+use tokio::task::JoinError;
 
 use crate::blobs::BlobId;
 use crate::events::Notice;
@@ -276,10 +277,17 @@ async fn page_thumbnails(context: &Context, page: &items::Page) -> Result<(), Fa
         Ok(())
     })
     .await
-    .map_err(|error| match error.try_into_panic() {
-        Ok(panic) => std::panic::resume_unwind(panic),
-        Err(_) => Failure::stopped(),
-    })?
+    .map_err(join_failure)?
+}
+
+/// Why a blocking step of one page did not answer. A panic is that page's failure, worth
+/// retrying, so that the later pages are still made; anything else is the runtime ending.
+fn join_failure(error: JoinError) -> Failure {
+    if error.is_panic() {
+        Failure::retry(format!("making a thumbnail: {error}"))
+    } else {
+        Failure::stopped()
+    }
 }
 
 /// `failure`, unless the item is gone: an item purged while its thumbnails were being
@@ -541,6 +549,22 @@ mod tests {
         assert!(!failure.is_permanent(), "{failure}");
         // The first failure's message is the one kept.
         assert!(failure.to_string().contains("is not stored"), "{failure}");
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_a_blocking_step_is_a_failure_worth_retrying() {
+        let error = tokio::task::spawn_blocking(|| panic!("a broken picture"))
+            .await
+            .unwrap_err();
+        let failure = join_failure(error);
+        assert!(
+            !failure.is_permanent() && !failure.is_stopped(),
+            "{failure}"
+        );
+        assert!(
+            failure.to_string().contains("a broken picture"),
+            "{failure}"
+        );
     }
 
     #[tokio::test]

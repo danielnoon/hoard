@@ -799,9 +799,60 @@ async fn every_page_of_an_item_gets_both_sizes() {
     );
     let (id, blobs) = committed_pages(&server, &[&first, &second, &third]).await;
     assert_eq!(blobs.len(), 3);
-    for blob in &blobs {
-        assert_eq!(served(&server, &id, blob).await, [200, 200], "{blob}");
+    // Each page's are of its own picture.
+    for (blob, shape) in blobs.iter().zip([(64, 48), (48, 64), (64, 64)]) {
+        assert_eq!(
+            served_shapes(&server, &dir, &id, blob).await,
+            [shape, shape],
+            "{blob}"
+        );
     }
+}
+
+/// The size of each thumbnail of `blob` of `item` as the API serves it.
+async fn served_shapes(
+    server: &TestServer,
+    dir: &Scratch,
+    item: &str,
+    blob: &str,
+) -> [(u64, u64); 2] {
+    let mut shapes = [(0, 0); 2];
+    for (shape, size) in shapes.iter_mut().zip([256, 512]) {
+        let reply = server
+            .get(&format!("/api/items/{item}/files/{blob}/thumbnails/{size}"))
+            .await;
+        assert_eq!(reply.status, 200, "{blob} at {size}");
+        let file = dir.path().join("served.avif");
+        std::fs::write(&file, &reply.body).unwrap();
+        *shape = size_of(&file);
+    }
+    shapes
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn running_again_makes_only_the_pages_thumbnails_that_are_missing() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let (first, second, third) = (
+        png(&dir, "1.png", "64x48"),
+        png(&dir, "2.png", "48x64"),
+        png(&dir, "3.png", "64x64"),
+    );
+    let (id, blobs) = committed_pages(&server, &[&first, &second, &third]).await;
+    let modified = |blob: &str| {
+        thumbnail_files(&server, blob).map(|file| std::fs::metadata(file).unwrap().modified().ok())
+    };
+    let kept = [modified(&blobs[0]), modified(&blobs[2])];
+    for file in thumbnail_files(&server, &blobs[1]) {
+        std::fs::remove_file(file).unwrap();
+    }
+    thumbnails_again(&server, &id).await;
+    assert!(
+        thumbnail_files(&server, &blobs[1])
+            .iter()
+            .all(|file| file.is_file())
+    );
+    assert_eq!([modified(&blobs[0]), modified(&blobs[2])], kept);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -825,17 +876,20 @@ async fn a_converted_page_gets_its_thumbnails_whichever_page_it_is() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
     let first = png(&dir, "1.png", "64x48");
-    // A TIFF becomes a PNG, whose picture the thumbnails are made of.
-    let tiff = make(
+    // A linear EXR becomes a PNG of sRGB samples: its grey is about 188 there, and about
+    // 128 read from the EXR itself.
+    let exr = make(
         &dir,
-        "2.tiff",
+        "2.exr",
         &[
             "-f",
             "lavfi",
             "-i",
-            "testsrc=size=64x48:rate=1:duration=1",
+            "color=c=0x808080:size=16x8",
             "-frames:v",
             "1",
+            "-pix_fmt",
+            "gbrpf32le",
         ],
     );
     // AC-3 becomes Opus, which carries no picture: the original's cover is used.
@@ -863,7 +917,7 @@ async fn a_converted_page_gets_its_thumbnails_whichever_page_it_is() {
             "attached_pic",
         ],
     );
-    let (id, blobs) = committed_pages(&server, &[&first, &tiff, &sound]).await;
+    let (id, blobs) = committed_pages(&server, &[&first, &exr, &sound]).await;
     let item = server.get(&format!("/api/items/{id}")).await.json();
     for page in [1, 2] {
         let versions = item["pages"][page]["versions"].as_array().unwrap();
@@ -872,6 +926,16 @@ async fn a_converted_page_gets_its_thumbnails_whichever_page_it_is() {
     for blob in &blobs {
         assert_eq!(served(&server, &id, blob).await, [200, 200], "{blob}");
     }
+    let [red, _, _] = pixel(&thumbnail_files(&server, &blobs[1])[0], 8, 4);
+    assert!(
+        (175..=200).contains(&red),
+        "made of the conversion, not {red}"
+    );
+    // The sound's are of its original's cover, which is square.
+    assert_eq!(
+        served_shapes(&server, &dir, &id, &blobs[2]).await,
+        [(256, 256), (300, 300)]
+    );
 }
 
 /// What a page's thumbnails cost, measured by hand: it is slow and its numbers belong to
@@ -881,8 +945,8 @@ async fn a_converted_page_gets_its_thumbnails_whichever_page_it_is() {
 /// cargo test --release -p hoard-server --test thumbnails -- --ignored --nocapture
 /// ```
 ///
-/// One item of 100 different 12 MP JPEGs, `ffmpeg`'s `testsrc2` with noise, so that each
-/// holds about as much to encode as a grainy photograph.
+/// One item of 100 different 12 MP JPEGs, `ffmpeg`'s `testsrc2` with noise. They are no
+/// photographs, whose detail takes more time to encode and more bytes.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "encodes a hundred 12 MP pictures; run by hand"]
 async fn what_a_page_costs() {

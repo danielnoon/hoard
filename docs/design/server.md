@@ -1435,8 +1435,9 @@ and 6.
 The job takes the pages one after another, so at that rate an item of `ITEM_PAGES`
 (1,000) such pages takes about 4 minutes and holds one of the two `thumbnails` jobs
 that run at once. The pictures are `ffmpeg`'s `testsrc2` with noise, which leaves
-little detail at thumbnail size: photographs take more, about 44 KiB for both sizes in
-the mean above.
+little detail at thumbnail size: photographs take more bytes, about 44 KiB for both
+sizes in the mean above, and more time, about 335 ms there, so the times here, the
+estimate for 1,000 pages included, are low for them.
 
 ## HTTP API
 
@@ -2000,8 +2001,11 @@ made or found impossible ([Derivatives](#derivatives), [decision
 addressed as any thumbnail is, by the item and the version's blob ([Media](#media)).
 Migration `0024-page-thumbnails` enqueues one `thumbnails` job, with no device, for
 each ready item of more than one page that the library already holds, in the Trash or
-out of it; a processing item's own jobs are still to run. What a page costs is under
-[Measured thumbnail cost](#measured-thumbnail-cost).
+out of it; a processing item's own jobs are still to run. Until that job has run for an
+item, its later pages' thumbnails answer 404, and nothing announces them when they are
+made. Jobs run oldest first, so a large backfill delays a new item becoming ready
+(issue #42). What a page costs is under [Measured thumbnail
+cost](#measured-thumbnail-cost).
 
 **How many pages.** An item holds at most `hoard_api::ITEM_PAGES` pages, pending
 ones counted: 1,000, which can be raised later and not lowered. A request that

@@ -102,22 +102,9 @@ Approved by the owner, 2027-01-01. All five steps are done. Measured: 235 ms and
 page (server.md, "Measured thumbnail cost").
 
 The checks are demonstrated (the named tests run again by the orchestrator, 2027-01-01), scope and
-documents compared, and the review has run once. Not reviewed again: the fixes below.
+documents compared, and the review has run once. Its five findings are fixed and not reviewed
+again.
 
 ## Next step
 
-Fix the review's findings, all in the files this slice changed:
-
-1. A panic in one page (`page_thumbnails`' `resume_unwind`, and the `expect` on ffmpeg's
-   PNG in `thumbnails/decode.rs`) must not keep the later pages from theirs: it becomes a
-   retryable `Failure` of that page. Test it if a seam exists; add none for it.
-2. The commit's OpenAPI 409 names `upload_incomplete` beside `too_many_pages`, and the
-   default no longer does. `cargo xtask openapi`.
-3. `what_a_page_costs`' comment does not claim the detail of a photograph, and server.md's
-   caveat covers the time (and the 1,000-page estimate) as it does the bytes.
-4. server.md, "Pages": until the backfill's job for an item has run, its later pages'
-   thumbnails answer 404, and nothing announces them when they are made; and jobs run
-   oldest first, so a large backfill delays a new item becoming ready (issue #42).
-5. Tests: the three pages' served thumbnails have their own pictures' shapes; the
-   conversion is told from the original by what the thumbnail shows, if that can be had
-   simply; a second run over several pages makes only what is missing.
+CI on the pushed head.

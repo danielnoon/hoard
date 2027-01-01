@@ -1126,7 +1126,7 @@
             }
           },
           "409": {
-            "description": "`too_many_pages`: more uploads than an item holds pages",
+            "description": "`too_many_pages`: more uploads than an item holds pages; `upload_incomplete`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1136,7 +1136,7 @@
             }
           },
           "default": {
-            "description": "The request failed; `upload_expired`, `upload_incomplete`",
+            "description": "The request failed; `upload_expired`",
             "content": {
               "application/json": {
                 "schema": {

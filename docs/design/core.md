@@ -1451,8 +1451,8 @@ impl GridModel {
 
 - It is a set of collection IDs, of at most `hoard_api::SELECTION_IDS`: a range or
   `select_all` that would pass it stops there, with the first of its tiles in the grid's
-  order. `holds` goes back to `Nothing` when the last thing is taken out; the mode stays,
-  and either kind can be selected. `select_all` selects every collection among the children
+  order. `holds` goes back to `Nothing` when the last collection is taken out; the mode
+  stays, and either kind can be selected. The last item taken out ends it (rule 7). `select_all` selects every collection among the children
   while `holds` is `Collections`, or while it is `Nothing` in a place with children and no
   items; every item otherwise. Until it is known whether the place has children and no
   items, it only begins the mode. With each ID the core keeps the position its tile was last

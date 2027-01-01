@@ -1655,6 +1655,7 @@ pub enum TagError {
   merge or delete is `TooMany`, with nothing sent.
 - The library refuses a parent that is no more as it does a name, when a tag is made:
   after a 400 `make_tag` reads the parent once, and answers `Gone` when there is none.
+  When that read fails in any other way, the answer is the library's refusal of the tag.
 - `make_tag` makes a tag where it is asked for; a name typed on an item still makes
   its tag at the top level, through `TagToAdd::New`.
 - **Two more abilities.** `Abilities` gains `manage_tags` (`manage_tags`), and

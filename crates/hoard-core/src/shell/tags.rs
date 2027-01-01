@@ -350,3 +350,24 @@ impl ShellModel {
         .await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_without_its_details_has_failed() {
+        for code in [ErrorCode::NameTaken, ErrorCode::TagsInUse] {
+            let refused = ClientError::Refused {
+                status: 409,
+                code,
+                message: "m".into(),
+                mistakes: Vec::new(),
+                collection: None,
+                tag: None,
+            };
+            let error = TagError::from(refused);
+            assert!(matches!(error, TagError::Failed { .. }), "{error:?}");
+        }
+    }
+}

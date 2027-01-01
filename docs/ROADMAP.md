@@ -355,7 +355,7 @@ Built from `design-gnome-pages`
   pages, answering `too_many_pages` beyond it
   ([server.md](design/server.md#pages)). It makes them, in the background, for the
   items a library already holds.
-- [ ] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
+- [x] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
   files is made of the files that are fine; a refused file is refused by itself, with
   its notice and the page's own state to read
   ([decision 0169](decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).

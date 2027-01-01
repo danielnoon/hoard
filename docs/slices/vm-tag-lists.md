@@ -134,9 +134,10 @@ are open, below. Its fifth (a read that fails the same way over rows there are i
 again) is dropped: GNOME offers Try Again only where no rows are shown, and there
 `Reading` is told between.
 
+Its findings are fixed in 9a5ec94b and the commit after
+it, which waits for the connection in two tests that counted reads before it (one failed
+here); not reviewed again. `--test tag_lists`: 15 passed, and 40 runs more with no failure.
+
 ## Next step
 
-The review's findings 1 to 4 are fixed (2027-01-01): `tests/tag_lists.rs` (15 tests) and
-`tests/shell.rs` pass, clippy is clean on `hoard-core`, and the tests for 2 and 4 fail
-with `MeChanged` and `Connected` taken out of `asks_for_a_read`. The orchestrator checks
-the fixes, pushes and reads CI.
+Read CI on the pushed head, then close.

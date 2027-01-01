@@ -360,6 +360,8 @@ async fn a_search_finds_tags_anywhere_by_name_and_by_alias() {
 async fn a_text_too_long_for_a_name_finds_nothing_and_is_not_sent() {
     let harness = Harness::local_only(0).await;
     let desktop = core_of(&harness, true).await;
+    // So that the connection asks for no second read.
+    desktop.connected().await;
 
     for text in ["x".repeat(129), "x".repeat(70_000)] {
         let nothing = desktop.search(&text);
@@ -378,6 +380,8 @@ async fn a_text_too_long_for_a_name_finds_nothing_and_is_not_sent() {
 async fn a_search_the_library_refuses_has_failed() {
     let harness = Harness::local_only(0).await;
     let desktop = core_of(&harness, true).await;
+    // So that the connection asks for no second read.
+    desktop.connected().await;
     // As a library too old to search tags answers.
     *desktop.reject_once.lock().unwrap() = Some("GET /api/tags".into());
 

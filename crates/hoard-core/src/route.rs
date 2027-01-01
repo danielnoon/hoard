@@ -377,6 +377,7 @@ fn none_passed(failures: Vec<(String, NotPassed)>, held_back: Vec<String>) -> Cl
             message: "the library no longer knows this device".to_owned(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         };
     }
     let mut detail = failures

@@ -697,6 +697,8 @@ mod tests {
             make_tags: false,
             triage: see_trash,
             delete_for_good,
+            manage_tags: false,
+            arrange_collections: false,
         }
     }
 

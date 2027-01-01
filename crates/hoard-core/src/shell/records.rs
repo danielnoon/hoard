@@ -102,6 +102,10 @@ pub struct Abilities {
     pub triage: bool,
     /// Delete a trashed item for good and empty the Trash: `empty_trash`.
     pub delete_for_good: bool,
+    /// Change, move, merge and delete tags: `manage_tags`.
+    pub manage_tags: bool,
+    /// Rename, move, reorder and delete collections: `arrange_collections`.
+    pub arrange_collections: bool,
 }
 
 impl Abilities {
@@ -115,6 +119,8 @@ impl Abilities {
             make_tags: false,
             triage: false,
             delete_for_good: false,
+            manage_tags: false,
+            arrange_collections: false,
         }
     }
 
@@ -129,6 +135,8 @@ impl Abilities {
             make_tags: has(Capability::CreateTagsAndCollections),
             triage: has(Capability::Triage),
             delete_for_good: has(Capability::EmptyTrash),
+            manage_tags: has(Capability::ManageTags),
+            arrange_collections: has(Capability::ArrangeCollections),
         }
     }
 }
@@ -424,8 +432,14 @@ mod tests {
                 make_tags: false,
                 triage: false,
                 delete_for_good: false,
+                manage_tags: false,
+                arrange_collections: false,
             }
         );
+        let tags = Abilities::of(&[Capability::ManageTags]);
+        assert!(tags.manage_tags && !tags.arrange_collections);
+        let arranges = Abilities::of(&[Capability::ArrangeCollections]);
+        assert!(arranges.arrange_collections && !arranges.manage_tags);
         let triages = Abilities::of(&[Capability::Triage]);
         assert!(triages.triage && triages.see_trash && !triages.delete_for_good);
         let deletes = Abilities::of(&[Capability::EmptyTrash]);

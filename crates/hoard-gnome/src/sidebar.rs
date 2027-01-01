@@ -533,6 +533,8 @@ mod tests {
                 make_tags: false,
                 triage: false,
                 delete_for_good: false,
+                manage_tags: false,
+                arrange_collections: false,
             },
             sensitive_granted: false,
             shows_sensitive: false,

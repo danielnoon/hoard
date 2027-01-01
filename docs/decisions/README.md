@@ -254,3 +254,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0210](0210-the-gnome-app-keeps-device-tokens-with-libsecret.md) | The GNOME app keeps device tokens with libsecret | Accepted |
 | [0211](0211-the-library-fetches-private-addresses-only-for-an-admin.md) | The library fetches private addresses only for an admin | Accepted |
 | [0212](0212-items-picked-by-hand-are-filed-though-their-grid-changed.md) | Items picked by hand are filed though their grid changed | Accepted |
+| [0214](0214-back-is-kept-by-the-app-not-the-core.md) | Back is kept by the app, not the core | Accepted |

@@ -337,6 +337,8 @@ mod tests {
             make_tags: false,
             triage: true,
             delete_for_good: false,
+            manage_tags: false,
+            arrange_collections: false,
         };
         for run in [Run::Inbox, Run::Elsewhere, Run::Trash] {
             assert!(!edits(Some(&item(Some(true))), abilities(true), run));

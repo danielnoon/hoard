@@ -6,8 +6,8 @@
 use std::fmt;
 
 use hoard_api::{
-    BUILT_IN_KEYS, ErrorCode, Field, FieldEdit, FieldValue, ItemFieldSet, ItemFieldsChange,
-    ItemTagsChange, SelectionChange, TagChoice, TagId,
+    BUILT_IN_KEYS, CollectionId, CollectionItemsChange, ErrorCode, Field, FieldEdit, FieldValue,
+    ItemFieldSet, ItemFieldsChange, ItemTagsChange, SelectionChange, TagChoice, TagId,
 };
 
 use super::records::{Details, DetailsValue, FieldKind};
@@ -31,7 +31,7 @@ pub enum EditError {
     /// A 404: the item is no more, or is not seen.
     Gone,
     /// A 400 though the check passed: a tag, a field or a choice that is no more. Over a
-    /// selection a 404 too, of a tag or of the collection it is in.
+    /// selection, and of filing, a 404 too, of a tag or a collection that is no more.
     Refused { detail: String },
     /// A selection of more IDs than a request can name. Nothing was sent.
     TooMany,
@@ -212,7 +212,9 @@ pub(super) enum Effect {
         value: Option<DetailsValue>,
     },
     RemoveTag(i64),
-    /// A tag added shows with the read after its answer.
+    /// Taken out of a collection.
+    RemoveCollection(i64),
+    /// A tag added, or a collection filed into, shows with the read after its answer.
     Nothing,
 }
 
@@ -221,6 +223,7 @@ pub(super) enum Effect {
 pub(super) enum Change {
     Tags(ItemTagsChange),
     Fields(ItemFieldsChange),
+    Collection(CollectionId, CollectionItemsChange),
 }
 
 /// A field's edit, checked: the request and what it shows.
@@ -498,6 +501,11 @@ pub(super) fn apply(details: &mut Details, effect: &Effect) {
             }
         }
         Effect::RemoveTag(id) => details.tags.retain(|tag| tag.id != *id),
+        Effect::RemoveCollection(id) => {
+            details
+                .collections
+                .retain(|collection| collection.id != *id);
+        }
         Effect::Nothing => {}
     }
 }

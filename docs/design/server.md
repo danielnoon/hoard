@@ -2734,6 +2734,14 @@ needing `edit_items`:
   it cannot come to differ from what the grid showed, also when the grid is of `into` or
   `out_of`. A smart collection's default is its saved sort. `order` has no `until`: it is
   the grid as it stands.
+- **A stale `order` does not refuse a filing** of `items` ([decision
+  0212](../decisions/0212-items-picked-by-hand-are-filed-though-their-grid-changed.md)): the grid it
+  names says only in what order they land. One the library cannot read holds none of
+  them, so they are added by their IDs: a tag or a collection that is no more, a smart
+  collection whose query is another by now, one of another kind than named, a search that
+  is no longer valid, a sort by a field that is no more. Refused all the same: a `sort`
+  that is no sort's text, the Trash for a caller without `triage`, `order` with `all`, and
+  any database error.
 - **A position** is the collection's own (`collection_items.position`), an integer a
   client hands back as it was given and never reads (`hoard_api::ItemPosition`). One further
   than 2^53 from 0 (`hoard_api::POSITIONS`) is refused, so that none made later overflows
@@ -2765,7 +2773,8 @@ needing `edit_items`:
   neither part (an empty `put` is none) or with `of`, an item twice in one `was`, a
   collection twice in `put`, and more items than the limit, are
   `invalid_request`.
-  `order` is refused as `all` naming that grid is, `triage` for the Trash included.
+  Of an `order`, only a `sort` that is no sort's text and the Trash without `triage` are
+  refused (above).
 - **Passed over, and no error**, as for every change of the operation: an item
   already there (for `file`) or not there (for `unfile`), an ID that is no item, an
   item the caller does not see. A trashed item is filed only by someone with
@@ -2874,8 +2883,9 @@ all of it or none, and needs `arrange_collections`.
   nothing when it is refused or changes nothing.
 - A `Collection` also answers `collection_count`: how many collections are beneath it,
   at every depth, for the question an app asks before deleting it. A smart one's is 0.
-- Renaming one collection, and stepping one among its siblings, are `PATCH
-  /api/collections/{id}`.
+- Renaming one collection, and placing one before a sibling, are `PATCH
+  /api/collections/{id}`; stepping one among its siblings is `PATCH /api/collections` with
+  `keep` and `to`.
 
 ### Slideshows
 

@@ -916,6 +916,7 @@ impl From<Filed> for Done {
 /// - `file` (`edit_items`): adds the items to a regular collection, in the order their grid
 ///   has them, and with `out_of` takes them out of another; answers `added`, `taken` with
 ///   the positions they had, and with `before` `moved`, the items renumbered to make room.
+///   An `order` whose grid cannot be read does not refuse it: the items are added by ID.
 /// - `unfile` (`edit_items`): takes the items out of a regular collection; answers `taken`.
 /// - `refile` (`edit_items`): undoes those, or a reorder of a collection's items, by what
 ///   they answered: takes items out of one collection, and puts items at the positions they

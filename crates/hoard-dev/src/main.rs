@@ -17,11 +17,11 @@ use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
     ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
     CollectionsDelete, CollectionsMove, CollectionsQuery, CommitRequest, DeviceChange, ErrorCode,
-    FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange,
-    ItemTagsChange, ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role,
-    SearchQuery, SearchScope, SelectionChange, ServerEvent, SmartQuery, Sort, SummaryRequest,
-    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsQuery,
-    UserChange,
+    FieldChange, FieldId, FileItems, GridQuery, InviteRequest, ItemFieldsChange, ItemId,
+    ItemStateChange, ItemTagsChange, ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest,
+    Role, SearchQuery, SearchScope, Selection, SelectionChange, ServerEvent, SmartQuery, Sort,
+    SummaryRequest, TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsDelete, TagsMerge,
+    TagsMove, TagsQuery, UnfileItems, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -430,6 +430,23 @@ enum Command {
     /// what it changed.
     ItemsChange {
         body: String,
+    },
+    /// Files items in a regular collection, at its end or before one of its items, and
+    /// takes them out of another in the same change. Prints what it changed.
+    ItemsFile {
+        into: i64,
+        #[arg(required = true)]
+        items: Vec<ItemId>,
+        #[arg(long)]
+        out_of: Option<i64>,
+        #[arg(long)]
+        before: Option<ItemId>,
+    },
+    /// Takes items out of a regular collection. Prints what it changed.
+    ItemsUnfile {
+        out_of: i64,
+        #[arg(required = true)]
+        items: Vec<ItemId>,
     },
     /// Prints what the items of a selection have in common; BODY is a `SummaryRequest` as
     /// JSON, for example '{"of":{"items":["<item id>"]}}'.
@@ -1065,6 +1082,34 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             let change: SelectionChange = json_arg(&body)?;
             value(&client.change_items(change).await?)
         }
+        Command::ItemsFile {
+            into,
+            items,
+            out_of,
+            before,
+        } => {
+            let change = SelectionChange {
+                of: Some(Selection::Items(items)),
+                file: Some(FileItems {
+                    into: CollectionId(into),
+                    out_of: out_of.map(CollectionId),
+                    before,
+                    order: None,
+                }),
+                ..SelectionChange::default()
+            };
+            value(&client.change_items(change).await?)
+        }
+        Command::ItemsUnfile { out_of, items } => {
+            let change = SelectionChange {
+                of: Some(Selection::Items(items)),
+                unfile: Some(UnfileItems {
+                    out_of: CollectionId(out_of),
+                }),
+                ..SelectionChange::default()
+            };
+            value(&client.change_items(change).await?)
+        }
         Command::ItemsSummary { body } => {
             let request: SummaryRequest = json_arg(&body)?;
             value(&client.summarise_items(request).await?)
@@ -1474,6 +1519,7 @@ async fn download(
             code,
             message,
             mistakes: Vec::new(),
+            collection: None,
         }
         .into());
     }
@@ -2050,6 +2096,57 @@ mod tests {
     }
 
     #[test]
+    fn items_file_takes_a_collection_and_items() {
+        let id = "0195f3c2-0000-7000-8000-000000000000";
+        let other = "0195f3c2-0000-7000-8000-000000000001";
+        let args = ["hoard-dev", "items-file", "3", id, other];
+        let cli = Cli::try_parse_from(args).unwrap();
+        match cli.command {
+            Command::ItemsFile {
+                into,
+                items,
+                out_of,
+                before,
+            } => {
+                assert_eq!((into, items.len(), out_of, before), (3, 2, None, None));
+            }
+            _ => panic!("not items-file"),
+        }
+        let args = [
+            "hoard-dev",
+            "items-file",
+            "3",
+            id,
+            "--out-of",
+            "4",
+            "--before",
+            other,
+        ];
+        let cli = Cli::try_parse_from(args).unwrap();
+        match cli.command {
+            Command::ItemsFile { out_of, before, .. } => {
+                assert_eq!(out_of, Some(4));
+                assert_eq!(before.unwrap().to_string(), other);
+            }
+            _ => panic!("not items-file"),
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "items-file", "3"]).is_err());
+    }
+
+    #[test]
+    fn items_unfile_takes_a_collection_and_items() {
+        let id = "0195f3c2-0000-7000-8000-000000000000";
+        let cli = Cli::try_parse_from(["hoard-dev", "items-unfile", "3", id]).unwrap();
+        match cli.command {
+            Command::ItemsUnfile { out_of, items } => {
+                assert_eq!((out_of, items.len()), (3, 1));
+            }
+            _ => panic!("not items-unfile"),
+        }
+        assert!(Cli::try_parse_from(["hoard-dev", "items-unfile", "3"]).is_err());
+    }
+
+    #[test]
     fn empty_trash_takes_nothing() {
         let cli = Cli::try_parse_from(["hoard-dev", "empty-trash"]).unwrap();
         assert!(matches!(cli.command, Command::EmptyTrash));
@@ -2525,6 +2622,7 @@ mod tests {
                 reason: hoard_api::MistakeReason::MissingKey,
                 unfinished: false,
             }],
+            collection: None,
         });
         let text = failure_message(failure);
         assert!(

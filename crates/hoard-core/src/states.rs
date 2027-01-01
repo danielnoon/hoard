@@ -167,12 +167,16 @@ impl From<StateChange> for Change {
     }
 }
 
-/// What a change over a selection, or an edit of it, changed.
+/// What a change over a selection, or an edit or a filing of it, changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SelectionChanged {
     pub count: u64,
-    /// `None` when they are more than a request can name.
+    /// `None` when they are more than a request can name; none where only the order of a
+    /// collection changed.
     pub items: Option<HashSet<ItemId>>,
+    /// The collections a filing, or the undo of one, named: their grids may hold none of
+    /// the items yet.
+    pub collections: Vec<i64>,
 }
 
 impl SelectionChanged {
@@ -180,7 +184,13 @@ impl SelectionChanged {
         SelectionChanged {
             count: done.count,
             items: (done.changed.as_ref()).map(|items| items.iter().copied().collect()),
+            collections: Vec::new(),
         }
+    }
+
+    /// Whether only the order of a collection's items changed, and no item's data.
+    pub(crate) fn is_of_order(&self) -> bool {
+        self.count > 0 && self.items.as_ref().is_some_and(HashSet::is_empty)
     }
 
     /// Whether the library named the item among those it changed.
@@ -609,6 +619,7 @@ mod tests {
             code,
             message: "no".into(),
             mistakes: Vec::new(),
+            collection: None,
         }
         .into()
     }

@@ -4889,8 +4889,9 @@ siblings.
 - **Several move together.** Dropped or stepped, the selected tiles end up side by
   side, in the order they had among themselves, wherever in the collection they
   were. A step earlier gathers them before the tile that precedes the first of them,
-  and a step later after the tile that follows the last of them; at the start or the
-  end it only gathers them.
+  and a step later after the tile that follows the last of them; with the first of
+  them at the start, or the last at the end, such a step changes nothing (owner,
+  2026-12-31).
 - **The focus follows** a tile moved by a key, and the grid scrolls to keep it in
   view. The keys repeat while held. The selection and the mode stay.
 - **A drop is followed by a toast with Undo** ([decision

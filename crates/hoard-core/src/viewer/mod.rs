@@ -14,7 +14,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use hoard_api::{Field, Item, ItemId, ServerEvent};
+use hoard_api::{CollectionId, CollectionItemsChange, Field, Item, ItemId, ServerEvent};
 use tokio::sync::{Notify, oneshot};
 
 use crate::api::{ApiClient, ClientError};
@@ -706,11 +706,21 @@ async fn send_edits(mut sending: Sending) {
             continue;
         }
         let result = match change {
-            Change::Tags(change) => client.change_item_tags(id, change).await.map(|_| ()),
-            Change::Fields(change) => client.change_item_fields(id, change).await,
+            Change::Tags(change) => (client.change_item_tags(id, change).await)
+                .map(|_| ())
+                .map_err(EditError::from),
+            Change::Fields(change) => {
+                (client.change_item_fields(id, change).await).map_err(EditError::from)
+            }
+            // What is not found is the collection the request names.
+            Change::Collection(collection, change) => {
+                (client.change_collection_items(collection, change).await)
+                    .map(|_| ())
+                    .map_err(EditError::over_selection)
+            }
         };
         inner.shared.states.item_edited(&inner.key);
-        inner.answered(id, result.map_err(EditError::from));
+        inner.answered(id, result);
     }
 }
 
@@ -987,6 +997,37 @@ impl ItemViewer {
     pub async fn remove_tag(&self, item: String, tag: i64) -> Result<(), EditError> {
         let wait = self.inner.take_edit(&item, |_| {
             Ok((Effect::RemoveTag(tag), Change::Tags(remove_tag_change(tag))))
+        })?;
+        states::answer_of(wait).await
+    }
+
+    /// Files the item `item` into the regular collection `collection`, at its end. Answers
+    /// once the library has. The collection shows with the first read that has it, at the
+    /// latest the one after the answer.
+    pub async fn file(&self, item: String, collection: i64) -> Result<(), EditError> {
+        let id: ItemId = item.parse().map_err(|_| EditError::Gone)?;
+        let change = CollectionItemsChange {
+            add: vec![id],
+            ..CollectionItemsChange::default()
+        };
+        let change = Change::Collection(CollectionId(collection), change);
+        let wait = self
+            .inner
+            .take_edit(&item, |_| Ok((Effect::Nothing, change)))?;
+        states::answer_of(wait).await
+    }
+
+    /// Takes the item `item` out of the collection `collection`. Answers once the library
+    /// has.
+    pub async fn unfile(&self, item: String, collection: i64) -> Result<(), EditError> {
+        let id: ItemId = item.parse().map_err(|_| EditError::Gone)?;
+        let change = CollectionItemsChange {
+            remove: vec![id],
+            ..CollectionItemsChange::default()
+        };
+        let change = Change::Collection(CollectionId(collection), change);
+        let wait = self.inner.take_edit(&item, |_| {
+            Ok((Effect::RemoveCollection(collection), change))
         })?;
         states::answer_of(wait).await
     }

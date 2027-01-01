@@ -93,6 +93,7 @@ fn refused(status: u16, code: hoard_api::ErrorCode) -> ClientError {
         code,
         message: String::new(),
         mistakes: Vec::new(),
+        collection: None,
     }
 }
 

@@ -6,6 +6,8 @@
 //! of everything. Every call takes the next number of a sequence, and so does a range it
 //! asks for. An answer writes only the items named last before its range, so the order in
 //! which ranges answer does not matter. Positions here are those of the grid's items.
+//!
+//! In place of items a selection can hold collections, which [`collections`] keeps.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -13,19 +15,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use hoard_api::{
-    CollectionId, CollectionItemsQuery, Everything, GridIds, GridQuery, ItemId, Place as ApiPlace,
-    SELECTION_IDS, SearchQuery, SearchWithin, Selection as ApiSelection, TagId, Within,
+    CollectionId, CollectionItemsQuery, Everything, GridIds, GridOrder, GridQuery, ItemId,
+    Place as ApiPlace, SELECTION_IDS, SearchQuery, SearchWithin, Selection as ApiSelection, TagId,
+    Within,
 };
 
 use super::Inner;
 use super::data::{Data, PAGE, Step};
 use super::records::{
-    Run, SelectedSensitive, SelectionSize, SelectionState, SelectionSummaryState, Tile,
+    Run, SelectedSensitive, Selecting, SelectionSize, SelectionState, SelectionSummaryState, Tile,
 };
 use super::search::SearchRead;
 use crate::api::{ApiClient, ClientError, GridPlace};
 use crate::shell::Place;
 use crate::states::StateError;
+
+mod collections;
+
+use collections::Collections;
 
 /// The most IDs one request answers.
 const RANGE_IDS: u64 = 10_000;
@@ -325,10 +332,10 @@ impl RangeReader {
         }
     }
 
-    /// Everything the grid held as it was read, less `except`, as a request names it.
-    fn everything(&self, of: &EverythingOf, except: Vec<ItemId>) -> Everything {
+    /// The grid `of` names, as a request names it.
+    fn within(&self, of: &EverythingOf) -> Within {
         let utc_offset = self.utc_offset;
-        let within = match (&of.search, self.place) {
+        match (&of.search, self.place) {
             (Some(read), _) => Within::Search {
                 search: SearchWithin {
                     q: read.q.clone(),
@@ -349,9 +356,13 @@ impl RangeReader {
                     _ => ApiPlace::All,
                 },
             },
-        };
+        }
+    }
+
+    /// Everything the grid held as it was read, less `except`, as a request names it.
+    fn everything(&self, of: &EverythingOf, except: Vec<ItemId>) -> Everything {
         Everything {
-            r#in: within,
+            r#in: self.within(of),
             sort: of.sort.clone(),
             until: of.until,
             except,
@@ -400,9 +411,9 @@ impl Unread {
 
 /// A loaded tile a call names.
 #[derive(Debug, Clone, Copy)]
-struct Picked {
-    at: u64,
-    id: ItemId,
+pub(super) struct Picked {
+    pub at: u64,
+    pub id: ItemId,
     sensitive: bool,
 }
 
@@ -430,11 +441,16 @@ pub(super) struct Selection {
     order: u64,
     lost: bool,
     tally: Tally,
+    /// Held in place of items: while there is anything here, nothing else is selected.
+    collections: Collections,
 }
 
 impl Selection {
     fn is_empty(&self) -> bool {
-        !self.everything && self.tally.count == 0 && self.unread.is_empty()
+        !self.everything
+            && self.tally.count == 0
+            && self.unread.is_empty()
+            && self.collections.is_empty()
     }
 
     fn count(&self, total: u64) -> u64 {
@@ -563,6 +579,14 @@ impl Selection {
         changed
     }
 
+    /// Holds no item any more, nor waits for one.
+    fn drop_items(&mut self) {
+        self.everything = false;
+        self.named.clear();
+        self.unread.clear();
+        self.recount();
+    }
+
     /// An item has left the grid by this device's doing: it leaves the set, and no range
     /// asked for before brings it back. `at` is where the grid holds it.
     fn leave(&mut self, id: ItemId, at: Option<u64>) -> bool {
@@ -685,7 +709,12 @@ impl Selection {
         }
     }
 
-    fn state(&self, total: u64, version: u64, summary: SelectionSummaryState) -> SelectionState {
+    fn state(
+        &self,
+        (holds, total): (Selecting, u64),
+        version: u64,
+        summary: SelectionSummaryState,
+    ) -> SelectionState {
         let Tally {
             unread,
             sensitive,
@@ -694,9 +723,13 @@ impl Selection {
             ..
         } = self.tally;
         SelectionState {
-            count: self.count(total),
+            holds,
+            count: match holds {
+                Selecting::Collections => self.collections.count(),
+                _ => self.count(total),
+            },
             everything: self.everything,
-            reading: self.unread.iter().any(|range| !range.failed),
+            reading: self.unread.iter().any(|range| !range.failed) || self.collections.is_reading(),
             range_lost: self.lost,
             size: self.size(total),
             sensitive: if self.everything || unread + unknown > 0 || (sensitive > 0 && plain > 0) {
@@ -720,6 +753,8 @@ pub(super) struct Names {
     too_many: bool,
     /// What everything is of; `None` for a selection of items.
     pub(super) everything: Option<EverythingOf>,
+    /// The grid as it was last read, whose order a selection of items is filed in.
+    shown: Option<EverythingOf>,
     named: HashMap<ItemId, Named>,
     /// The ranges that were out, whose items are known once they answer.
     unread: Vec<Arc<RangeRead>>,
@@ -777,17 +812,57 @@ impl Selected {
 }
 
 impl Selected {
-    pub(super) fn new(names: Names, grid: &Arc<Inner>) -> Selected {
+    pub(super) fn new(names: Names, grid: &Arc<Inner>, place: Place) -> Selected {
         Selected {
             names,
             library: (grid.library.clone(), grid.device),
-            reader: grid.reader(),
+            reader: grid.reader(place),
             grid: Arc::downgrade(grid),
         }
     }
 
     pub(crate) fn library(&self) -> ((String, i64), ApiClient) {
         (self.library.clone(), self.reader.client.clone())
+    }
+
+    /// The grid it was made in and its sort, as they were last read; `None` before the
+    /// first read.
+    pub(crate) fn order(&self) -> Option<GridOrder> {
+        self.names.shown.as_ref().map(|of| GridOrder {
+            r#in: self.reader.within(of),
+            sort: of.sort.clone(),
+        })
+    }
+
+    /// Whether it was made in a grid of `place` that showed no search.
+    pub(super) fn made_in(&self, place: Place) -> bool {
+        let searched = |of: &EverythingOf| of.search.is_some();
+        self.reader.place == place && !self.names.shown.as_ref().is_some_and(searched)
+    }
+
+    pub(super) fn is_everything(&self) -> bool {
+        self.names.everything.is_some()
+    }
+
+    /// Whether it names the item, as [`Selected::holds`] says.
+    pub(super) fn names(&self, item: ItemId) -> bool {
+        self.names.holds(item)
+    }
+
+    /// How many items it names; `None` while a range of it is not read.
+    pub(super) fn known(&self) -> Option<usize> {
+        let mut unread = self.names.unread.iter();
+        (unread.all(|range| range.answer.get().is_some())).then(|| self.names.listed().len())
+    }
+
+    /// The items named one by one, as [`Selected::selection`] gives them.
+    pub(super) async fn items(&self) -> Result<Vec<ItemId>, StateError> {
+        match self.selection().await? {
+            ApiSelection::Items(items) => Ok(items),
+            ApiSelection::All(_) => Err(StateError::Failed {
+                detail: "everything is selected".into(),
+            }),
+        }
     }
 
     /// Whether it is of more IDs than a request can name.
@@ -844,6 +919,9 @@ impl Data {
 
     /// Selects the tiles from `first` to `last`, or takes them out.
     pub(super) fn select(&mut self, first: u64, last: u64, selected: bool) {
+        if self.selecting() == Selecting::Collections {
+            return;
+        }
         self.begin_selecting();
         let (first, last) = (first.min(last), first.max(last));
         let Some((children, total)) = self.child_tiles().zip(self.items.total) else {
@@ -859,6 +937,9 @@ impl Data {
         let asked = self.range_over(span, &picked);
         let selection = self.selection.as_mut().expect("it was begun");
         let begun = asked.is_some();
+        if selected {
+            selection.collections = Collections::default();
+        }
         if selection.select(&picked, asked, selected) {
             self.selection_version += 1;
         }
@@ -908,8 +989,17 @@ impl Data {
     }
 
     pub(super) fn select_all(&mut self) {
+        let collections = self.selects_all_collections();
+        if collections == Some(true) {
+            self.select_children(0, u64::MAX, true);
+            return;
+        }
         self.begin_selecting();
+        if collections.is_none() {
+            return;
+        }
         let selection = self.selection.as_mut().expect("it was begun");
+        selection.collections = Collections::default();
         self.selection_version += u64::from(selection.select_all());
     }
 
@@ -952,6 +1042,12 @@ impl Data {
             .collect()
     }
 
+    /// Whether everything is selected, less fewer items than there are.
+    pub(super) fn selects_everything(&self) -> bool {
+        let total = self.library_total().unwrap_or(0);
+        (self.selection.as_ref()).is_some_and(|s| s.everything && s.count(total) > 0)
+    }
+
     /// `None` with nothing selected, and for everything until the grid was read once.
     pub(super) fn selected(&self) -> Option<Names> {
         let selection = self.selection.as_ref()?;
@@ -965,6 +1061,7 @@ impl Data {
             count,
             too_many: selection.tally.count > SELECTION_IDS as u64,
             everything,
+            shown: self.everything_of.clone(),
             named: selection.named.clone(),
             unread: (selection.unread.iter())
                 .map(|range| range.read.clone())
@@ -997,7 +1094,7 @@ impl Data {
     }
 
     /// The items loaded at the positions `span`, in order, without the departed.
-    fn loaded_in(&self, span: Range<u64>) -> impl Iterator<Item = Picked> {
+    pub(super) fn loaded_in(&self, span: Range<u64>) -> impl Iterator<Item = Picked> {
         let last = span.end.saturating_sub(1).max(span.start);
         let pages = (span.start / PAGE) as u32..=(last / PAGE) as u32;
         (self.items.pages.range(pages))
@@ -1079,7 +1176,7 @@ impl Data {
         let total = self.library_total().unwrap_or(0);
         let version = self.selection_version;
         (self.selection.as_ref())
-            .map(|selection| selection.state(total, version, self.summary_state()))
+            .map(|s| s.state((self.selecting(), total), version, self.summary_state()))
     }
 
     /// Whether anything is selected, and no more than a request can name.

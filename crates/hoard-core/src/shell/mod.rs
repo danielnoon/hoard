@@ -16,7 +16,7 @@ use std::task::Poll;
 
 use hoard_api::{
     CollectionsQuery, DeviceChange, GridQuery, ItemId, ItemsDeletion, NewCollection,
-    Place as ApiPlace, Selection, ServerEvent,
+    Place as ApiPlace, Refile, Selection, SelectionChange, ServerEvent,
 };
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Sleep;
@@ -31,13 +31,19 @@ use crate::runtime::{Core, Task};
 use crate::states::{Change, answer_of};
 use crate::viewer::{EditError, SelectionEdit};
 
+mod collections;
 mod emptying;
+mod filing;
 mod records;
 mod selection;
 
 pub use crate::states::{StateChange, StateError};
+pub(crate) use collections::move_many;
+pub use collections::{CollectionError, CollectionInfo, Moved};
 use emptying::Emptying;
 pub(crate) use emptying::PURGE;
+pub use filing::{Filed, Filing, FilingError};
+pub(crate) use filing::{MoveItems, file_before, reorder};
 pub use records::{
     Abilities, ConnectionEnd, LastShown, MakeCollectionError, NameProblem, Place, ShellCollection,
     ShellCollectionKind, ShellConnection, ShellError, ShellState, TrashEmptying,
@@ -831,8 +837,69 @@ impl ShellModel {
         let (library, client) = edited.library();
         let (states, told) = (self.inner.shared.states.clone(), library.clone());
         let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
-            let done = selection::change(&states, &told, &client, undo).await?;
-            Ok::<u64, EditError>(done.count)
+            let done = selection::change(&states, &told, &client, undo).await;
+            Ok::<u64, EditError>(done.map_err(EditError::over_selection)?.count)
+        });
+        answer_of(wait).await
+    }
+
+    /// Files every item of a selection into a regular collection, out of one, or from one
+    /// into another, in one request, in the order of every other command of that library.
+    /// Those added are added in the order their grid shows them. The selection stays.
+    pub async fn file_selected(
+        &self,
+        of: Arc<Selected>,
+        filing: Filing,
+    ) -> Result<Arc<Filed>, FilingError> {
+        if of.too_many() {
+            return Err(FilingError::TooMany);
+        }
+        let (library, client) = of.library();
+        let (states, told) = (self.inner.shared.states.clone(), library.clone());
+        let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
+            let selection = of.selection().await?;
+            let order = match &selection {
+                Selection::Items(_) => of.order(),
+                Selection::All(_) => None,
+            };
+            filing::file(&states, told, client, filing, None, selection, order).await
+        });
+        Ok(Arc::new(answer_of(wait).await?))
+    }
+
+    /// Files one item, as `file_selected` files a selection. One the library no longer has
+    /// is passed over.
+    pub async fn file_item(&self, item: String, filing: Filing) -> Result<Arc<Filed>, FilingError> {
+        let item: ItemId = item.parse().map_err(|_| FilingError::Gone)?;
+        let (library, client) = self.library()?;
+        let (states, told) = (self.inner.shared.states.clone(), library.clone());
+        let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
+            let of = Selection::Items(vec![item]);
+            filing::file(&states, told, client, filing, None, of, None).await
+        });
+        Ok(Arc::new(answer_of(wait).await?))
+    }
+
+    /// Reverses exactly what `filed` did. Answers how many items it changed. `Failed` for a
+    /// `Filed` that cannot be undone, and `CollectionGone` where a collection is no more.
+    pub async fn undo_filing(&self, filed: Arc<Filed>) -> Result<u64, FilingError> {
+        let Some(refile) = filed.undo().cloned() else {
+            return Err(FilingError::Failed {
+                detail: "the library answered nothing to reverse the filing by".into(),
+            });
+        };
+        if refile == Refile::default() {
+            return Ok(0);
+        }
+        let (library, client) = filed.library();
+        let (states, told) = (self.inner.shared.states.clone(), library.clone());
+        let wait = (self.inner.shared.states).take_over(&self.inner.core, library, async move {
+            let request = SelectionChange {
+                refile: Some(refile),
+                ..SelectionChange::default()
+            };
+            let done = selection::change(&states, &told, &client, request).await?;
+            Ok::<u64, FilingError>(done.count)
         });
         answer_of(wait).await
     }

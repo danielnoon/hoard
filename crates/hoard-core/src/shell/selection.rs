@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use hoard_api::{FieldRestore, ItemId, ItemsChanged, Selection, SelectionChange, Tag, TagId};
 
-use crate::api::ApiClient;
+use crate::api::{ApiClient, ClientError};
 use crate::grid::Selected;
 use crate::states::{ItemStates, Library, SelectionChanged, StateChange};
 use crate::upload_queue::TagToAdd;
@@ -159,7 +159,8 @@ impl Edit {
             _ => None,
         };
         request.of = Some(self.of.selection().await?);
-        let done = change(&self.states, &library, &client, request).await?;
+        let done = change(&self.states, &library, &client, request).await;
+        let done = done.map_err(EditError::over_selection)?;
         if let Some(given) = &done.tag
             && tag.is_none()
         {
@@ -199,15 +200,36 @@ fn opposite(edit: &SelectionEdit, done: ItemsChanged) -> Option<SelectionChange>
     Some(undo)
 }
 
-/// Sends an edit over a selection, or the undo of one, and tells the observers.
+/// Sends an edit or a filing over a selection, or the undo of one, and tells the observers.
 pub(super) async fn change(
     states: &ItemStates,
     library: &Library,
     client: &ApiClient,
     request: SelectionChange,
-) -> Result<ItemsChanged, EditError> {
+) -> Result<ItemsChanged, ClientError> {
+    let collections = named(&request);
     let answer = client.change_items(request).await;
-    let done = answer.as_ref().ok().map(SelectionChanged::of);
+    let done = answer.as_ref().ok().map(|done| SelectionChanged {
+        collections,
+        ..SelectionChanged::of(done)
+    });
     states.selection_edited(library, done.as_ref());
-    answer.map_err(EditError::over_selection)
+    answer
+}
+
+/// The collections a filing, or the undo of one, names.
+fn named(request: &SelectionChange) -> Vec<i64> {
+    let file = request.file.iter();
+    let file = file
+        .flat_map(|file| [Some(file.into), file.out_of])
+        .flatten();
+    let unfile = request.unfile.iter().map(|unfile| unfile.out_of);
+    let refile = request.refile.iter().flat_map(|refile| {
+        let put = refile.put.iter().map(|put| put.collection);
+        put.chain(refile.take.iter().map(|take| take.collection))
+    });
+    file.chain(unfile)
+        .chain(refile)
+        .map(|collection| collection.0)
+        .collect()
 }

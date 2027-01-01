@@ -492,7 +492,8 @@ The rules every app shares for filling and arranging collections (owner, 2026-12
 decisions [0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)
 to [0143](../decisions/0143-what-takes-no-drop.md)). Designed by
 `design-gnome-collections` and not built, but for making a collection, which GNOME
-has from M2. GNOME's screens are in [gnome-screens.md](gnome-screens.md#collections);
+has from M2, and the core's filing ([core.md](core.md#collections)), with no screen
+yet. GNOME's screens are in [gnome-screens.md](gnome-screens.md#collections);
 Android's and Windows' are M4's design slices, which start from these. What it asks
 of the library and of the core is in [server.md](server.md#collections) and
 [core.md](core.md#collections).
@@ -2038,8 +2039,7 @@ takes is in [core.md](core.md#a-selection).
 
 ### Collections (M3)
 
-For [Collections](#collections); designed, not built
-([core.md](core.md#collections)).
+For [Collections](#collections); the core has all of it ([core.md](core.md#collections)).
 
 - The regular collections as a tree to pick from, as Add With Options has it, for the
   chooser and for the details.

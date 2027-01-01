@@ -4,7 +4,8 @@
 use std::fmt;
 
 use hoard_api::{
-    BUILT_IN_KEYS, CollectionKind, ErrorCode, Field, FieldType, FieldValue, ItemId, Kind, Sort,
+    BUILT_IN_KEYS, CollectionKind, ErrorCode, Field, FieldType, FieldValue, ItemId, Kind, MoveTo,
+    Sort,
 };
 
 use crate::api::{ApiClient, ClientError, ThumbnailSize};
@@ -45,6 +46,28 @@ impl From<GridOrder> for Sort {
             GridOrder::Random { seed } => Sort::Random { seed },
             GridOrder::Collection => Sort::Collection,
             GridOrder::Trashed { descending } => Sort::Trashed { descending },
+        }
+    }
+}
+
+/// Where a step takes items in an order changed by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Step {
+    /// Before the item that precedes the first of them.
+    Earlier,
+    /// After the item that follows the last of them.
+    Later,
+    ToStart,
+    ToEnd,
+}
+
+impl From<Step> for MoveTo {
+    fn from(step: Step) -> MoveTo {
+        match step {
+            Step::Earlier => MoveTo::Earlier,
+            Step::Later => MoveTo::Later,
+            Step::ToStart => MoveTo::Start,
+            Step::ToEnd => MoveTo::End,
         }
     }
 }
@@ -413,23 +436,38 @@ pub struct GridState {
     pub unseen: bool,
 }
 
-/// What is selected in a grid, apart from which tiles.
+/// What a grid's selection holds: one kind, never both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Selecting {
+    Nothing,
+    Items,
+    Collections,
+}
+
+/// What is selected in a grid, apart from which tiles. `everything`, `size`, `sensitive` and
+/// `summary` are of items: for collections they are false, `Fits`, `None` and `None`.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SelectionState {
-    /// The items picked; or, with `everything`, the grid's count less those taken out.
+    /// What is selected, which `count` counts. `Nothing` while the count is 0.
+    pub holds: Selecting,
+    /// The collections picked; or the items picked; or, with `everything`, the grid's count
+    /// less those taken out.
     pub count: u64,
     /// Everything in the result is selected, less what was taken out again.
     pub everything: bool,
-    /// The items of a range made over tiles that are not loaded are still being read.
+    /// What is at the tiles of a range that were not loaded is still being read; or, of
+    /// collections, the place's children are, which show whether each is still there: act on
+    /// them once it is false.
     pub reading: bool,
-    /// A range could not be read as the person made it, and was given up. True until the
-    /// next call that changes the selection.
+    /// A range could not be read as the person made it, and was given up, or a collection
+    /// selected was not found again. True until the next call that changes the selection.
     pub range_lost: bool,
     /// What acting on a selection of this size takes.
     pub size: SelectionSize,
     /// Whether the selected items are sensitive, as far as the grid knows.
     pub sensitive: SelectedSensitive,
-    /// Rises with every change of what is selected: a list asks `selected_in` again.
+    /// Rises with every change of what is selected: a list asks `selected_in` and
+    /// `selected_children_in` again.
     pub version: u64,
     /// What the items have in common, while [`GridModel::summarise_selection`] keeps it.
     ///
@@ -661,6 +699,7 @@ mod tests {
             code,
             message: String::new(),
             mistakes: vec![],
+            collection: None,
         };
         assert_eq!(
             GridFailure::from(refused(404, ErrorCode::NotFound)),

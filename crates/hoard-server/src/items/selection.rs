@@ -9,8 +9,8 @@
 use std::fmt;
 
 use hoard_api::{
-    ErrorCode, Everything, ItemId, Place, SELECTION_IDS, SearchScope, SearchWithin, Selection,
-    SelectionSummary, Sort, Within,
+    ErrorCode, Everything, GridOrder, ItemId, Place, SELECTION_IDS, SearchScope, SearchWithin,
+    Selection, SelectionSummary, Sort, Within,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, params, params_from_iter};
@@ -214,6 +214,35 @@ pub(crate) fn edited_in_order(
             search::ids_among(connection, &within, sort, saved, until, actor, among)?
         }
     })
+}
+
+/// [`edited_in_order`] of the grid that the `order` of a filing names, whenever it was
+/// read. A grid the library cannot read by now, or never could, holds none of the items: a
+/// tag or a collection that is no more, a smart collection whose query is another, one of
+/// another kind than named, a search that is no longer valid, a sort by a field that is no
+/// more. Refused all the same: a `sort` that is no sort's text, the Trash unless
+/// `may_triage`, and a database's error.
+pub(crate) fn edited_in_named_order(
+    connection: &Connection,
+    order: &GridOrder,
+    actor: Actor,
+    may_triage: bool,
+) -> Result<Vec<ItemId>, Error> {
+    let sort = order.sort.as_deref();
+    sort.map(str::parse::<Sort>).transpose().map_err(invalid)?;
+    let held = edited_in_order(connection, &order.r#in, sort, i64::MAX, actor, may_triage);
+    match held {
+        Err(
+            Error::ResultChanged
+            | Error::Items(
+                super::Error::NoSuchTag | super::Error::NoSuchCollection | super::Error::Invalid(_),
+            )
+            | Error::Search(
+                search::Error::NotFound(_) | search::Error::Invalid(_) | search::Error::Mistakes(_),
+            ),
+        ) => Ok(Vec::new()),
+        held => held,
+    }
 }
 
 /// What a [`Within`] names.

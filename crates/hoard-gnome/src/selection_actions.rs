@@ -13,7 +13,7 @@ use hoard_core::grid::{GridModel, Selected, SelectionSize};
 use hoard_core::shell::{Changed, ShellModel, StateChange, StateError};
 
 use crate::item_states::{
-    self, Change, ItemStates, Question, SentSelection, Shows, Sight, Stage, StateActions,
+    self, Change, ItemStates, Question, SentSelection, Shows, Stage, StateActions,
 };
 use crate::pending;
 use crate::strings;
@@ -25,10 +25,7 @@ pub enum StateChangeAsked {
     Trash,
     Restore,
     DeleteForGood,
-    /// By someone who sees sensitive items: the items stay.
     MarkSensitive,
-    /// The same by someone who does not, which asks first: they leave.
-    HideAsSensitive,
     MarkNotSensitive,
 }
 
@@ -41,7 +38,6 @@ impl StateChangeAsked {
             StateChangeAsked::Restore => Change::Restore,
             StateChangeAsked::DeleteForGood => Change::DeleteForGood,
             StateChangeAsked::MarkSensitive => Change::MarkSensitive,
-            StateChangeAsked::HideAsSensitive => Change::HideAsSensitive,
             StateChangeAsked::MarkNotSensitive => Change::MarkNotSensitive,
         }
     }
@@ -53,9 +49,7 @@ impl StateChangeAsked {
             StateChangeAsked::Trash => Some(StateChange::MoveToTrash),
             StateChangeAsked::Restore => Some(StateChange::Restore),
             StateChangeAsked::DeleteForGood => None,
-            StateChangeAsked::MarkSensitive | StateChangeAsked::HideAsSensitive => {
-                Some(StateChange::MarkSensitive)
-            }
+            StateChangeAsked::MarkSensitive => Some(StateChange::MarkSensitive),
             StateChangeAsked::MarkNotSensitive => Some(StateChange::MarkNotSensitive),
         }
     }
@@ -68,7 +62,6 @@ impl StateChangeAsked {
             StateChangeAsked::Restore => offered.restore,
             StateChangeAsked::DeleteForGood => offered.delete,
             StateChangeAsked::MarkSensitive => offered.mark_sensitive,
-            StateChangeAsked::HideAsSensitive => offered.hide_as_sensitive,
             StateChangeAsked::MarkNotSensitive => offered.mark_not_sensitive,
         }
     }
@@ -102,13 +95,9 @@ pub enum What {
 }
 
 /// The toast that says the library changed `count` items as `asked`; none for a change
-/// that says nothing: a mark that was asked about, and a delete for good.
+/// that says nothing: a delete for good.
 pub fn done_toast(asked: StateChangeAsked, count: u64, can_undo: bool) -> Option<SelectionToast> {
-    let said = !matches!(
-        asked,
-        StateChangeAsked::HideAsSensitive | StateChangeAsked::DeleteForGood
-    );
-    if !said {
+    if asked == StateChangeAsked::DeleteForGood {
         return None;
     }
     if count == 0 {
@@ -120,7 +109,7 @@ pub fn done_toast(asked: StateChangeAsked, count: u64, can_undo: bool) -> Option
         StateChangeAsked::Restore => strings::items_restored(count),
         StateChangeAsked::MarkSensitive => strings::items_marked_sensitive(count),
         StateChangeAsked::MarkNotSensitive => strings::items_marked_not_sensitive(count),
-        StateChangeAsked::HideAsSensitive | StateChangeAsked::DeleteForGood => return None,
+        StateChangeAsked::DeleteForGood => return None,
     };
     Some(SelectionToast {
         text,
@@ -155,9 +144,9 @@ pub fn failure(error: &StateError, what: What) -> SelectionToast {
                 What::Change(StateChangeAsked::DeleteForGood) => {
                     strings::could_not_delete_selected()
                 }
-                What::Change(
-                    StateChangeAsked::MarkSensitive | StateChangeAsked::HideAsSensitive,
-                ) => strings::could_not_mark_selected_sensitive(),
+                What::Change(StateChangeAsked::MarkSensitive) => {
+                    strings::could_not_mark_selected_sensitive()
+                }
                 What::Change(StateChangeAsked::MarkNotSensitive) => {
                     strings::could_not_mark_selected_not_sensitive()
                 }
@@ -187,7 +176,7 @@ pub fn asks_first(size: SelectionSize) -> bool {
 }
 
 /// What is asked before `change` to more items than have an Undo; none for a delete for
-/// good and a mark that hides, which have their own questions.
+/// good, which has its own question.
 pub fn question(change: StateChangeAsked, count: u64) -> Option<Question> {
     let (heading, confirm) = match change {
         StateChangeAsked::Trash => (
@@ -207,7 +196,7 @@ pub fn question(change: StateChangeAsked, count: u64) -> Option<Question> {
             strings::mark_items_not_sensitive_question(count),
             strings::mark_as_not_sensitive(),
         ),
-        StateChangeAsked::DeleteForGood | StateChangeAsked::HideAsSensitive => return None,
+        StateChangeAsked::DeleteForGood => return None,
     };
     Some(Question {
         heading,
@@ -216,22 +205,46 @@ pub fn question(change: StateChangeAsked, count: u64) -> Option<Question> {
     })
 }
 
-/// What is asked before `count` items are marked sensitive by someone who will not see
-/// them.
-pub fn sensitive_question(count: u64, sight: Sight) -> Question {
-    Question {
-        heading: strings::mark_items_sensitive_question(count),
-        body: item_states::sensitive_body(sight).into(),
-        confirm: strings::mark_as_sensitive(),
-    }
-}
-
 /// What is asked before `count` items are deleted for good.
 pub fn delete_question(count: u64) -> Question {
     Question {
         heading: strings::permanently_delete_items(count),
         body: strings::permanently_delete_items_body().into(),
         confirm: strings::delete(),
+    }
+}
+
+/// `toast` as it is said where sensitive items show or not: one of a mark (`of_mark`)
+/// has no button where they do not, and with it does not stay.
+fn for_shown(toast: SelectionToast, of_mark: bool, shows: bool) -> SelectionToast {
+    if item_states::keeps_button(of_mark, shows) {
+        toast
+    } else {
+        SelectionToast::plain(toast.text)
+    }
+}
+
+/// What comes before a selection's action is sent.
+#[derive(Debug, PartialEq)]
+enum First {
+    /// Too many items picked by hand: nothing is sent.
+    Refuse,
+    Ask(Question, adw::ResponseAppearance),
+    Send,
+}
+
+/// What comes before `asked` of `count` items in a selection of `size`.
+fn first(asked: StateChangeAsked, size: SelectionSize, count: u64) -> First {
+    if size == SelectionSize::TooMany {
+        First::Refuse
+    } else if asked == StateChangeAsked::DeleteForGood {
+        First::Ask(delete_question(count), adw::ResponseAppearance::Destructive)
+    } else if asks_first(size)
+        && let Some(question) = question(asked, count)
+    {
+        First::Ask(question, adw::ResponseAppearance::Default)
+    } else {
+        First::Send
     }
 }
 
@@ -280,28 +293,18 @@ impl SelectionActions {
 
     /// Does what is asked to what is selected in `grid` now, asking first where that is
     /// due. Nothing with nothing selected.
-    /// `sight` is why a mark that hides is asked about.
-    pub fn act(self: &Rc<Self>, asked: StateChangeAsked, grid: Arc<GridModel>, sight: Sight) {
+    pub fn act(self: &Rc<Self>, asked: StateChangeAsked, grid: Arc<GridModel>) {
         let state = grid.state();
         let (Some(selection), Some(of)) = (state.selection, grid.selected()) else {
             return;
         };
-        if selection.size == SelectionSize::TooMany {
-            self.say(too_many(), false, || {});
-            return;
-        }
-        let count = of.count();
-        let question = if asked == StateChangeAsked::DeleteForGood {
-            Some((delete_question(count), adw::ResponseAppearance::Destructive))
-        } else if asked == StateChangeAsked::HideAsSensitive {
-            Some((
-                sensitive_question(count, sight),
-                adw::ResponseAppearance::Default,
-            ))
-        } else if asks_first(selection.size) {
-            question(asked, count).map(|question| (question, adw::ResponseAppearance::Default))
-        } else {
-            None
+        let question = match first(asked, selection.size, of.count()) {
+            First::Refuse => {
+                self.say(too_many(), false, false, || {});
+                return;
+            }
+            First::Ask(question, appearance) => Some((question, appearance)),
+            First::Send => None,
         };
         let taken = Taken {
             asked,
@@ -392,7 +395,8 @@ impl SelectionActions {
                         taken.grid.reload();
                     }
                     let again = Rc::downgrade(&this);
-                    this.say(toast, false, move || {
+                    let of_mark = taken.asked.dims_as().of_sensitive();
+                    this.say(toast, of_mark, false, move || {
                         if let Some(this) = again.upgrade() {
                             this.send(taken.clone());
                         }
@@ -404,13 +408,17 @@ impl SelectionActions {
 
     /// Says what was done, with Undo where there is one.
     fn done(self: &Rc<Self>, asked: StateChangeAsked, changed: Arc<Changed>, sent: SentSelection) {
-        let Some(toast) = done_toast(asked, changed.count(), changed.can_undo()) else {
+        let of_mark = asked.dims_as().of_sensitive();
+        // A mark answered once sensitive items no longer show says it with no button.
+        let can_undo =
+            changed.can_undo() && item_states::keeps_button(of_mark, self.states.shows_sensitive());
+        let Some(toast) = done_toast(asked, changed.count(), can_undo) else {
             return;
         };
         let this = Rc::downgrade(self);
         let moved = changed.change() == StateChange::MoveToTrash && toast.button.is_some();
         let undo = toast.button.is_some();
-        let shown = self.say(toast, undo, move || {
+        let shown = self.say(toast, of_mark, undo, move || {
             if let Some(this) = this.upgrade() {
                 (this.on_stage)(&sent, Stage::Failed);
                 this.undo(changed.clone());
@@ -429,7 +437,7 @@ impl SelectionActions {
             drop(guard);
             match result {
                 Ok(0) => {
-                    this.say(nothing_changed(), false, || {});
+                    this.say(nothing_changed(), false, false, || {});
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -437,7 +445,11 @@ impl SelectionActions {
                     let toast = failure(&error, What::Undo);
                     let keys = toast.button.is_some();
                     let moved = changed.change() == StateChange::MoveToTrash;
-                    let shown = this.say(toast, keys, move || {
+                    let of_mark = matches!(
+                        changed.change(),
+                        StateChange::MarkSensitive | StateChange::MarkNotSensitive
+                    );
+                    let shown = this.say(toast, of_mark, keys, move || {
                         if let Some(this) = again.upgrade() {
                             this.undo(changed.clone());
                         }
@@ -451,8 +463,17 @@ impl SelectionActions {
     }
 
     /// Shows `said` in place of the toast before; `pressed` is what its button does, and
-    /// Ctrl+Z too when `keys`.
-    fn say(&self, said: SelectionToast, keys: bool, pressed: impl Fn() + 'static) -> adw::Toast {
+    /// Ctrl+Z too when `keys`. `of_mark` is whether it is of a mark or an unmark.
+    fn say(
+        &self,
+        said: SelectionToast,
+        of_mark: bool,
+        keys: bool,
+        pressed: impl Fn() + 'static,
+    ) -> adw::Toast {
+        let said = for_shown(said, of_mark, self.states.shows_sensitive());
+        let keys = keys && said.button.is_some();
+        let mark_button = of_mark && said.button.is_some();
         let toast = item_states::toast(&said.text);
         if said.stays {
             toast.set_timeout(0);
@@ -462,6 +483,9 @@ impl SelectionActions {
             toast.connect_button_clicked(move |_| pressed());
         }
         self.states.show(toast.clone(), None, keys);
+        if mark_button {
+            self.states.note_mark_button();
+        }
         toast
     }
 }
@@ -470,7 +494,7 @@ impl SelectionActions {
 mod tests {
     use super::*;
     use StateChangeAsked::{
-        DeleteForGood, HideAsSensitive, MarkNotSensitive, MarkSensitive, Restore, Trash, Triage,
+        DeleteForGood, MarkNotSensitive, MarkSensitive, Restore, Trash, Triage,
     };
 
     fn toast(text: &str, button: Option<&'static str>, stays: bool) -> SelectionToast {
@@ -527,12 +551,6 @@ mod tests {
                 assert_eq!(done_toast(change, 0, can_undo), Some(nothing));
             }
         }
-        // A mark that was asked about says nothing, not even that nothing changed.
-        for count in [0, 1, 12] {
-            for can_undo in [true, false] {
-                assert_eq!(done_toast(HideAsSensitive, count, can_undo), None);
-            }
-        }
     }
 
     #[test]
@@ -550,10 +568,6 @@ mod tests {
             (What::Change(Restore), "Couldn't restore the selected items"),
             (
                 What::Change(MarkSensitive),
-                "Couldn't mark the selected items as sensitive",
-            ),
-            (
-                What::Change(HideAsSensitive),
                 "Couldn't mark the selected items as sensitive",
             ),
             (
@@ -649,28 +663,35 @@ mod tests {
             assert_eq!(question(change, count), Some(expected));
         }
         assert_eq!(question(DeleteForGood, 12), None);
-        assert_eq!(question(HideAsSensitive, 12), None);
     }
 
     #[test]
-    fn the_question_before_a_selection_is_hidden() {
-        let off = "Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences.";
-        let not_granted = "Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again.";
-        for (count, heading) in [
-            (1, "Mark 1 Item as Sensitive?"),
-            (12, "Mark 12 Items as Sensitive?"),
-        ] {
-            for (sight, body) in [(Sight::TurnedOff, off), (Sight::NotGranted, not_granted)] {
-                assert_eq!(
-                    sensitive_question(count, sight),
-                    Question {
-                        heading: heading.into(),
-                        body: body.into(),
-                        confirm: "Mark as Sensitive",
-                    }
-                );
-            }
+    fn what_comes_before_each_action_by_the_size_of_the_selection() {
+        use SelectionSize::{BeyondUndo, Fits, TooMany};
+        let delete = First::Ask(delete_question(12), adw::ResponseAppearance::Destructive);
+        for asked in [Trash, Triage, Restore, MarkSensitive, MarkNotSensitive] {
+            assert_eq!(first(asked, Fits, 12), First::Send);
+            let beyond = First::Ask(
+                question(asked, 12).unwrap(),
+                adw::ResponseAppearance::Default,
+            );
+            assert_eq!(first(asked, BeyondUndo, 12), beyond);
+            assert_eq!(first(asked, TooMany, 12), First::Refuse);
         }
+        assert_eq!(first(DeleteForGood, Fits, 12), delete);
+        assert_eq!(first(DeleteForGood, BeyondUndo, 12), delete);
+        assert_eq!(first(DeleteForGood, TooMany, 12), First::Refuse);
+    }
+
+    #[test]
+    fn a_toast_of_a_mark_has_no_button_where_sensitive_items_do_not_show() {
+        let failed_undo = toast("Couldn't undo that", Some("Try Again"), true);
+        assert_eq!(for_shown(failed_undo.clone(), true, true), failed_undo);
+        assert_eq!(for_shown(failed_undo.clone(), false, false), failed_undo);
+        assert_eq!(
+            for_shown(failed_undo, true, false),
+            toast("Couldn't undo that", None, false)
+        );
     }
 
     #[test]

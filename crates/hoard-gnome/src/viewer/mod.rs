@@ -28,7 +28,7 @@ use crate::grid::thumbnails::{Shown, Thumbnails, Token};
 use crate::grid::tile_menu::{menu_item, state_section};
 use crate::item_actions::{ItemActions, Target};
 use crate::item_states::{
-    Acted, Change, Command, Leaving, Run, Sight, Stage, StateActions, Subject, Undone, leaves,
+    Acted, Change, Command, Leaving, Run, Stage, StateActions, Subject, Undone, leaves,
     next_position,
 };
 use crate::strings;
@@ -115,8 +115,8 @@ const SHEET_SHARE: f64 = 0.45;
 const WIDE_LAYOUT: &str = "wide";
 const NARROW_LAYOUT: &str = "narrow";
 
-/// Asks about an item before a delete for good or a mark that hides.
-type AskFirst = Box<dyn Fn(Change, Subject, Box<dyn FnOnce()>)>;
+/// Asks about an item before it is deleted for good.
+type AskDelete = Box<dyn Fn(Subject, Box<dyn FnOnce()>)>;
 
 /// What the page tells the window.
 pub struct ViewerEvents {
@@ -129,9 +129,9 @@ pub struct ViewerEvents {
     pub repeat_changed: Box<dyn Fn(bool)>,
     /// The item's state is to be changed; the last is called if that is undone.
     pub state_action: Box<dyn Fn(Change, Subject, Undone)>,
-    /// The item is to be asked about and, on yes, deleted for good or marked sensitive,
-    /// which takes it from view; the last is called once it has been.
-    pub ask_first: AskFirst,
+    /// The item is to be asked about and, on "Delete", deleted for good; the last is
+    /// called once it has been.
+    pub ask_delete: AskDelete,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
 }
@@ -221,9 +221,9 @@ pub struct ViewerPage {
     trash_button: gtk::Button,
     restore_button: gtk::Button,
     state_action: Box<dyn Fn(Change, Subject, Undone)>,
-    ask_first: AskFirst,
-    /// Whether the person sees sensitive items here.
-    sight: Cell<Sight>,
+    ask_delete: AskDelete,
+    /// Whether sensitive items show here.
+    shows_sensitive: Cell<bool>,
     /// The header's mark of a sensitive item.
     sensitive_mark: gtk::Image,
     is_repeat: Box<dyn Fn() -> bool>,
@@ -362,7 +362,7 @@ impl ViewerPage {
         events: ViewerEvents,
         editing: Option<EditSetup>,
         abilities: Abilities,
-        sight: Sight,
+        shows_sensitive: bool,
         from: (Run, Leaving),
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
@@ -756,8 +756,8 @@ impl ViewerPage {
             trash_button,
             restore_button,
             state_action: events.state_action,
-            ask_first: events.ask_first,
-            sight: Cell::new(sight),
+            ask_delete: events.ask_delete,
+            shows_sensitive: Cell::new(shows_sensitive),
             sensitive_mark,
             is_repeat: events.is_repeat,
             run,
@@ -883,7 +883,8 @@ impl ViewerPage {
                 .is_some_and(|item| self.left.borrow().out(self.run, &item.id));
             shown::key_actions(state, self.abilities.get(), self.run, left)
         } else {
-            shown::state_actions(state, self.abilities.get(), self.sight.get(), self.run)
+            let shown = self.shows_sensitive.get();
+            shown::state_actions(state, self.abilities.get(), shown, self.run)
         };
         match &state.item {
             Some(item) => self.acted.borrow().mask(&item.id, offered),
@@ -922,7 +923,6 @@ impl ViewerPage {
         }
         for (name, on) in [
             ("mark-sensitive", offered.mark_sensitive),
-            ("hide-as-sensitive", offered.hide_as_sensitive),
             ("mark-not-sensitive", offered.mark_not_sensitive),
         ] {
             if let Some(action) = self
@@ -953,7 +953,6 @@ impl ViewerPage {
             }
             Change::DeleteForGood => self.state_actions(true).delete,
             Change::MarkSensitive => self.state_actions(false).mark_sensitive,
-            Change::HideAsSensitive => self.state_actions(false).hide_as_sensitive,
             Change::MarkNotSensitive => self.state_actions(false).mark_not_sensitive,
             Change::ReturnToInbox => false,
         };
@@ -962,15 +961,14 @@ impl ViewerPage {
         }
         self.save_typed();
         let subject = Subject::new(item.id.clone(), Some(self.item_name()));
-        // Asked about first; what follows is done once it is answered yes.
-        if matches!(change, Change::DeleteForGood | Change::HideAsSensitive) {
+        // Asked about first; what follows is done once it is answered "Delete".
+        if change == Change::DeleteForGood {
             let (page, id) = (Rc::downgrade(self), item.id.clone());
-            (self.ask_first)(
-                change,
+            (self.ask_delete)(
                 subject,
                 Box::new(move || {
                     if let Some(page) = page.upgrade() {
-                        page.taken_from_view(&id);
+                        page.deleted(&id);
                     }
                 }),
             );
@@ -991,9 +989,9 @@ impl ViewerPage {
         }
     }
 
-    /// The item `id` is being deleted for good, or hidden: shows the next one if it is
-    /// still the one shown.
-    fn taken_from_view(self: &Rc<Self>, id: &str) {
+    /// The item `id` is being deleted for good: shows the next one if it is still the
+    /// one shown.
+    fn deleted(self: &Rc<Self>, id: &str) {
         let state = self.state.borrow().clone();
         if let Some(state) = state
             && self.item.borrow().as_deref() == Some(id)
@@ -1042,6 +1040,10 @@ impl ViewerPage {
         self.acted
             .borrow_mut()
             .stage(self.item.borrow().as_deref(), command, stage);
+        // The item may have been read before the command was answered.
+        if let Some(item) = self.state.borrow().as_ref().and_then(|s| s.item.as_ref()) {
+            self.acted.borrow_mut().read(&item.id, item.sensitive);
+        }
         self.update_state_actions();
     }
 
@@ -1473,7 +1475,6 @@ impl ViewerPage {
         for (name, change) in [
             ("delete", Change::DeleteForGood),
             ("mark-sensitive", Change::MarkSensitive),
-            ("hide-as-sensitive", Change::HideAsSensitive),
             ("mark-not-sensitive", Change::MarkNotSensitive),
         ] {
             let action = gio::SimpleAction::new(name, None);
@@ -1766,9 +1767,9 @@ impl ViewerPage {
         self.pane.set_busy(&|key| edits.busy(key));
     }
 
-    /// Whether the person sees sensitive items changed, and with it the marks offered.
-    pub fn set_sight(&self, sight: Sight) {
-        self.sight.set(sight);
+    /// Whether sensitive items show here changed, and with it whether marks are offered.
+    pub fn set_shows_sensitive(&self, shows: bool) {
+        self.shows_sensitive.set(shows);
         self.update_state_actions();
     }
 

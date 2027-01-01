@@ -31,7 +31,7 @@ use crate::item_states::guard_focus;
 use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
-use crate::preferences::Preferences;
+use crate::preferences::{Preferences, SensitiveSwitch};
 use crate::profile::Profile;
 use crate::progress;
 use crate::server_process::{Lines, ServerProcess, answers_as};
@@ -131,6 +131,8 @@ pub struct App {
     /// How many times Start at Login was flipped: an answer to an earlier request does
     /// not change the setting.
     login_requests: Cell<u64>,
+    /// Preferences' Show Sensitive Items, kept while no dialog is open.
+    sensitive_switch: Rc<RefCell<SensitiveSwitch>>,
     /// The open Preferences.
     preferences: RefCell<Option<Rc<Preferences>>>,
     /// The open Share With Other Devices.
@@ -189,6 +191,7 @@ impl App {
             shown: Cell::new(0),
             background_hold: RefCell::new(None),
             login_requests: Cell::new(0),
+            sensitive_switch: Rc::default(),
             preferences: RefCell::new(None),
             share: RefCell::new(None),
             shortcuts_open: Cell::new(false),
@@ -664,7 +667,10 @@ impl App {
     /// Show Sensitive Items was turned on or off in Preferences.
     fn show_sensitive_changed(self: &Rc<Self>, show: bool) {
         let shell = self.core.borrow().as_ref().map(|core| core.shell());
-        let Some(shell) = shell else { return };
+        let Some(shell) = shell else {
+            self.show_sensitive_failed();
+            return;
+        };
         let guard = crate::pending::app().begin();
         let app = Rc::downgrade(self);
         glib::spawn_future_local(async move {
@@ -672,11 +678,18 @@ impl App {
             drop(guard);
             if result.is_err()
                 && let Some(app) = app.upgrade()
-                && let Some(preferences) = &*app.preferences.borrow()
             {
-                preferences.show_sensitive_failed();
+                app.show_sensitive_failed();
             }
         });
+    }
+
+    /// Show Sensitive Items could not be changed.
+    fn show_sensitive_failed(&self) {
+        self.sensitive_switch.borrow_mut().failed();
+        if let Some(preferences) = &*self.preferences.borrow() {
+            preferences.show_sensitive_failed();
+        }
     }
 
     /// Opens Preferences over the window.
@@ -734,6 +747,7 @@ impl App {
                     }
                 }
             },
+            self.sensitive_switch.clone(),
             {
                 let app = weak.clone();
                 move |show| {
@@ -744,10 +758,6 @@ impl App {
             },
             &self.paths.library,
         ));
-        if let Some(core) = &*self.core.borrow() {
-            let state = core.shell().state();
-            preferences.show_sensitive(state.sensitive_granted, state.shows_sensitive);
-        }
         preferences.draw(self.supervisor.borrow().state());
         preferences.show_share_row(self.share_enabled());
         {
@@ -1125,8 +1135,11 @@ impl App {
                 if let Some(window) = &*app.window.borrow() {
                     window.shell_changed(&state);
                 }
+                app.sensitive_switch
+                    .borrow_mut()
+                    .said(state.sensitive_granted, state.shows_sensitive);
                 if let Some(preferences) = &*app.preferences.borrow() {
-                    preferences.show_sensitive(state.sensitive_granted, state.shows_sensitive);
+                    preferences.draw_sensitive();
                 }
                 app.administer.set(state.abilities.administer);
                 app.edit.set(state.abilities.edit);

@@ -3231,12 +3231,6 @@ note = "GNOME menu entry, and the button of the question before it: mark an item
 text = "Mark as sensitive"
 label = true
 
-[mark_as_sensitive_asking]
-note = "GNOME menu entry for someone who does not see sensitive items: it asks first"
-text = "Mark as sensitive"
-label = true
-dialog = true
-
 [mark_as_not_sensitive]
 note = "GNOME menu entry, and a button: mark an item or a selection as not sensitive"
 text = "Mark as not sensitive"
@@ -3308,17 +3302,6 @@ text = "Couldn't mark the selected items as sensitive"
 note = "GNOME toast: marking a selection as not sensitive did not work"
 text = "Couldn't mark the selected items as not sensitive"
 
-[mark_sensitive_question]
-note = "GNOME dialog's heading before an item is marked sensitive by someone who will not see it. The name is its title or file name"
-args = { name = "text" }
-text = "Mark “{name}” as sensitive?"
-label = true
-
-[mark_item_sensitive_question]
-note = "GNOME dialog's heading, as above, for an item with neither title nor file name"
-text = "Mark this item as sensitive?"
-label = true
-
 [mark_items_sensitive_question]
 note = "GNOME dialog's heading before a selection is marked sensitive"
 args = { count = "number" }
@@ -3332,14 +3315,6 @@ args = { count = "number" }
 one = "Mark {count} item as not sensitive?"
 other = "Mark {count} items as not sensitive?"
 label = true
-
-[sensitive_turned_off_body]
-note = "GNOME dialog before marking sensitive, for someone who has sensitive items turned off on this computer"
-text = "Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences."
-
-[sensitive_not_granted_body]
-note = "GNOME dialog before marking sensitive, for someone who has not been granted sensitive items"
-text = "Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again."
 
 [preferences_sensitive]
 note = "GNOME Preferences, the title of the group about sensitive items"

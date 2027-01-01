@@ -1447,8 +1447,6 @@
     <string name="shortcut_stop_selecting">Stop selecting</string>
     <!-- GNOME menu entry, and the button of the question before it: mark an item or a selection sensitive -->
     <string name="mark_as_sensitive">Mark as sensitive</string>
-    <!-- GNOME menu entry for someone who does not see sensitive items: it asks first -->
-    <string name="mark_as_sensitive_asking">Mark as sensitive</string>
     <!-- GNOME menu entry, and a button: mark an item or a selection as not sensitive -->
     <string name="mark_as_not_sensitive">Mark as not sensitive</string>
     <!-- GNOME tooltip of the action bar's button that opens a menu of further actions -->
@@ -1485,10 +1483,6 @@
     <string name="could_not_mark_selected_sensitive">Couldn\'t mark the selected items as sensitive</string>
     <!-- GNOME toast: marking a selection as not sensitive did not work -->
     <string name="could_not_mark_selected_not_sensitive">Couldn\'t mark the selected items as not sensitive</string>
-    <!-- GNOME dialog's heading before an item is marked sensitive by someone who will not see it. The name is its title or file name -->
-    <string name="mark_sensitive_question">Mark “%1$s” as sensitive?</string>
-    <!-- GNOME dialog's heading, as above, for an item with neither title nor file name -->
-    <string name="mark_item_sensitive_question">Mark this item as sensitive?</string>
     <!-- GNOME dialog's heading before a selection is marked sensitive -->
     <plurals name="mark_items_sensitive_question">
         <item quantity="one">Mark %1$d item as sensitive?</item>
@@ -1499,10 +1493,6 @@
         <item quantity="one">Mark %1$d item as not sensitive?</item>
         <item quantity="other">Mark %1$d items as not sensitive?</item>
     </plurals>
-    <!-- GNOME dialog before marking sensitive, for someone who has sensitive items turned off on this computer -->
-    <string name="sensitive_turned_off_body">Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences.</string>
-    <!-- GNOME dialog before marking sensitive, for someone who has not been granted sensitive items -->
-    <string name="sensitive_not_granted_body">Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again.</string>
     <!-- GNOME Preferences, the title of the group about sensitive items -->
     <string name="preferences_sensitive">Sensitive items</string>
     <!-- GNOME Preferences, a switch -->

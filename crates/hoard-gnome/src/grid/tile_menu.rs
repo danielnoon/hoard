@@ -39,12 +39,6 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
             offered.is_none_or(|offered| offered.mark_sensitive),
         ),
         (
-            strings::mark_as_sensitive_asking(),
-            "hide-as-sensitive",
-            None,
-            offered.is_none_or(|offered| offered.hide_as_sensitive),
-        ),
-        (
             strings::mark_as_not_sensitive(),
             "mark-not-sensitive",
             None,
@@ -290,7 +284,7 @@ mod tests {
     fn a_selected_tiles_menu_holds_the_selections_actions_alone_for_each_run_and_role() {
         use hoard_core::shell::Abilities;
 
-        use crate::item_states::{Run, Sight, offered};
+        use crate::item_states::{Run, offered};
         use hoard_core::grid::SelectedSensitive;
 
         let role = |triage, delete| Abilities {
@@ -316,7 +310,7 @@ mod tests {
             (Run::Trash, viewer, &[]),
         ] {
             // Without the marks, which have a test of their own.
-            let mut offered = offered(run, who, Sight::Sees, SelectedSensitive::None);
+            let mut offered = offered(run, who, true, SelectedSensitive::None);
             offered.mark_sensitive = false;
             let menu = selection(offered);
             assert_eq!(actions(&menu).concat(), expected, "{run:?} {who:?}");
@@ -329,7 +323,6 @@ mod tests {
             triage: true,
             trash: true,
             mark_sensitive: true,
-            hide_as_sensitive: true,
             mark_not_sensitive: true,
             ..StateActions::default()
         };
@@ -338,7 +331,6 @@ mod tests {
             [
                 "tile.triage",
                 "tile.mark-sensitive",
-                "tile.hide-as-sensitive",
                 "tile.mark-not-sensitive",
                 "tile.trash"
             ]

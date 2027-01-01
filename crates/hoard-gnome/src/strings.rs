@@ -3498,11 +3498,6 @@ pub fn mark_as_sensitive() -> &'static str {
     "Mark as Sensitive"
 }
 
-/// GNOME menu entry for someone who does not see sensitive items: it asks first
-pub fn mark_as_sensitive_asking() -> &'static str {
-    "Mark as Sensitive…"
-}
-
 /// GNOME menu entry, and a button: mark an item or a selection as not sensitive
 pub fn mark_as_not_sensitive() -> &'static str {
     "Mark as Not Sensitive"
@@ -3586,16 +3581,6 @@ pub fn could_not_mark_selected_not_sensitive() -> &'static str {
     "Couldn't mark the selected items as not sensitive"
 }
 
-/// GNOME dialog's heading before an item is marked sensitive by someone who will not see it. The name is its title or file name
-pub fn mark_sensitive_question(name: &str) -> String {
-    format!("Mark “{name}” as Sensitive?")
-}
-
-/// GNOME dialog's heading, as above, for an item with neither title nor file name
-pub fn mark_item_sensitive_question() -> &'static str {
-    "Mark This Item as Sensitive?"
-}
-
 /// GNOME dialog's heading before a selection is marked sensitive
 pub fn mark_items_sensitive_question(count: u64) -> String {
     if count == 1 {
@@ -3612,16 +3597,6 @@ pub fn mark_items_not_sensitive_question(count: u64) -> String {
     } else {
         format!("Mark {count} Items as Not Sensitive?")
     }
-}
-
-/// GNOME dialog before marking sensitive, for someone who has sensitive items turned off on this computer
-pub fn sensitive_turned_off_body() -> &'static str {
-    "Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences."
-}
-
-/// GNOME dialog before marking sensitive, for someone who has not been granted sensitive items
-pub fn sensitive_not_granted_body() -> &'static str {
-    "Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again."
 }
 
 /// GNOME Preferences, the title of the group about sensitive items

@@ -27,7 +27,7 @@ use super::tile_menu;
 use crate::item_actions::Verb;
 use crate::item_states::{
     self, Change as StateChange, Command, Dimming, Leaving, Run, Selections, SentSelection, Shows,
-    Sight, Stage, StateActions, Subject,
+    Stage, StateActions, Subject,
 };
 use crate::navigation::{count_leads, count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
@@ -356,9 +356,8 @@ pub struct PageEvents {
     pub item_action: Box<dyn Fn(Verb, String)>,
     /// Move to Trash, Mark as Triaged or Restore was chosen for an item.
     pub state_action: Box<dyn Fn(StateChange, Subject)>,
-    /// Delete Permanently, or a mark that hides, was chosen for an item: it is asked
-    /// about first.
-    pub ask_first: Box<dyn Fn(StateChange, Subject)>,
+    /// Delete Permanently was chosen for an item, which is asked about first.
+    pub ask_delete: Box<dyn Fn(Subject)>,
     /// An action was taken on the selection, by a selected tile's menu or by a key.
     pub selection_action: Box<dyn Fn(StateChangeAsked)>,
     /// "Empty Trash…" above the Trash's grid was pressed; whether the Trash holds items
@@ -523,7 +522,6 @@ fn asked_by_key(change: StateChange) -> Option<StateChangeAsked> {
         StateChange::Restore => Some(StateChangeAsked::Restore),
         StateChange::DeleteForGood => Some(StateChangeAsked::DeleteForGood),
         StateChange::MarkSensitive => Some(StateChangeAsked::MarkSensitive),
-        StateChange::HideAsSensitive => Some(StateChangeAsked::HideAsSensitive),
         StateChange::MarkNotSensitive => Some(StateChangeAsked::MarkNotSensitive),
         StateChange::ReturnToInbox => None,
     }
@@ -611,10 +609,9 @@ pub struct GridPage {
     dimming: Rc<Dimming>,
     abilities: Cell<Abilities>,
     /// Whether the person sees sensitive items here.
-    sight: Cell<Sight>,
+    shows_sensitive: Cell<bool>,
     /// The menu's Mark as Sensitive, Mark as Sensitive… and Mark as Not Sensitive.
     mark_sensitive: gio::SimpleAction,
-    hide_as_sensitive: gio::SimpleAction,
     mark_not_sensitive: gio::SimpleAction,
     /// The menu's Mark as Triaged, Move to Trash, Restore and Delete Permanently.
     triage: gio::SimpleAction,
@@ -880,9 +877,8 @@ impl GridPage {
                 folder_menu: tile_menu::folder(),
                 dimming: dimming.clone(),
                 abilities: Cell::new(NO_ABILITIES),
-                sight: Cell::default(),
+                shows_sensitive: Cell::default(),
                 mark_sensitive: gio::SimpleAction::new("mark-sensitive", None),
-                hide_as_sensitive: gio::SimpleAction::new("hide-as-sensitive", None),
                 mark_not_sensitive: gio::SimpleAction::new("mark-not-sensitive", None),
                 triage: gio::SimpleAction::new("triage", None),
                 trash: gio::SimpleAction::new("trash", None),
@@ -1183,15 +1179,16 @@ impl GridPage {
         self.offer_selecting();
     }
 
-    /// Whether the person sees sensitive items, which says which marks are offered.
-    pub fn set_sight(&self, sight: Sight) {
-        self.sight.set(sight);
+    /// Whether sensitive items show here, without which no mark is offered.
+    pub fn set_shows_sensitive(&self, shows: bool) {
+        self.shows_sensitive.set(shows);
         self.offer();
     }
 
     /// What is offered in the place for items of which `known` is known.
     pub fn offered(&self, known: SelectedSensitive) -> StateActions {
-        item_states::offered(self.run(), self.abilities.get(), self.sight.get(), known)
+        let shown = self.shows_sensitive.get();
+        item_states::offered(self.run(), self.abilities.get(), shown, known)
     }
 
     /// Whether the person may select the items here: their role, and the place.
@@ -1379,8 +1376,6 @@ impl GridPage {
         // Every mark a tile or a selection could have: the menu holds those it has.
         let offered = self.offered(SelectedSensitive::SomeOrUnknown);
         self.mark_sensitive.set_enabled(offered.mark_sensitive);
-        self.hide_as_sensitive
-            .set_enabled(offered.hide_as_sensitive);
         self.mark_not_sensitive
             .set_enabled(offered.mark_not_sensitive);
         self.triage.set_enabled(offered.triage);
@@ -1478,17 +1473,13 @@ impl GridPage {
             StateChange::Restore => offered.restore,
             StateChange::DeleteForGood => offered.delete,
             StateChange::MarkSensitive => offered.mark_sensitive,
-            StateChange::HideAsSensitive => offered.hide_as_sensitive,
             StateChange::MarkNotSensitive => offered.mark_not_sensitive,
             StateChange::ReturnToInbox => false,
         };
         if allowed {
             let subject = Subject::new(item.id, item.title);
-            if matches!(
-                change,
-                StateChange::DeleteForGood | StateChange::HideAsSensitive
-            ) {
-                (self.events.ask_first)(change, subject);
+            if change == StateChange::DeleteForGood {
+                (self.events.ask_delete)(subject);
             } else {
                 (self.events.state_action)(change, subject);
             }
@@ -1637,11 +1628,6 @@ impl GridPage {
                 &self.mark_sensitive,
                 StateChange::MarkSensitive,
                 StateChangeAsked::MarkSensitive,
-            ),
-            (
-                &self.hide_as_sensitive,
-                StateChange::HideAsSensitive,
-                StateChangeAsked::HideAsSensitive,
             ),
             (
                 &self.mark_not_sensitive,
@@ -1940,7 +1926,7 @@ impl GridPage {
         let read = matches!(state.place, Place::Tags | Place::Trash) || state.name.is_some();
         self.row.set_count_leads(count_leads(state.place));
         self.set_row_end(if state.place == Place::Trash {
-            let empty = !state.unseen && state.item_count.is_none_or(|count| count == 0);
+            let empty = place_row::trash_is_empty(state.item_count, state.unseen);
             place_row::trash_end(&self.emptying.get(), self.abilities.get(), empty)
         } else {
             End::None
@@ -2777,7 +2763,7 @@ mod tests {
                 asked.offered(item_states::offered(
                     run,
                     admin,
-                    Sight::Sees,
+                    true,
                     SelectedSensitive::None,
                 ))
             })

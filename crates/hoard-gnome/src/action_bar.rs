@@ -49,7 +49,6 @@ impl ActionBar {
         let group = gio::SimpleActionGroup::new();
         for (name, asked) in [
             ("mark-sensitive", StateChangeAsked::MarkSensitive),
-            ("hide-as-sensitive", StateChangeAsked::HideAsSensitive),
             ("mark-not-sensitive", StateChangeAsked::MarkNotSensitive),
         ] {
             let action = gio::SimpleAction::new(name, None);

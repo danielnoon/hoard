@@ -31,11 +31,8 @@ pub enum Change {
     ReturnToInbox,
     /// Sent only after [`ItemStates::ask_delete`]'s question, or as its Try Again.
     DeleteForGood,
-    /// By someone who sees sensitive items: the item stays.
+    /// Offered only where sensitive items show, so the item stays.
     MarkSensitive,
-    /// The same request by someone who does not: the item leaves every run but the
-    /// Trash's. Sent only after [`ItemStates::ask_hide`]'s question, or as its Try Again.
-    HideAsSensitive,
     MarkNotSensitive,
 }
 
@@ -47,58 +44,49 @@ impl Change {
             Change::Triage => Some(Change::ReturnToInbox),
             Change::MarkSensitive => Some(Change::MarkNotSensitive),
             Change::MarkNotSensitive => Some(Change::MarkSensitive),
-            Change::Restore
-            | Change::ReturnToInbox
-            | Change::DeleteForGood
-            | Change::HideAsSensitive => None,
+            Change::Restore | Change::ReturnToInbox | Change::DeleteForGood => None,
         }
     }
 
-    /// Whether it marks sensitive, or not.
+    /// Whether it marks sensitive, or not: after which the item is where it was, in
+    /// every run.
     pub fn of_sensitive(self) -> bool {
-        matches!(
-            self,
-            Change::MarkSensitive | Change::HideAsSensitive | Change::MarkNotSensitive
-        )
-    }
-
-    /// Whether it is a mark after which the item is where it was, in every run.
-    fn stays(self) -> bool {
         matches!(self, Change::MarkSensitive | Change::MarkNotSensitive)
     }
 
     /// Whether it asks the library to mark the item sensitive; none for another change.
     fn asks_sensitive(self) -> Option<bool> {
         match self {
-            Change::MarkSensitive | Change::HideAsSensitive => Some(true),
+            Change::MarkSensitive => Some(true),
             Change::MarkNotSensitive => Some(false),
             _ => None,
         }
     }
 }
 
-/// Whether the person sees sensitive items on this computer, and if not, why.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Sight {
-    Sees,
-    /// Granted, and turned off here.
-    TurnedOff,
-    #[default]
-    NotGranted,
+/// Whether sensitive items show on this computer: to someone granted them, who has
+/// turned them on here.
+pub fn shows_sensitive(state: &ShellState) -> bool {
+    state.sensitive_granted && state.shows_sensitive
 }
 
-impl Sight {
-    pub fn of(state: &ShellState) -> Sight {
-        Sight::from_account(state.sensitive_granted, state.shows_sensitive)
-    }
+/// Whether a toast may have its button: one of a mark, or of an unmark, only where
+/// sensitive items show, its Undo and Try Again being for someone who sees the items.
+pub fn keeps_button(of_mark: bool, shows: bool) -> bool {
+    !of_mark || shows
+}
 
-    /// Of someone who is `granted` sensitive items, and `shows` them here.
-    fn from_account(granted: bool, shows: bool) -> Sight {
-        match (granted, shows) {
-            (false, _) => Sight::NotGranted,
-            (true, false) => Sight::TurnedOff,
-            (true, true) => Sight::Sees,
-        }
+/// Whether the toast that stands is taken down as sensitive items go from `showed` to
+/// `shows`: one of a mark that has a button (`mark_button`).
+pub fn takes_down(mark_button: bool, showed: bool, shows: bool) -> bool {
+    showed && !keeps_button(mark_button, shows)
+}
+
+/// `text` of a failed `change` as it is said where sensitive items show or not.
+pub fn for_shown(text: ToastText, change: Change, shows: bool) -> ToastText {
+    ToastText {
+        retry: text.retry && keeps_button(change.of_sensitive(), shows),
+        ..text
     }
 }
 
@@ -119,8 +107,8 @@ impl Subject {
     }
 }
 
-/// The toast that says what was done; none for an undo, a Restore, a delete for good
-/// and a mark that was asked about, which say nothing.
+/// The toast that says what was done; none for an undo, a Restore and a delete for
+/// good, which say nothing.
 pub fn done_toast(change: Change, name: Option<&str>) -> Option<String> {
     match (change, name) {
         (Change::Trash, Some(name)) => Some(strings::moved_to_trash(name)),
@@ -131,13 +119,7 @@ pub fn done_toast(change: Change, name: Option<&str>) -> Option<String> {
         (Change::MarkSensitive, None) => Some(strings::item_marked_sensitive().to_owned()),
         (Change::MarkNotSensitive, Some(name)) => Some(strings::marked_not_sensitive(name)),
         (Change::MarkNotSensitive, None) => Some(strings::item_marked_not_sensitive().to_owned()),
-        (
-            Change::Restore
-            | Change::ReturnToInbox
-            | Change::DeleteForGood
-            | Change::HideAsSensitive,
-            _,
-        ) => None,
+        (Change::Restore | Change::ReturnToInbox | Change::DeleteForGood, _) => None,
     }
 }
 
@@ -168,10 +150,8 @@ pub fn failure_toast(error: &StateError, change: Change, name: Option<&str>) -> 
                 }
                 (Change::DeleteForGood, Some(name)) => strings::could_not_delete(name),
                 (Change::DeleteForGood, None) => strings::could_not_delete_item().to_owned(),
-                (Change::MarkSensitive | Change::HideAsSensitive, Some(name)) => {
-                    strings::could_not_mark_sensitive(name)
-                }
-                (Change::MarkSensitive | Change::HideAsSensitive, None) => {
+                (Change::MarkSensitive, Some(name)) => strings::could_not_mark_sensitive(name),
+                (Change::MarkSensitive, None) => {
                     strings::could_not_mark_item_sensitive().to_owned()
                 }
                 (Change::MarkNotSensitive, Some(name)) => {
@@ -246,27 +226,6 @@ pub fn empty_trash_question(unseen: bool) -> Question {
             body.into()
         },
         confirm: strings::empty_trash(),
-    }
-}
-
-/// The body of the question before a mark that hides, by why the person will not see
-/// what is marked.
-pub fn sensitive_body(sight: Sight) -> &'static str {
-    match sight {
-        Sight::TurnedOff => strings::sensitive_turned_off_body(),
-        Sight::Sees | Sight::NotGranted => strings::sensitive_not_granted_body(),
-    }
-}
-
-/// What is asked before an item is marked sensitive by someone who will not see it.
-pub fn sensitive_question(name: Option<&str>, sight: Sight) -> Question {
-    Question {
-        heading: name.map_or_else(
-            || strings::mark_item_sensitive_question().to_owned(),
-            strings::mark_sensitive_question,
-        ),
-        body: sensitive_body(sight).into(),
-        confirm: strings::mark_as_sensitive(),
     }
 }
 
@@ -469,7 +428,6 @@ pub fn leaves(run: Run, change: Change) -> bool {
         Change::Triage => run == Run::Inbox,
         Change::ReturnToInbox | Change::MarkSensitive | Change::MarkNotSensitive => false,
         Change::DeleteForGood => true,
-        Change::HideAsSensitive => run != Run::Trash,
     }
 }
 
@@ -482,35 +440,29 @@ pub struct StateActions {
     /// Delete Permanently.
     pub delete: bool,
     pub mark_sensitive: bool,
-    /// Mark as Sensitive…, which asks first: the item goes from view.
-    pub hide_as_sensitive: bool,
     pub mark_not_sensitive: bool,
 }
 
 impl StateActions {
     /// Whether any of the marks of sensitivity is offered.
     pub fn marks(self) -> bool {
-        self.mark_sensitive || self.hide_as_sensitive || self.mark_not_sensitive
+        self.mark_sensitive || self.mark_not_sensitive
     }
 
     /// The marks of sensitivity alone.
     pub fn marks_alone(self) -> StateActions {
         StateActions {
             mark_sensitive: self.mark_sensitive,
-            hide_as_sensitive: self.hide_as_sensitive,
             mark_not_sensitive: self.mark_not_sensitive,
             ..StateActions::default()
         }
     }
 
-    /// With the marks that `sight` and what is `known` of the items give; none unless
-    /// `may`.
-    pub fn with_marks(self, may: bool, sight: Sight, known: SelectedSensitive) -> StateActions {
-        let sees = sight == Sight::Sees;
+    /// With the marks that what is `known` of the items gives; none unless `may`.
+    pub fn with_marks(self, may: bool, known: SelectedSensitive) -> StateActions {
         StateActions {
-            mark_sensitive: may && sees && known != SelectedSensitive::All,
-            hide_as_sensitive: may && !sees,
-            mark_not_sensitive: may && sees && known != SelectedSensitive::None,
+            mark_sensitive: may && known != SelectedSensitive::All,
+            mark_not_sensitive: may && known != SelectedSensitive::None,
             ..self
         }
     }
@@ -518,11 +470,12 @@ impl StateActions {
 
 /// What a tile offers in a grid of `run`: it does not say whether its item is in the
 /// Inbox, so only the Inbox offers Mark as Triaged.
-/// `known` is what is known of whether the items are sensitive.
+/// `shown` is whether sensitive items show here, and `known` what is known of whether
+/// the items are sensitive.
 pub fn offered(
     run: Run,
     abilities: Abilities,
-    sight: Sight,
+    shown: bool,
     known: SelectedSensitive,
 ) -> StateActions {
     StateActions {
@@ -532,7 +485,7 @@ pub fn offered(
         delete: abilities.delete_for_good && run == Run::Trash,
         ..StateActions::default()
     }
-    .with_marks(abilities.triage && run != Run::Trash, sight, known)
+    .with_marks(abilities.triage && shown && run != Run::Trash, known)
 }
 
 /// What is known of whether one item is sensitive, where it has been read.
@@ -578,7 +531,7 @@ pub struct Leaving(HashMap<String, Vec<Taken>>);
 impl Leaving {
     pub fn stage(&mut self, command: &Command, stage: Stage) {
         // Nothing leaves by it.
-        if command.change.stays() {
+        if command.change.of_sensitive() {
             return;
         }
         match stage {
@@ -625,13 +578,6 @@ impl Leaving {
         {
             return true;
         }
-        if run != Run::Trash
-            && commands
-                .iter()
-                .any(|taken| taken.change == Change::HideAsSensitive)
-        {
-            return true;
-        }
         let (mut trashed, mut triaged) = (None, false);
         for taken in commands {
             match taken.change {
@@ -639,10 +585,7 @@ impl Leaving {
                 Change::Restore => trashed = Some(false),
                 Change::Triage => triaged = true,
                 Change::ReturnToInbox => triaged = false,
-                Change::DeleteForGood
-                | Change::MarkSensitive
-                | Change::HideAsSensitive
-                | Change::MarkNotSensitive => {}
+                Change::DeleteForGood | Change::MarkSensitive | Change::MarkNotSensitive => {}
             }
         }
         match run {
@@ -737,7 +680,7 @@ impl<T: Holds + Clone> Selections<T> {
     pub fn stage(&mut self, sent: &SentSelection<T>, stage: Stage, tiles_version: u64) {
         match stage {
             // Nothing leaves by a mark that stays.
-            Stage::Begun if sent.change.stays() => {}
+            Stage::Begun if sent.change.of_sensitive() => {}
             Stage::Begun => self.0.push((sent.clone(), None)),
             Stage::Done => {
                 for (held, answered) in &mut self.0 {
@@ -843,7 +786,8 @@ impl Dimming {
 pub struct Acted {
     state: Option<Command>,
     /// The last mark of sensitivity, kept apart: a triage sent meanwhile stays masked.
-    sensitive: Option<Command>,
+    /// With it, whether it has been answered.
+    sensitive: Option<(Command, bool)>,
 }
 
 impl Acted {
@@ -853,14 +797,20 @@ impl Acted {
             match stage {
                 Stage::Begun => {
                     if shown == Some(command.id.as_str()) {
-                        self.sensitive = Some(command.clone());
+                        self.sensitive = Some((command.clone(), false));
                     }
                 }
                 Stage::Failed => {
                     self.sensitive
-                        .take_if(|acted| acted.serial == command.serial);
+                        .take_if(|(acted, _)| acted.serial == command.serial);
                 }
-                Stage::Done => {}
+                Stage::Done => {
+                    if let Some((acted, answered)) = &mut self.sensitive
+                        && acted.serial == command.serial
+                    {
+                        *answered = true;
+                    }
+                }
             }
             return;
         }
@@ -882,11 +832,15 @@ impl Acted {
         }
     }
 
-    /// The item `id` is read to be `sensitive` or not: once it says what the last mark
-    /// asked for, the mark is not needed.
+    /// The item `id` is read to be `sensitive` or not: once the last mark has been
+    /// answered and the item says what it asked for, the mark is not needed. Before
+    /// the answer, a read may be from before an earlier mark.
     pub fn read(&mut self, id: &str, sensitive: Option<bool>) {
-        self.sensitive.take_if(|acted| {
-            acted.id == id && sensitive.is_some() && acted.change.asks_sensitive() == sensitive
+        self.sensitive.take_if(|(acted, answered)| {
+            *answered
+                && acted.id == id
+                && sensitive.is_some()
+                && acted.change.asks_sensitive() == sensitive
         });
     }
 
@@ -899,12 +853,11 @@ impl Acted {
     /// opposite one, after a move to the Trash no action, after a mark as triaged the
     /// other one, after a delete for good none.
     pub fn mask(&self, id: &str, mut offered: StateActions) -> StateActions {
-        if let Some(acted) = self.sensitive.as_ref().filter(|acted| acted.id == id)
+        if let Some((acted, _)) = self.sensitive.as_ref().filter(|(acted, _)| acted.id == id)
             && offered.marks()
         {
             offered.mark_sensitive = acted.change == Change::MarkNotSensitive;
             offered.mark_not_sensitive = acted.change == Change::MarkSensitive;
-            offered.hide_as_sensitive = false;
         }
         if let Some(acted) = self.state.as_ref().filter(|acted| acted.id == id) {
             offered.triage = false;
@@ -992,6 +945,10 @@ pub struct ItemStates {
     on_stage: OnStage,
     /// What the toast says failed, while a newer happening can put it out of date.
     failure: RefCell<Option<Failure>>,
+    /// Whether sensitive items show here, as the shell last said.
+    shows_sensitive: Cell<bool>,
+    /// Whether the toast is of a mark, or of an unmark, and has a button.
+    mark_button: Cell<bool>,
     /// Called as each question closes.
     on_question_closed: Box<dyn Fn()>,
 }
@@ -1013,6 +970,8 @@ impl ItemStates {
             emptying: Cell::new(TrashEmptying::No),
             on_stage,
             failure: RefCell::new(None),
+            shows_sensitive: Cell::new(false),
+            mark_button: Cell::new(false),
             on_question_closed,
         })
     }
@@ -1029,7 +988,11 @@ impl ItemStates {
         }
         if let Some(text) = done_toast(change, subject.name.as_deref()) {
             let toast = toast(&text);
-            if let Some(inverse) = change.undo() {
+            let of_mark = change.of_sensitive();
+            let inverse = change
+                .undo()
+                .filter(|_| keeps_button(of_mark, self.shows_sensitive()));
+            if let Some(inverse) = inverse {
                 toast.set_button_label(Some(strings::undo()));
                 let this = Rc::downgrade(self);
                 let undo_pressed = undo_pressed.clone();
@@ -1050,8 +1013,9 @@ impl ItemStates {
             if change == Change::Trash {
                 self.note_moved(&toast);
             }
-            let undo = change.undo().is_some();
+            let undo = inverse.is_some();
             self.show(toast, Some((subject.id.clone(), change)), undo);
+            self.mark_button.set(of_mark && undo);
         }
         let this = self.clone();
         self.send(change, subject.clone(), async move |result| {
@@ -1063,11 +1027,14 @@ impl ItemStates {
                 let again = Rc::downgrade(&this);
                 let failure =
                     (change == Change::DeleteForGood).then(|| Failure::Delete(subject.id.clone()));
+                let text = for_shown(text, change, this.shows_sensitive());
+                let mark_button = change.of_sensitive() && text.retry;
                 this.failed(text, failure, move || {
                     if let Some(this) = again.upgrade() {
                         this.act(change, subject.clone(), undone.clone());
                     }
                 });
+                this.mark_button.set(mark_button);
             }
         });
     }
@@ -1077,19 +1044,6 @@ impl ItemStates {
     pub fn ask_delete(self: &Rc<Self>, subject: Subject, then: impl FnOnce(Subject) + 'static) {
         let question = delete_question(subject.name.as_deref());
         let appearance = adw::ResponseAppearance::Destructive;
-        self.ask(question, appearance, move |_| then(subject), || {});
-    }
-
-    /// Asks whether to mark `subject` sensitive, which takes it from view, and on "Mark
-    /// as Sensitive" alone calls `then` with it.
-    pub fn ask_hide(
-        self: &Rc<Self>,
-        subject: Subject,
-        sight: Sight,
-        then: impl FnOnce(Subject) + 'static,
-    ) {
-        let question = sensitive_question(subject.name.as_deref(), sight);
-        let appearance = adw::ResponseAppearance::Default;
         self.ask(question, appearance, move |_| then(subject), || {});
     }
 
@@ -1193,6 +1147,29 @@ impl ItemStates {
         }
     }
 
+    pub(crate) fn shows_sensitive(&self) -> bool {
+        self.shows_sensitive.get()
+    }
+
+    /// The shell's state says whether sensitive items show here: once they stop, the
+    /// toast of a mark that has a button goes.
+    pub fn shows_sensitive_changed(&self, shows: bool) {
+        let showed = self.shows_sensitive.replace(shows);
+        if takes_down(self.mark_button.get(), showed, shows) {
+            self.mark_button.set(false);
+            self.failure.take();
+            let toast = self.toast.borrow().clone();
+            if let Some(toast) = toast {
+                toast.dismiss();
+            }
+        }
+    }
+
+    /// The toast just shown is of a mark, or of an unmark, and has a button.
+    pub(crate) fn note_mark_button(&self) {
+        self.mark_button.set(true);
+    }
+
     /// Sends the undo `change`. `was_carried` says whether the action it undoes was;
     /// none when it is known to have been.
     fn undo(
@@ -1213,11 +1190,14 @@ impl ItemStates {
                 let again = Rc::downgrade(&this);
                 // The inverse of a move to the Trash alone restores.
                 let moved = (change == Change::Restore).then(|| subject.id.clone());
+                let text = for_shown(text, change, this.shows_sensitive());
+                let mark_button = change.of_sensitive() && text.retry;
                 this.failed_undo(text, moved, move || {
                     if let Some(this) = again.upgrade() {
                         this.undo(change, subject.clone(), None);
                     }
                 });
+                this.mark_button.set(mark_button);
             }
         });
     }
@@ -1247,9 +1227,7 @@ impl ItemStates {
                 Change::Triage => this.shell.mark_triaged(id.clone()).await,
                 Change::ReturnToInbox => this.shell.return_to_inbox(id.clone()).await,
                 Change::DeleteForGood => this.shell.delete_for_good(id.clone()).await,
-                Change::MarkSensitive | Change::HideAsSensitive => {
-                    this.shell.set_sensitive(id.clone(), true).await
-                }
+                Change::MarkSensitive => this.shell.set_sensitive(id.clone(), true).await,
                 Change::MarkNotSensitive => this.shell.set_sensitive(id.clone(), false).await,
             };
             drop(guard);
@@ -1317,6 +1295,7 @@ impl ItemStates {
     pub(crate) fn show(&self, toast: adw::Toast, said: Option<(String, Change)>, undo: bool) {
         *self.said.borrow_mut() = said;
         self.failure.take();
+        self.mark_button.set(false);
         let before = self.toast.borrow_mut().replace(toast.clone());
         if let Some(before) = before {
             before.dismiss();
@@ -1355,9 +1334,8 @@ mod tests {
 
     use super::*;
 
-    const CHANGES: [Change; 8] = [
+    const CHANGES: [Change; 7] = [
         Change::MarkSensitive,
-        Change::HideAsSensitive,
         Change::MarkNotSensitive,
         Change::DeleteForGood,
         Change::Trash,
@@ -1613,67 +1591,42 @@ mod tests {
 
     /// What is offered without the marks of sensitivity, which have tests of their own.
     fn run_offered(run: Run, abilities: Abilities) -> StateActions {
-        let mut offered = offered(run, abilities, Sight::Sees, SelectedSensitive::None);
+        let mut offered = offered(run, abilities, true, SelectedSensitive::None);
         offered.mark_sensitive = false;
         offered
     }
 
     #[test]
-    fn the_marks_offered_are_by_run_role_sight_and_what_is_known() {
+    fn the_marks_offered_are_by_run_role_what_shows_and_what_is_known() {
         use SelectedSensitive::{All, None as Not, SomeOrUnknown};
-        let marks = |run, who, sight, known| {
-            let o = offered(run, who, sight, known);
-            (o.mark_sensitive, o.hide_as_sensitive, o.mark_not_sensitive)
+        let marks = |run, who, shown, known| {
+            let o = offered(run, who, shown, known);
+            (o.mark_sensitive, o.mark_not_sensitive)
         };
         for run in [Run::Inbox, Run::Elsewhere] {
             for who in [abilities(true), admin()] {
-                assert_eq!(marks(run, who, Sight::Sees, Not), (true, false, false));
-                assert_eq!(marks(run, who, Sight::Sees, All), (false, false, true));
-                assert_eq!(
-                    marks(run, who, Sight::Sees, SomeOrUnknown),
-                    (true, false, true)
-                );
-                for sight in [Sight::TurnedOff, Sight::NotGranted] {
-                    for known in [Not, All, SomeOrUnknown] {
-                        assert_eq!(marks(run, who, sight, known), (false, true, false));
-                    }
-                }
+                assert_eq!(marks(run, who, true, Not), (true, false));
+                assert_eq!(marks(run, who, true, All), (false, true));
+                assert_eq!(marks(run, who, true, SomeOrUnknown), (true, true));
             }
         }
-        for sight in [Sight::Sees, Sight::TurnedOff, Sight::NotGranted] {
-            for known in [Not, All, SomeOrUnknown] {
-                assert_eq!(
-                    marks(Run::Trash, admin(), sight, known),
-                    (false, false, false)
-                );
-                for run in [Run::Inbox, Run::Elsewhere, Run::Trash] {
-                    assert_eq!(
-                        marks(run, abilities(false), sight, known),
-                        (false, false, false)
-                    );
+        for known in [Not, All, SomeOrUnknown] {
+            for run in [Run::Inbox, Run::Elsewhere, Run::Trash] {
+                for who in [abilities(true), admin()] {
+                    assert_eq!(marks(run, who, false, known), (false, false));
                 }
+                assert_eq!(marks(run, abilities(false), true, known), (false, false));
             }
+            assert_eq!(marks(Run::Trash, admin(), true, known), (false, false));
         }
     }
 
     #[test]
-    fn sight_needs_the_grant_and_the_switch() {
-        assert_eq!(Sight::default(), Sight::NotGranted);
-        assert_eq!(Sight::from_account(true, true), Sight::Sees);
-        assert_eq!(Sight::from_account(true, false), Sight::TurnedOff);
-        for shows in [false, true] {
-            assert_eq!(Sight::from_account(false, shows), Sight::NotGranted);
-        }
-    }
-
-    #[test]
-    fn a_mark_that_hides_leaves_every_run_but_the_trashs_and_another_none() {
+    fn a_mark_and_an_unmark_are_kept_nowhere_as_leaving() {
         let all = [Run::Inbox, Run::Trash, Run::Elsewhere];
-        let left = |change| all.map(|run| leaves(run, change));
-        assert_eq!(left(Change::HideAsSensitive), [true, false, true]);
         for change in [Change::MarkSensitive, Change::MarkNotSensitive] {
-            assert_eq!(left(change), [false; 3]);
-            // Nor is it kept as leaving, answered or not.
+            assert_eq!(all.map(|run| leaves(run, change)), [false; 3]);
+            // Answered or not.
             let mut leaving = after(&[(1, change, Begun)]);
             assert!(leaving.is_empty());
             leaving.stage(&command(1, change), Done);
@@ -1684,27 +1637,12 @@ mod tests {
                 assert!(held.is_empty());
             }
         }
-        let hidden = after(&[(1, Change::HideAsSensitive, Begun)]);
-        assert_eq!(all.map(|run| hidden.out(run, "a")), [true, false, true]);
-        let failed = after(&[
-            (1, Change::HideAsSensitive, Begun),
-            (1, Change::HideAsSensitive, Failed),
-        ]);
-        assert!(!failed.out(Run::Elsewhere, "a"));
-        for of in selections() {
-            let mut held = Selections::default();
-            held.stage(&sent(1, of, Change::HideAsSensitive), Begun, 3);
-            assert!(held.out(Run::Elsewhere, &all_shown(), "a"));
-            assert!(held.out(Run::Inbox, &all_shown(), "a"));
-            assert!(!held.out(Run::Trash, &all_shown(), "a"));
-        }
     }
 
     #[test]
-    fn a_mark_has_its_undo_and_a_hide_none_and_says_nothing() {
+    fn a_mark_has_its_undo_and_says_what_was_done() {
         assert_eq!(Change::MarkSensitive.undo(), Some(Change::MarkNotSensitive));
         assert_eq!(Change::MarkNotSensitive.undo(), Some(Change::MarkSensitive));
-        assert_eq!(Change::HideAsSensitive.undo(), None);
         assert_eq!(
             done_toast(Change::MarkSensitive, Some("a.png")).as_deref(),
             Some("“a.png” marked as sensitive")
@@ -1721,8 +1659,29 @@ mod tests {
             done_toast(Change::MarkNotSensitive, None).as_deref(),
             Some("Item marked as not sensitive")
         );
-        assert_eq!(done_toast(Change::HideAsSensitive, Some("a.png")), None);
-        assert_eq!(done_toast(Change::HideAsSensitive, None), None);
+    }
+
+    #[test]
+    fn a_toast_of_a_mark_has_a_button_only_where_sensitive_items_show() {
+        assert!(keeps_button(true, true));
+        assert!(!keeps_button(true, false));
+        for shows in [false, true] {
+            assert!(keeps_button(false, shows), "another action's stays");
+        }
+        // Taken down as they stop showing, and only then.
+        assert!(takes_down(true, true, false));
+        assert!(!takes_down(false, true, false), "another action's stays");
+        for (showed, shows) in [(true, true), (false, true), (false, false)] {
+            assert!(!takes_down(true, showed, shows));
+        }
+        // A failure answered once they have stopped has no Try Again.
+        for change in CHANGES {
+            let text = failure_toast(&no_answer(), change, None).unwrap();
+            assert!(for_shown(text.clone(), change, true).retry);
+            let hidden = for_shown(text.clone(), change, false);
+            assert_eq!(hidden.retry, !change.of_sensitive(), "{change:?}");
+            assert_eq!(hidden.text, text.text);
+        }
     }
 
     #[test]
@@ -1730,11 +1689,6 @@ mod tests {
         for (change, named, unnamed) in [
             (
                 Change::MarkSensitive,
-                "Couldn't mark “a.png” as sensitive",
-                "Couldn't mark the item as sensitive",
-            ),
-            (
-                Change::HideAsSensitive,
                 "Couldn't mark “a.png” as sensitive",
                 "Couldn't mark the item as sensitive",
             ),
@@ -1757,28 +1711,8 @@ mod tests {
     }
 
     #[test]
-    fn the_question_before_a_hide_says_why_it_will_not_be_seen() {
-        let off = "Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences.";
-        let not_granted = "Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again.";
-        for (sight, body) in [(Sight::TurnedOff, off), (Sight::NotGranted, not_granted)] {
-            assert_eq!(
-                sensitive_question(Some("a.png"), sight),
-                Question {
-                    heading: "Mark “a.png” as Sensitive?".into(),
-                    body: body.into(),
-                    confirm: "Mark as Sensitive",
-                }
-            );
-            assert_eq!(
-                sensitive_question(None, sight).heading,
-                "Mark This Item as Sensitive?"
-            );
-        }
-    }
-
-    #[test]
     fn the_viewers_entry_is_the_opposite_once_a_mark_is_sent() {
-        let sees = |known| offered(Run::Elsewhere, abilities(true), Sight::Sees, known);
+        let sees = |known| offered(Run::Elsewhere, abilities(true), true, known);
         let (plain, sensitive) = (sees(SelectedSensitive::None), sees(SelectedSensitive::All));
         let shown = Some("a");
         let mut acted = Acted::default();
@@ -1790,6 +1724,8 @@ mod tests {
         assert_eq!(acted.mask("a", plain), plain);
         // What the item says, once it has been read so.
         acted.stage(shown, &command(2, Change::MarkSensitive), Begun);
+        acted.read("a", Some(true));
+        assert_eq!(acted.mask("a", plain), sensitive, "not answered yet");
         acted.stage(shown, &command(2, Change::MarkSensitive), Done);
         acted.read("a", Some(false));
         assert_eq!(acted.mask("a", plain), sensitive);
@@ -1800,12 +1736,7 @@ mod tests {
         acted.stage(shown, &command(3, Change::MarkNotSensitive), Begun);
         assert_eq!(acted.mask("a", sensitive), plain);
         // A triage sent meanwhile stays masked, whichever came first.
-        let inbox = offered(
-            Run::Inbox,
-            abilities(true),
-            Sight::Sees,
-            SelectedSensitive::None,
-        );
+        let inbox = offered(Run::Inbox, abilities(true), true, SelectedSensitive::None);
         let mut acted = Acted::default();
         acted.stage(shown, &command(4, Triage), Begun);
         acted.stage(shown, &command(5, Change::MarkSensitive), Begun);
@@ -1820,6 +1751,30 @@ mod tests {
         // Another item.
         acted.clear();
         assert_eq!(acted.mask("a", inbox), inbox);
+        // Where sensitive items do not show, no mark, whatever was sent.
+        let hidden = offered(Run::Inbox, abilities(true), false, SelectedSensitive::None);
+        acted.stage(shown, &command(7, Change::MarkSensitive), Begun);
+        assert!(!acted.mask("a", hidden).marks());
+    }
+
+    #[test]
+    fn an_old_read_does_not_bring_back_the_entry_of_before_an_undo() {
+        let sees = |known| offered(Run::Elsewhere, abilities(true), true, known);
+        let (plain, sensitive) = (sees(SelectedSensitive::None), sees(SelectedSensitive::All));
+        let shown = Some("a");
+        let mut acted = Acted::default();
+        // Mark, Undo, and then a read from before either.
+        acted.stage(shown, &command(1, Change::MarkSensitive), Begun);
+        acted.stage(shown, &command(2, Change::MarkNotSensitive), Begun);
+        acted.read("a", Some(false));
+        assert_eq!(acted.mask("a", sensitive), plain, "the Undo is on its way");
+        acted.stage(shown, &command(1, Change::MarkSensitive), Done);
+        acted.read("a", Some(true));
+        assert_eq!(acted.mask("a", sensitive), plain);
+        // Answered, and then read: the item's own entry from here.
+        acted.stage(shown, &command(2, Change::MarkNotSensitive), Done);
+        acted.read("a", Some(false));
+        assert_eq!(acted.mask("a", sensitive), sensitive);
     }
 
     #[test]

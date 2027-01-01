@@ -43,9 +43,10 @@ impl Status {
 }
 
 /// The Show Sensitive Items switch: what the library last said, and what was asked of
-/// it and not yet said.
+/// it and not yet said. The app keeps it, not the dialog: one opened again while a
+/// change is on its way shows it so.
 #[derive(Debug, Default)]
-struct SensitiveSwitch {
+pub struct SensitiveSwitch {
     granted: bool,
     shows: bool,
     asked: Option<bool>,
@@ -63,7 +64,7 @@ struct SensitiveRow {
 impl SensitiveSwitch {
     /// A state of the library says whether the person is `granted` sensitive items and
     /// whether this computer `shows` them.
-    fn said(&mut self, granted: bool, shows: bool) {
+    pub fn said(&mut self, granted: bool, shows: bool) {
         self.granted = granted;
         self.shows = shows;
         if !granted || self.asked == Some(shows) {
@@ -81,7 +82,7 @@ impl SensitiveSwitch {
     }
 
     /// The library could not be asked, or refused.
-    fn failed(&mut self) {
+    pub fn failed(&mut self) {
         self.asked = None;
     }
 
@@ -115,7 +116,8 @@ impl Preferences {
     /// switch, `try_again` by Start Again, `on_share` by the Share With Other Devices
     /// row; `location` is the library's directory. `scroll_wheel` is what the viewer's
     /// wheel does now, and `on_scroll_wheel` is called when a person chooses another.
-    /// `on_show_sensitive` asks the library to show sensitive items here, or not.
+    /// `sensitive_switch` is the app's, and `on_show_sensitive` asks the library to show
+    /// sensitive items here, or not.
     #[allow(
         clippy::too_many_arguments,
         reason = "each is one thing the caller has at hand, and a record of them would only be built to be taken apart"
@@ -127,6 +129,7 @@ impl Preferences {
         on_share: impl Fn() + 'static,
         scroll_wheel: ScrollWheel,
         on_scroll_wheel: impl Fn(ScrollWheel) + 'static,
+        sensitive_switch: Rc<RefCell<SensitiveSwitch>>,
         on_show_sensitive: impl Fn(bool) + 'static,
         location: &Path,
     ) -> Preferences {
@@ -237,7 +240,6 @@ impl Preferences {
         library.add(&location_row);
         library.add(&share);
 
-        let sensitive_switch = Rc::new(RefCell::new(SensitiveSwitch::default()));
         let show_sensitive = switch(
             strings::show_sensitive_items(),
             strings::show_sensitive_items_subtitle(),
@@ -271,7 +273,7 @@ impl Preferences {
         page.add(&library);
         page.add(&sensitive);
         dialog.add(&page);
-        Preferences {
+        let preferences = Preferences {
             dialog,
             background,
             run,
@@ -283,7 +285,9 @@ impl Preferences {
             show_sensitive,
             sensitive_switch,
             setting,
-        }
+        };
+        preferences.draw_sensitive();
+        preferences
     }
 
     pub fn dialog(&self) -> &adw::PreferencesDialog {
@@ -305,22 +309,15 @@ impl Preferences {
             .set_description(switches.refused_note.then(strings::background_refused));
     }
 
-    /// Shows what the library says of sensitive items: whether the person is `granted`
-    /// them and whether this computer `shows` them.
-    pub fn show_sensitive(&self, granted: bool, shows: bool) {
-        self.sensitive_switch.borrow_mut().said(granted, shows);
-        self.draw_sensitive();
-    }
-
-    /// The switch could not be changed: it goes back, and the dialog says so.
+    /// The switch could not be changed: it has gone back, and the dialog says so.
     pub fn show_sensitive_failed(&self) {
-        self.sensitive_switch.borrow_mut().failed();
         self.draw_sensitive();
         self.dialog
             .add_toast(adw::Toast::new(strings::could_not_change_sensitive()));
     }
 
-    fn draw_sensitive(&self) {
+    /// Draws the switch as the app has it.
+    pub fn draw_sensitive(&self) {
         let row = self.sensitive_switch.borrow().row();
         self.setting.set(true);
         self.show_sensitive.set_active(row.on);
@@ -395,6 +392,19 @@ mod tests {
             switch.said(true, on);
             assert_eq!(switch.row(), row(true, on, true));
         }
+    }
+
+    #[test]
+    fn a_dialog_opened_again_finds_the_change_on_its_way() {
+        let kept = Rc::new(RefCell::new(SensitiveSwitch::default()));
+        kept.borrow_mut().said(true, false);
+        // Pressed in a dialog that is then closed, and a state comes meanwhile.
+        assert!(Rc::clone(&kept).borrow_mut().pressed(true));
+        kept.borrow_mut().said(true, false);
+        // The one opened next draws this.
+        assert_eq!(kept.borrow().row(), row(true, true, false));
+        kept.borrow_mut().said(true, true);
+        assert_eq!(kept.borrow().row(), row(true, true, true));
     }
 
     #[test]

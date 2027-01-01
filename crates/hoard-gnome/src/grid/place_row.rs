@@ -35,8 +35,14 @@ pub enum End {
     Progress(String),
 }
 
-/// The end of the row above the Trash's grid, which is `empty` while it is counted to
-/// hold nothing, hidden from the person or not, or is not yet counted.
+/// Whether the Trash, `count` of whose items the person sees, is counted to hold
+/// nothing, hidden from them (`unseen`) or not, or is not yet counted.
+pub fn trash_is_empty(count: Option<u64>, unseen: bool) -> bool {
+    !unseen && count.is_none_or(|count| count == 0)
+}
+
+/// The end of the row above the Trash's grid, which is `empty` as [`trash_is_empty`]
+/// says.
 pub fn trash_end(emptying: &TrashEmptying, abilities: Abilities, empty: bool) -> End {
     match *emptying {
         TrashEmptying::Running { done, total } if abilities.see_trash => {
@@ -697,6 +703,26 @@ mod tests {
             make_tags: false,
             triage: see_trash,
             delete_for_good,
+        }
+    }
+
+    #[test]
+    fn the_trashs_row_ends_by_what_it_holds_seen_and_hidden() {
+        let admin = abilities(true, true);
+        for (count, unseen, end) in [
+            (Some(0), false, End::None),
+            (Some(0), true, End::Button),
+            (Some(214), false, End::Button),
+            (Some(214), true, End::Button),
+            (None, false, End::None),
+            (None, true, End::Button),
+        ] {
+            let empty = trash_is_empty(count, unseen);
+            assert_eq!(
+                trash_end(&TrashEmptying::No, admin, empty),
+                end,
+                "{count:?} {unseen}"
+            );
         }
     }
 

@@ -261,7 +261,7 @@ Built from `design-gnome-collections`
   items changed by hand in its grid (`place_items`, `step_items`), shown at once, with
   a drop's undo ([core.md](design/core.md#collections)). Large for tiles that move
   before the library answers and go back when it refuses.
-- [ ] `vm-collections` (medium; after `arrange-collections` and `vm-item-order`): a collection's commands
+- [x] `vm-collections` (medium; after `arrange-collections` and `vm-item-order`): a collection's commands
   (`collection`, `rename_collection`, `move_collections` with its undo,
   `delete_collections`) and the children's order changed by hand. The developer
   client has their commands already.

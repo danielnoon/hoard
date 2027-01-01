@@ -31,12 +31,15 @@ use crate::runtime::{Core, Task};
 use crate::states::{Change, answer_of};
 use crate::viewer::{EditError, SelectionEdit};
 
+mod collections;
 mod emptying;
 mod filing;
 mod records;
 mod selection;
 
 pub use crate::states::{StateChange, StateError};
+pub(crate) use collections::move_many;
+pub use collections::{CollectionError, CollectionInfo, Moved};
 use emptying::Emptying;
 pub(crate) use emptying::PURGE;
 pub use filing::{Filed, Filing, FilingError};

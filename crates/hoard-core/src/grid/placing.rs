@@ -1,5 +1,6 @@
-//! Items of a regular collection's grid put in another order by hand: the loaded tiles move
-//! at the call, and the grid reads no items until the library has answered
+//! Items of a regular collection's grid, or a place's child collections, put in another order
+//! by hand: the loaded tiles move at the call, and the grid reads nothing until the library
+//! has answered
 //! (docs/design/core.md, "Collections", "An order changed by hand").
 
 use std::collections::{BTreeMap, HashSet};
@@ -8,9 +9,9 @@ use hoard_api::ItemId;
 
 use super::data::{Data, ListKind, Loaded, PAGE};
 use super::departed::closed_up;
-use super::records::{GridOrder, Step, Tile};
+use super::records::{ChildKind, GridOrder, Step, Tile};
 use super::selection::{AskedOf, item_of};
-use crate::shell::{FilingError, Place};
+use crate::shell::{CollectionError, FilingError, Place};
 
 /// Positions of a list to be moved, side by side, before what is at another.
 #[derive(Debug, Clone, Copy)]
@@ -86,8 +87,11 @@ impl<'a> Moving<'a> {
 /// The tiles as they were before the first of the reorders shown.
 #[derive(Debug)]
 struct Before {
-    pages: BTreeMap<u32, Loaded>,
+    children: BTreeMap<u32, Loaded>,
+    items: BTreeMap<u32, Loaded>,
     asked_of: Option<AskedOf>,
+    /// One of the reorders shown was of items.
+    items_moved: bool,
 }
 
 /// The reorders of this grid that are not answered yet, and what is to be done once they are.
@@ -95,16 +99,17 @@ struct Before {
 pub(super) struct Placing {
     /// How many are out.
     out: usize,
-    /// No page of items is asked for, nor its answer taken, nor the grid read again, until
-    /// the last is answered. A new generation ends this.
+    /// No page is asked for, nor its answer taken, nor the grid read again, until the last is
+    /// answered. A new generation ends this.
     waits: bool,
     /// Kept while tiles are shown moved, in the generation they were moved in; after the
     /// last answer only until an open viewer is closed.
     before: Option<Before>,
     /// The library answered one, well or not.
     answered: bool,
-    /// One got no answer.
+    /// One of the items got no answer, and one of the children.
     lost: bool,
+    lost_children: bool,
     /// The grid is to be read again whatever the library answered.
     reload: bool,
 }
@@ -119,13 +124,14 @@ impl Placing {
         *self = Placing {
             out: self.out,
             lost: self.lost,
+            lost_children: self.lost_children,
             ..Placing::default()
         };
     }
 
     /// The tiles kept to be put back.
     pub(super) fn kept_tiles(&mut self) -> impl Iterator<Item = &mut Tile> {
-        let pages = (self.before.iter_mut()).flat_map(|before| before.pages.values_mut());
+        let pages = (self.before.iter_mut()).flat_map(|before| before.items.values_mut());
         pages.flat_map(|loaded| &mut loaded.tiles)
     }
 }
@@ -141,6 +147,15 @@ pub(super) enum Ended {
     NotSent,
     /// Its sending panicked, or it was never sent for that of one before it.
     Failed,
+    /// The library refused it, or changed what no observer is told of: the grid is read
+    /// again.
+    Reload,
+}
+
+fn unarranged(detail: &str) -> CollectionError {
+    CollectionError::Refused {
+        detail: detail.to_owned(),
+    }
 }
 
 pub(super) fn refused(detail: &str) -> FilingError {
@@ -177,11 +192,49 @@ impl Data {
         loaded.map(|tile| tile.at).collect()
     }
 
-    /// Where the step takes the items at `moved`, in order, of which `all` says whether they
-    /// are all there are; `None` where that is not known, or nowhere.
-    pub(super) fn step_target(&self, moved: &[u64], all: bool, step: Step) -> Option<u64> {
+    /// The place whose child collections the grid shows, where they can be put in another
+    /// order by hand: `None` is the top level.
+    pub(super) fn arrangeable(&self) -> Result<Option<i64>, CollectionError> {
+        match self.place() {
+            Place::Collections if self.state.search.is_none() => Ok(None),
+            Place::Collection { id } if self.state.own_order => Ok(Some(id)),
+            _ => Err(unarranged("not where child collections are reordered")),
+        }
+    }
+
+    /// The collection of the folder tile at `position`.
+    pub(super) fn child_at(&self, position: u64) -> Result<i64, CollectionError> {
+        match self.tile_at(position) {
+            Tile::Child { child } if child.kind != ChildKind::Tag => Ok(child.id),
+            _ => Err(unarranged("no child collection is loaded at the position")),
+        }
+    }
+
+    /// The positions of the loaded children among `collections`, in order.
+    pub(super) fn loaded_children(&self, collections: &[i64]) -> Vec<u64> {
+        let named: HashSet<i64> = collections.iter().copied().collect();
+        let pages = self.children.pages.iter();
+        let tiles = pages.flat_map(|(page, loaded)| (u64::from(*page) * PAGE..).zip(&loaded.tiles));
+        tiles
+            .filter(|(_, tile)| matches!(tile, Tile::Child { child } if named.contains(&child.id)))
+            .map(|(at, _)| at)
+            .collect()
+    }
+
+    /// Where the step takes the tiles of `kind` at `moved`, in order, of which `all` says
+    /// whether they are all there are; `None` where that is not known, or nowhere.
+    pub(super) fn step_target(
+        &self,
+        kind: ListKind,
+        moved: &[u64],
+        all: bool,
+        step: Step,
+    ) -> Option<u64> {
         let (first, last) = (*moved.first()?, *moved.last()?);
-        let total = self.items.total?;
+        let total = match kind {
+            ListKind::Children => self.children.total?,
+            ListKind::Items => self.items.total?,
+        };
         match step {
             Step::ToStart => Some(0),
             Step::ToEnd => Some(total),
@@ -191,9 +244,9 @@ impl Data {
         }
     }
 
-    /// A reorder is taken, which moves the loaded items at `moved`, in order, to `target`;
-    /// `None` where that is not known. Under an open viewer nothing moves.
-    pub(super) fn reorder_taken(&mut self, moved: &[u64], target: Option<u64>) {
+    /// A reorder is taken, which moves the loaded tiles of `kind` at `moved`, in order, to
+    /// `target`; `None` where that is not known. Under an open viewer nothing moves.
+    pub(super) fn reorder_taken(&mut self, kind: ListKind, moved: &[u64], target: Option<u64>) {
         self.placing.out += 1;
         if !self.viewers.is_empty() {
             return;
@@ -203,14 +256,19 @@ impl Data {
             return;
         };
         let before = Before {
-            pages: self.items.pages.clone(),
+            children: self.children.pages.clone(),
+            items: self.items.pages.clone(),
             asked_of: self.asked_of.clone(),
+            items_moved: false,
         };
-        if self.show_moved(ListKind::Items, moved, target) {
-            self.placing.before.get_or_insert(before);
-            // What was asked for until now is of the order before.
-            self.departures += 1;
-            self.forget_positions();
+        if self.show_moved(kind, moved, target) {
+            let before = self.placing.before.get_or_insert(before);
+            if kind == ListKind::Items {
+                before.items_moved = true;
+                // What was asked for until now is of the order before.
+                self.departures += 1;
+                self.forget_positions();
+            }
         }
     }
 
@@ -231,12 +289,17 @@ impl Data {
     /// if it answered any and tiles moved, or a reload waits. The tiles go back first, so
     /// that a reload that fails leaves the order the library last gave. Under an open viewer
     /// both are done once that is closed.
-    pub(super) fn reorder_ended(&mut self, end: Ended) {
+    pub(super) fn reorder_ended(&mut self, kind: ListKind, end: Ended) {
         let placing = &mut self.placing;
         placing.out = placing.out.saturating_sub(1);
-        placing.answered |= end == Ended::Answered;
-        placing.lost |= matches!(end, Ended::NoAnswer | Ended::Failed);
-        placing.reload |= end == Ended::Failed;
+        placing.answered |= matches!(end, Ended::Answered | Ended::Reload);
+        if matches!(end, Ended::NoAnswer | Ended::Failed) {
+            match kind {
+                ListKind::Items => placing.lost = true,
+                ListKind::Children => placing.lost_children = true,
+            }
+        }
+        placing.reload |= matches!(end, Ended::Failed | Ended::Reload);
         if placing.out > 0 {
             return;
         }
@@ -245,8 +308,10 @@ impl Data {
         let reload = moved || placing.reload || (placing.waits && self.reload_pending);
         if !moved {
             self.placing.before = placing.before;
-            // The library may have made it.
-            self.state.may_have_changed |= placing.lost && self.shows_own_order();
+            // The library may have made it. The children's order shows in every order of
+            // the items.
+            self.state.may_have_changed |= (placing.lost && self.shows_own_order())
+                || (placing.lost_children && self.reading.is_none());
         }
         let watched = !self.viewers.is_empty();
         if !watched {
@@ -267,14 +332,14 @@ impl Data {
             return;
         };
         let mut at = Vec::new();
-        for (page, loaded) in &before.pages {
+        for (page, loaded) in &before.items {
             let tiles = (u64::from(*page) * PAGE..).zip(&loaded.tiles);
             let left =
                 tiles.filter(|(_, tile)| item_of(tile).is_some_and(|(id, _)| gone.contains(&id)));
             at.extend(left.map(|(at, _)| at));
         }
         if at.len() == gone.len() {
-            before.pages = closed_up(before.pages, &at);
+            before.items = closed_up(before.items, &at);
             self.placing.before = Some(before);
         }
     }
@@ -288,11 +353,14 @@ impl Data {
         let Some(before) = self.placing.before.take() else {
             return;
         };
-        self.items.pages = before.pages;
-        // What was read since was laid among the tiles moved.
-        self.departures += 1;
-        self.forget_positions();
-        self.asked_of = before.asked_of;
+        self.children.pages = before.children;
+        self.items.pages = before.items;
+        if before.items_moved {
+            // What was read since was laid among the tiles moved.
+            self.departures += 1;
+            self.forget_positions();
+            self.asked_of = before.asked_of;
+        }
         self.state.tiles_version += 1;
     }
 }

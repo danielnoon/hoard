@@ -91,8 +91,11 @@ Against a real `hoard-server`, in a new `tests/collections.rs`, unless it says o
 
 ## State
 
-Approved by the owner, 2026-12-31. Not begun.
+Built, 2027-01-01: steps 1 to 6 of the plan, but for the roadmap's line, which is the
+orchestrator's. `cargo test -p hoard-core` and `-p hoard-dev` pass, clippy clean with
+`-D warnings` for both. Beyond the plan: `pairing.rs` allows `result_large_err`, which the
+new field of `ClientError::Refused` made clippy raise.
 
 ## Next step
 
-The implementer begins with step 1 of the plan.
+The orchestrator: push, check CI, review, the roadmap's line.

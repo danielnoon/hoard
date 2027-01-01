@@ -1147,12 +1147,12 @@ first user ([gnome-screens.md](gnome-screens.md#collections)). What it asks of t
 library is in [server.md](server.md#arranging-and-filing-many).
 
 Built: `make_collection` and `collection_tree`, which the New Collection form, the
-chooser and the details' popover use, filing (`vm-filing`, `hoard_core::shell`), and the
-order of items changed by hand (`vm-item-order`, `hoard_core::grid::placing`): "Filing",
-"The viewer" and, but for the collections among a place's children, "An order changed by
-hand" below are as the code has them. **Not built:** `place_children` and
-`step_children`, a collection's own commands and the selection of collections. Their
-signatures are the design, and the slices that build them may change their spelling, not
+chooser and the details' popover use, filing (`vm-filing`, `hoard_core::shell`), the
+order of items changed by hand (`vm-item-order`, `hoard_core::grid::placing`), and a
+collection's own commands and the order of a place's children (`vm-collections`, the same
+two): "Filing", "The viewer", "An order changed by hand" and "A collection's commands"
+below are as the code has them. **Not built:** the selection of collections. Its
+signatures are the design, and the slice that builds it may change their spelling, not
 what they hold.
 
 **Filing** is the `ShellModel`'s, for the reason a selection's commands are: a
@@ -1308,6 +1308,19 @@ impl GridModel {
   side by side: `move` with `keep` and `to`. `Earlier` gathers them before the item
   that precedes the first of them, `Later` after the item that follows the last of
   them; a step with nowhere to go changes nothing.
+- **A place's child collections** are reordered in the grid of the top level of collections
+  or of a regular collection, with no search, whatever order its items are in.
+  `place_children` moves those named that are this place's children among themselves, and
+  brings in those that are not, which show with the reload; `before` is the position of a
+  child, which may be one of those moved. It is `PATCH /api/collections` with the place as
+  `parent`, `keep` and `before`. `step_children` moves the one child at `position`, which
+  is `keep` and `to`. The rules of the items' hold, for both lists: while any reorder is out
+  the grid asks for no page of either and drops the answer to one asked for before. A
+  refusal reloads the grid, though no tile was shown moved. With no answer the tiles go
+  back and the grid says `may_have_changed`, in any order of its items.
+  `Refused`, with nothing sent and no tile moved: a place that holds no collections (a tag
+  or the top level of tags included), a smart collection, a search, and a position that is
+  an item or not loaded.
 - `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
   selection of this grid, whose `before` may be one of the items moved, and `PATCH
   /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere, which
@@ -1315,10 +1328,7 @@ impl GridModel {
   grid still shows the collection's own order. A
   selection is of this grid when it was made in a grid of this collection, in this
   library and with no search, whichever `GridModel` that was. Both are sent in the order
-  of [a selection's commands](#a-selection).
-  `place_children` moves collections that are this place's children among
-  themselves, and brings in those that are not; `step_children` is `PATCH
-  /api/collections` with `keep` and `to`.
+  of [a selection's commands](#a-selection), as `place_children` and `step_children` are.
 - A reorder's `Filed` and a move's `Moved` hold every position the library says it
   changed, not only the moved rows', so an undo restores the order exactly. A reorder that
   changed more positions than a request can name cannot be undone, and its `count` is then
@@ -1330,7 +1340,7 @@ impl GridModel {
 pub struct CollectionInfo {
     pub id: i64,
     pub name: String,
-    pub kind: CollectionKind,
+    pub kind: ShellCollectionKind,
     /// The names above it, from the top level.
     pub path: Vec<PathStep>,
     /// How many collections are inside it, at every depth.
@@ -1359,24 +1369,31 @@ impl ShellModel {
 pub struct Moved { /* … */ }
 
 pub enum CollectionError {
-    NoLibrary, NoAnswer, NotAllowed,
+    NoLibrary,
+    NoAnswer { detail: String },
+    NotAllowed,
     /// As `make_collection` finds it: a name too long is the library's refusal, the
     /// rest is found before anything is sent.
     InvalidName { problem: NameProblem },
     /// A sibling has the name, where the collection is or would be: `named` is the
-    /// collection it was refused for.
-    NameTaken { named: String },
+    /// collection it was refused for, `None` where it could not be read.
+    NameTaken { named: Option<String> },
     /// The collection, or the one it was to go into, is no more.
     Gone,
-    /// Into itself, into a collection inside it, or into a smart one.
-    Refused,
-    Failed,
+    /// Into itself, into a collection inside it, or into a smart one; for a reorder, not
+    /// where children can be reordered, with nothing sent.
+    Refused { detail: String },
+    Failed { detail: String },
 }
 ```
 
 - For `NameTaken` from a move, the library answers the ID of one of the collections in
-  `ApiError.collection`, which `ClientError::Refused` does not carry until
-  `vm-collections` adds it.
+  `ApiError.collection`, and the core reads its name before it answers. A rename's is the
+  name given.
+- `move_collections` sends no `keep`: the collections take the order given. Of a `Moved`
+  that changed nothing, `undo_move` sends nothing.
+- Every one of them, `collection` included, waits its turn with the library's other
+  commands, so a filing into a collection followed by its deletion files, then deletes.
 - They are `PATCH /api/collections/{id}` for a rename, `PATCH /api/collections` for a
   move and its undo, and `POST /api/collections/delete`. Each answers once the
   library has; the shell's top-level collections and every grid of collections

@@ -1478,6 +1478,7 @@ async fn download(
             code,
             message,
             mistakes: Vec::new(),
+            collection: None,
         }
         .into());
     }
@@ -2580,6 +2581,7 @@ mod tests {
                 reason: hoard_api::MistakeReason::MissingKey,
                 unfinished: false,
             }],
+            collection: None,
         });
         let text = failure_message(failure);
         assert!(

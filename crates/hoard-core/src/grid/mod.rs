@@ -13,8 +13,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use hoard_api::{
-    CollectionId, CollectionItemsQuery, CollectionsQuery, ErrorCode, Field, GridQuery, ItemId,
-    JobHappened, Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort, TagId, TagsQuery,
+    CollectionId, CollectionItemsQuery, CollectionsMove, CollectionsQuery, ErrorCode, Field,
+    GridQuery, ItemId, JobHappened, Place as ApiPlace, SearchQuery, SearchScope, ServerEvent, Sort,
+    TagId, TagsQuery,
 };
 use tokio::sync::{Notify, watch};
 
@@ -25,7 +26,9 @@ use crate::listener::{ListenerError, Listeners};
 use crate::query::{QueryState, TextUnits};
 use crate::route::Passed;
 use crate::runtime::{Core, Task};
-use crate::shell::{self, Filed, FilingError, PURGE, Place, ShellCollectionKind};
+use crate::shell::{
+    self, CollectionError, Filed, FilingError, Moved, PURGE, Place, ShellCollectionKind,
+};
 use crate::states::{self, SelectionChanged, StateError, answer_of};
 use crate::viewer::ItemViewer;
 
@@ -546,11 +549,7 @@ impl Inner {
         (collection, to): (i64, shell::MoveItems),
         items: impl Future<Output = Result<Vec<ItemId>, StateError>> + Send + 'static,
     ) -> states::Answer<Filed, FilingError> {
-        data.reorder_taken(moved, target);
-        let mut taken = Reorder {
-            grid: Arc::downgrade(self),
-            end: Ended::Failed,
-        };
+        let mut taken = self.take_reorder(data, ListKind::Items, moved, target);
         let library = (self.library.clone(), self.device);
         let (states, client) = (self.shared.states.clone(), self.client.clone());
         let told = library.clone();
@@ -576,6 +575,22 @@ impl Inner {
                 drop(taken);
                 done
             })
+    }
+
+    /// Shows a reorder of the tiles of `kind`, and gives what tells the grid how it ended.
+    fn take_reorder(
+        self: &Arc<Self>,
+        data: &mut Data,
+        kind: ListKind,
+        moved: &[u64],
+        target: Option<u64>,
+    ) -> Reorder {
+        data.reorder_taken(kind, moved, target);
+        Reorder {
+            grid: Arc::downgrade(self),
+            kind,
+            end: Ended::Failed,
+        }
     }
 
     fn place_items(
@@ -645,7 +660,7 @@ impl Inner {
             let to = (collection, shell::MoveItems::Step(step));
             let Some(names) = data.selected() else {
                 let (at, item) = data.item_at(position)?;
-                let target = data.step_target(&[at], true, step);
+                let target = data.step_target(ListKind::Items, &[at], true, step);
                 let items = std::future::ready(Ok(vec![item]));
                 return Ok(self.reorder(data, (&[at], target), to, items));
             };
@@ -654,9 +669,83 @@ impl Inner {
                 return Err(FilingError::TooMany);
             }
             let moved = data.loaded_of(|item| of.names(item));
-            let target = data.step_target(&moved, of.known() == Some(moved.len()), step);
+            let target = data.step_target(
+                ListKind::Items,
+                &moved,
+                of.known() == Some(moved.len()),
+                step,
+            );
             let items = async move { of.items().await };
             Ok(self.reorder(data, (&moved, target), to, items))
+        })
+    }
+
+    /// Takes a move of the place's child collections, by the rules of `reorder`: the
+    /// loaded ones at `moved`, in order, are shown at `target`, and `request` is sent.
+    fn arrange(
+        self: &Arc<Self>,
+        data: &mut Data,
+        (moved, target): (&[u64], Option<u64>),
+        request: CollectionsMove,
+    ) -> states::Answer<Moved, CollectionError> {
+        let mut taken = self.take_reorder(data, ListKind::Children, moved, target);
+        let library = (self.library.clone(), self.device);
+        let (made, client) = (library.clone(), self.client.clone());
+        self.shared
+            .states
+            .take_over(&self.core, library, async move {
+                let done = shell::move_many(&client, request).await;
+                taken.end = match &done {
+                    Err(CollectionError::NoAnswer { .. }) => Ended::NoAnswer,
+                    // Nothing changed, as far as the library says.
+                    Ok(was) if was.is_empty() => Ended::Answered,
+                    // Those brought from elsewhere show with the reload.
+                    _ => Ended::Reload,
+                };
+                // Before the call is answered.
+                drop(taken);
+                done.map(|was| Moved::new(made, client, was))
+            })
+    }
+
+    fn place_children(
+        self: &Arc<Self>,
+        collections: Vec<i64>,
+        before: Option<u64>,
+    ) -> Result<states::Answer<Moved, CollectionError>, CollectionError> {
+        self.mutate(|data| {
+            let parent = data.arrangeable()?;
+            let sibling = before.map(|at| data.child_at(at)).transpose()?;
+            let moved = data.loaded_children(&collections);
+            let target = before.or(data.children.total);
+            let request = CollectionsMove {
+                collections: Some(collections.into_iter().map(CollectionId).collect()),
+                parent: Some(parent.map(CollectionId)),
+                before: sibling.map(CollectionId),
+                keep: true,
+                ..CollectionsMove::default()
+            };
+            Ok(self.arrange(data, (&moved, target), request))
+        })
+    }
+
+    fn step_children(
+        self: &Arc<Self>,
+        position: u64,
+        step: Step,
+    ) -> Result<states::Answer<Moved, CollectionError>, CollectionError> {
+        self.mutate(|data| {
+            let parent = data.arrangeable()?;
+            let collection = data.child_at(position)?;
+            let target = data.step_target(ListKind::Children, &[position], true, step);
+            let request = CollectionsMove {
+                collections: Some(vec![CollectionId(collection)]),
+                parent: Some(parent.map(CollectionId)),
+                keep: true,
+                to: Some(step.into()),
+                ..CollectionsMove::default()
+            };
+            Ok(self.arrange(data, (&[position], target), request))
         })
     }
 
@@ -855,6 +944,7 @@ impl Inner {
 /// A reorder by hand that is out, which tells its grid how it ended when it is dropped.
 struct Reorder {
     grid: Weak<Inner>,
+    kind: ListKind,
     end: Ended,
 }
 
@@ -863,7 +953,7 @@ impl Drop for Reorder {
         if let Some(grid) = self.grid.upgrade() {
             // It may be unwinding already: a second panic would end the app.
             let _ = catch_unwind(AssertUnwindSafe(|| {
-                grid.mutate(|data| data.reorder_ended(self.end));
+                grid.mutate(|data| data.reorder_ended(self.kind, self.end));
             }));
         }
     }
@@ -1096,6 +1186,7 @@ impl Data {
         // its answer, whatever that is, it has been, unless items changed meanwhile.
         let again = kind == ListKind::Children && self.children_again.remove(&page);
         let recounting = kind == ListKind::Children
+            && !self.placing.waits()
             && self.children.pages.get_mut(&page).is_some_and(|held| {
                 held.fresh = held.placed && !again;
                 held.placed
@@ -1110,7 +1201,7 @@ impl Data {
         if kind == ListKind::Items && self.refresh_again.remove(&page) && (loaded || watched) {
             self.refresh.insert(page);
         }
-        if kind == ListKind::Items && self.placing.waits() {
+        if self.placing.waits() {
             // Asked for before a reorder by hand: read again once that is answered.
             if refreshing {
                 self.refresh.insert(page);
@@ -1561,6 +1652,27 @@ impl GridModel {
     /// nothing.
     pub async fn step_items(&self, position: u64, step: Step) -> Result<(), FilingError> {
         let wait = self.inner.step_items(position, step)?;
+        answer_of(wait).await.map(|_| ())
+    }
+
+    /// In the grid of the top level of collections or of a regular collection, with no
+    /// search, puts the child collections `collections` before the one at `before`, or at
+    /// the end, and brings in those that are elsewhere. The loaded tiles of those here show
+    /// it at the call, and go back where the library does not make it. `Refused` anywhere
+    /// else.
+    pub async fn place_children(
+        &self,
+        collections: Vec<i64>,
+        before: Option<u64>,
+    ) -> Result<Arc<Moved>, CollectionError> {
+        let wait = self.inner.place_children(collections, before)?;
+        Ok(Arc::new(answer_of(wait).await?))
+    }
+
+    /// Moves the child collection at `position` one step among its siblings, as
+    /// `place_children` does. A step with nowhere to go changes nothing.
+    pub async fn step_children(&self, position: u64, step: Step) -> Result<(), CollectionError> {
+        let wait = self.inner.step_children(position, step)?;
         answer_of(wait).await.map(|_| ())
     }
 

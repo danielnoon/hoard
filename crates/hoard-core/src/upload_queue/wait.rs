@@ -370,6 +370,7 @@ mod tests {
             code,
             message: "gone for good".into(),
             mistakes: Vec::new(),
+            collection: None,
         })
     }
 
@@ -403,6 +404,7 @@ mod tests {
             code: ErrorCode::Unknown,
             message: String::new(),
             mistakes: Vec::new(),
+            collection: None,
         };
         assert_eq!(
             settled(Err(bare.clone())),

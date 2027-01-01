@@ -588,8 +588,8 @@ impl Data {
                 if list.in_flight.contains(&page)
                     || (!list.learned && !list.in_flight.is_empty())
                     || list.failed.contains_key(&page)
-                    || (kind == ListKind::Items
-                        && (self.placing.waits() || waiting.contains(&page)))
+                    || self.placing.waits()
+                    || (kind == ListKind::Items && waiting.contains(&page))
                     || (list.fresh(page) && !refreshing)
                 {
                     continue;

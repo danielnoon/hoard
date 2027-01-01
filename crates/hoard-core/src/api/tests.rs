@@ -118,6 +118,7 @@ async fn a_failure_with_an_api_error_body_is_refused_with_its_code() {
             code: ErrorCode::Forbidden,
             message: "not yours".into(),
             mistakes: Vec::new(),
+            collection: None,
         }
     );
 }
@@ -155,6 +156,7 @@ async fn a_failure_with_another_body_is_refused_as_unknown_with_its_status() {
             code: ErrorCode::Unknown,
             message: String::new(),
             mistakes: Vec::new(),
+            collection: None,
         }
     );
 }

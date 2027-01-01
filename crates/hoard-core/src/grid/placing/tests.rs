@@ -6,7 +6,7 @@ use super::*;
 use crate::api::ClientError;
 use crate::grid::Answer;
 use crate::grid::data::{self, Job, Reaction};
-use crate::grid::records::{GridItem, GridStatus, ItemKind};
+use crate::grid::records::{ChildKind, GridChild, GridItem, GridStatus, ItemKind};
 use crate::http::HttpError;
 use crate::shell::ShellCollectionKind;
 use crate::states::Change;
@@ -130,7 +130,7 @@ fn every_loaded_tile_is_where_a_plain_list_has_it_and_goes_back_exactly() {
                 1 => total,
                 _ => next(&mut seed, total),
             };
-            data.reorder_taken(&moved, Some(target));
+            data.reorder_taken(ListKind::Items, &moved, Some(target));
             move_in(&mut list, &moved, target);
 
             let shown = loaded(&data);
@@ -152,7 +152,7 @@ fn every_loaded_tile_is_where_a_plain_list_has_it_and_goes_back_exactly() {
         }
         for _ in 0..moves {
             assert!(!data.state.may_have_changed);
-            data.reorder_ended(Ended::NoAnswer);
+            data.reorder_ended(ListKind::Items, Ended::NoAnswer);
         }
         assert_eq!(data.items.pages, pages, "run {run}");
         assert!(data.state.may_have_changed);
@@ -163,7 +163,7 @@ fn every_loaded_tile_is_where_a_plain_list_has_it_and_goes_back_exactly() {
 fn a_step_goes_past_one_neighbour_or_to_an_end() {
     let data = grid(10, [0]);
     let step = |moved: &[u64], step| {
-        let target = data.step_target(moved, true, step)?;
+        let target = data.step_target(ListKind::Items, moved, true, step)?;
         let moving = Moving::new(moved, target);
         let mut order: Vec<u64> = (0..10).collect();
         order.sort_by_key(|at| moving.end_of(*at));
@@ -196,8 +196,14 @@ fn a_step_goes_past_one_neighbour_or_to_an_end() {
     assert_eq!(step(&[0, 1], Step::ToStart), None);
     assert_eq!(step(&[8, 9], Step::ToEnd), None);
     // Which is the first is not known.
-    assert_eq!(data.step_target(&[3], false, Step::Earlier), None);
-    assert_eq!(data.step_target(&[3], false, Step::Later), None);
+    assert_eq!(
+        data.step_target(ListKind::Items, &[3], false, Step::Earlier),
+        None
+    );
+    assert_eq!(
+        data.step_target(ListKind::Items, &[3], false, Step::Later),
+        None
+    );
 }
 
 #[test]
@@ -205,7 +211,7 @@ fn while_a_reorder_is_out_no_items_are_read_and_an_older_answer_is_dropped() {
     let mut data = grid(300, [0]);
     assert_eq!(pages_asked(&mut data), [1], "the one beside");
     let asked = (data.generation, data.departures);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     let shown = data.items.pages.clone();
     assert!(pages_asked(&mut data).is_empty());
     data.answered(asked, ListKind::Items, 1, Ok(answer(100..200, 300)));
@@ -216,7 +222,7 @@ fn while_a_reorder_is_out_no_items_are_read_and_an_older_answer_is_dropped() {
     data.answered(asked, ListKind::Items, 1, Err(failed));
     assert!(data.items.failed.is_empty());
     assert!(pages_asked(&mut data).is_empty());
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     assert_eq!(pages_asked(&mut data), [1], "asked for again");
 }
 
@@ -224,18 +230,18 @@ fn while_a_reorder_is_out_no_items_are_read_and_an_older_answer_is_dropped() {
 fn the_last_answer_reads_the_grid_again_once() {
     let mut data = grid(300, [0, 1, 2]);
     let generation = data.generation;
-    data.reorder_taken(&[0], Some(5));
-    data.reorder_taken(&[1], Some(6));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[1], Some(6));
     // What the first changed, and its notice.
     for _ in 0..2 {
         data.apply(Reaction::ReloadNow, None);
         data.follow_up();
     }
-    data.reorder_ended(Ended::Answered);
+    data.reorder_ended(ListKind::Items, Ended::Answered);
     data.follow_up();
     assert_eq!(data.generation, generation);
     let shown = data.items.pages.clone();
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     data.follow_up();
     assert_eq!(data.generation, generation + 1);
     let tiles = |pages: &BTreeMap<u32, Loaded>| -> Vec<Vec<Tile>> {
@@ -250,16 +256,16 @@ fn a_reload_that_waits_is_made_where_the_reorder_got_no_answer() {
     let mut data = grid(300, [0]);
     let generation = data.generation;
     let before = loaded(&data);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     data.apply(Reaction::ReloadNow, None);
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     data.follow_up();
     assert_eq!(data.generation, generation + 1);
     assert_eq!(loaded(&data), before, "put back, should the reload fail");
 
     // So it is of one whose sending panicked.
-    data.reorder_taken(&[0], Some(5));
-    data.reorder_ended(Ended::Failed);
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
+    data.reorder_ended(ListKind::Items, Ended::Failed);
     assert_eq!(data.generation, generation + 2);
     assert_eq!(loaded(&data), before);
 }
@@ -268,11 +274,11 @@ fn a_reload_that_waits_is_made_where_the_reorder_got_no_answer() {
 fn a_reload_that_waits_for_a_viewer_too_is_made_after_the_tiles_go_back() {
     let mut data = grid(300, [0]);
     let (generation, before) = (data.generation, loaded(&data));
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     data.apply(Reaction::ReloadNow, None);
     data.viewers.insert(VIEWER);
     let shown = loaded(&data);
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     data.follow_up();
     assert_eq!((data.generation, loaded(&data)), (generation, shown));
     assert!(data.state.may_have_changed);
@@ -286,16 +292,16 @@ fn what_left_under_a_viewer_does_not_come_back_with_the_tiles() {
     for closed_first in [false, true] {
         let mut data = grid(300, [0]);
         let generation = data.generation;
-        data.reorder_taken(&[0], Some(5));
+        data.reorder_taken(ListKind::Items, &[0], Some(5));
         data.viewers.insert(VIEWER);
         data.command_taken(id(3), Change::MoveToTrash);
         data.command_answered(id(3), Change::MoveToTrash, &Ok(()));
         assert_eq!(data.departed.len(), 1);
         if closed_first {
             data.close_viewer(VIEWER);
-            data.reorder_ended(Ended::NoAnswer);
+            data.reorder_ended(ListKind::Items, Ended::NoAnswer);
         } else {
-            data.reorder_ended(Ended::NoAnswer);
+            data.reorder_ended(ListKind::Items, Ended::NoAnswer);
             data.close_viewer(VIEWER);
         }
         assert_eq!(data.generation, generation + 1);
@@ -309,8 +315,8 @@ fn what_left_under_a_viewer_does_not_come_back_with_the_tiles() {
 fn one_never_sent_goes_back_and_leaves_the_grid_as_it_was() {
     let mut data = grid(300, [0]);
     let pages = data.items.pages.clone();
-    data.reorder_taken(&[0], Some(5));
-    data.reorder_ended(Ended::NotSent);
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
+    data.reorder_ended(ListKind::Items, Ended::NotSent);
     assert_eq!(data.items.pages, pages);
     assert!(!data.state.may_have_changed);
 }
@@ -320,8 +326,8 @@ fn a_reorder_that_moved_nothing_and_changed_nothing_reads_nothing() {
     let mut data = grid(300, [0, 1]);
     let (generation, version) = (data.generation, data.state.tiles_version);
     for target in [Some(0), None] {
-        data.reorder_taken(&[0], target);
-        data.reorder_ended(Ended::Answered);
+        data.reorder_taken(ListKind::Items, &[0], target);
+        data.reorder_ended(ListKind::Items, Ended::Answered);
         data.follow_up();
     }
     assert_eq!(data.generation, generation);
@@ -332,26 +338,26 @@ fn a_reorder_that_moved_nothing_and_changed_nothing_reads_nothing() {
 #[test]
 fn a_reload_by_the_app_is_read_at_once_and_forgets_what_was_before() {
     let mut data = grid(300, [0]);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     let shown = loaded(&data);
     assert!(data.reload().is_none());
     assert_eq!(pages_asked(&mut data), [0]);
     let generation = data.generation;
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     data.follow_up();
     assert_eq!(data.generation, generation);
     assert_eq!(loaded(&data), shown, "nothing is put back");
     assert!(data.state.may_have_changed);
 
     // One that changed something reads it again, by what the observers are told.
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     data.reload();
     data.info = data::Step::Done;
     data.fields = data::Step::Done;
     data.children.learned = true;
     let generation = data.generation;
     data.apply(Reaction::ReloadNow, None);
-    data.reorder_ended(Ended::Answered);
+    data.reorder_ended(ListKind::Items, Ended::Answered);
     data.state.may_have_changed = false;
     data.answered(
         (data.generation, data.departures),
@@ -366,10 +372,10 @@ fn a_reload_by_the_app_is_read_at_once_and_forgets_what_was_before() {
 #[test]
 fn an_order_the_app_sets_forgets_what_was_before() {
     let mut data = grid(300, [0]);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     data.install_order(GridOrder::Random { seed: 1 });
     assert_eq!(pages_asked(&mut data), [0]);
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     assert!(data.items.pages.is_empty());
     assert!(!data.state.may_have_changed, "it shows another order");
 }
@@ -380,20 +386,20 @@ fn under_an_open_viewer_nothing_moves_until_it_closes() {
     let mut data = grid(300, [0]);
     data.viewers.insert(VIEWER);
     let pages = data.items.pages.clone();
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     assert_eq!(data.items.pages, pages);
     assert_eq!(pages_asked(&mut data), [1]);
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     assert!(data.state.may_have_changed);
     data.close_viewer(VIEWER);
     assert_eq!(data.items.pages, pages);
 
     // Opened after: what goes back does so once it closes.
     let mut data = grid(300, [0]);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     data.viewers.insert(VIEWER);
     let shown = data.items.pages.clone();
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     assert_eq!(data.items.pages, shown);
     assert!(data.state.may_have_changed);
     let generation = data.generation;
@@ -404,10 +410,10 @@ fn under_an_open_viewer_nothing_moves_until_it_closes() {
     // And so is what the library answered read.
     let asked = (data.generation, data.departures);
     data.items.in_flight.insert(1);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     data.viewers.insert(VIEWER);
     data.apply(Reaction::ReloadNow, None);
-    data.reorder_ended(Ended::Answered);
+    data.reorder_ended(ListKind::Items, Ended::Answered);
     data.follow_up();
     assert_eq!(data.generation, generation);
     // A page asked for before is of the older order.
@@ -427,14 +433,14 @@ fn a_reload_begun_before_a_reorder_goes_on_after_it() {
     data.children.learned = true;
     assert_eq!(pages_asked(&mut data), [0]);
     let asked = (data.generation, data.departures);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     let shown = loaded(&data);
     let failed = ClientError::Http(HttpError::Timeout { detail: "x".into() });
     data.answered(asked, ListKind::Items, 0, Err(failed));
     data.derive();
     assert_eq!(data.state.status, GridStatus::Ready);
     assert_eq!(loaded(&data), shown);
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     assert_eq!(loaded(&data)[0], (0, id(0)));
     assert_eq!(pages_asked(&mut data), [0], "its first read is made again");
 }
@@ -442,10 +448,133 @@ fn a_reload_begun_before_a_reorder_goes_on_after_it() {
 #[test]
 fn a_range_over_tiles_not_loaded_is_not_asked_for_by_positions_moved() {
     let mut data = grid(300, [0]);
-    data.reorder_taken(&[0], Some(5));
+    data.reorder_taken(ListKind::Items, &[0], Some(5));
     data.select(250, 259, true);
     assert!(data.next_range().is_none());
-    data.reorder_ended(Ended::NoAnswer);
+    data.reorder_ended(ListKind::Items, Ended::NoAnswer);
     data.select(250, 259, true);
     assert!(data.next_range().is_some());
+}
+
+fn folder(n: i64) -> Tile {
+    Tile::Child {
+        child: GridChild {
+            id: n,
+            name: n.to_string(),
+            kind: ChildKind::Regular,
+            item_count: None,
+        },
+    }
+}
+
+/// `data` with the folder tiles 0 to `total`, the first page of them loaded.
+fn with_folders(mut data: Data, total: u64) -> Data {
+    data.children.total = Some(total);
+    let tiles = (0..total.min(PAGE) as i64).map(folder).collect();
+    data.store(ListKind::Children, 0, tiles);
+    data.shown = Some((0, total + 20));
+    data.derive();
+    data
+}
+
+/// The folder tiles loaded on the first page, by their collections.
+fn folders(data: &Data) -> Vec<i64> {
+    let tiles = data
+        .tiles(0, data.children.total.unwrap().min(PAGE))
+        .into_iter();
+    tiles
+        .filter_map(|tile| match tile {
+            Tile::Child { child } => Some(child.id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn asked(data: &mut Data) -> Vec<(ListKind, u32)> {
+    let jobs = data.plan().into_iter();
+    jobs.filter_map(|job| match job {
+        Job::Page { list, page, .. } => Some((list, page)),
+        _ => None,
+    })
+    .collect()
+}
+
+#[test]
+fn folder_tiles_move_beside_the_items_and_go_back_with_no_answer() {
+    // The top level of collections has no items, and so no order of theirs.
+    let mut top = Data::new(Place::Collections, None);
+    top.fields = data::Step::Done;
+    top.children.learned = true;
+    for data in [grid(10, [0]), top] {
+        let mut data = with_folders(data, 5);
+        let items = data.items.pages.clone();
+        let (departures, asked_of) = (data.departures, data.asked_of.is_some());
+        data.reorder_taken(ListKind::Children, &[0, 3], Some(2));
+        assert_eq!(folders(&data), [1, 0, 3, 2, 4]);
+        assert_eq!(data.items.pages, items);
+        assert_eq!(
+            (data.departures, data.asked_of.is_some()),
+            (departures, asked_of),
+            "no item moved"
+        );
+        data.reorder_ended(ListKind::Children, Ended::NoAnswer);
+        assert_eq!(folders(&data), [0, 1, 2, 3, 4]);
+        assert_eq!(data.items.pages, items);
+        assert_eq!(data.departures, departures);
+        assert!(data.state.may_have_changed);
+    }
+}
+
+#[test]
+fn while_folder_tiles_are_moved_neither_list_is_read_and_an_older_answer_is_dropped() {
+    let mut data = with_folders(grid(300, [0]), 150);
+    data.shown = Some((140, 30));
+    assert_eq!(
+        asked(&mut data),
+        [(ListKind::Children, 1), (ListKind::Items, 1)],
+        "those beside"
+    );
+    let before = (data.generation, data.departures);
+    data.reorder_taken(ListKind::Children, &[0], Some(5));
+    let shown = data.children.pages.clone();
+    assert!(asked(&mut data).is_empty());
+    let older = Answer {
+        tiles: (100..150).map(folder).collect(),
+        ..answer([], 150)
+    };
+    data.answered(before, ListKind::Children, 1, Ok(older));
+    data.answered(before, ListKind::Items, 1, Ok(answer(100..200, 300)));
+    assert_eq!(data.children.pages, shown);
+    assert!(asked(&mut data).is_empty());
+    data.reorder_ended(ListKind::Children, Ended::NoAnswer);
+    assert_eq!(
+        asked(&mut data),
+        [(ListKind::Children, 1), (ListKind::Items, 1)],
+        "asked for again"
+    );
+}
+
+#[test]
+fn one_reload_after_the_last_answer_reads_both_lists() {
+    // The second changed nothing a tile shows, and the library says the grid is to be read.
+    for (moved, end) in [(true, Ended::Answered), (false, Ended::Reload)] {
+        let mut data = with_folders(grid(10, [0]), 5);
+        data.shown = Some((0, 15));
+        let generation = data.generation;
+        let target = if moved { Some(3) } else { None };
+        data.reorder_taken(ListKind::Children, &[0], target);
+        data.reorder_taken(ListKind::Children, &[0], None);
+        data.reorder_ended(ListKind::Children, end);
+        data.follow_up();
+        assert_eq!(data.generation, generation);
+        data.reorder_ended(ListKind::Children, Ended::Answered);
+        data.follow_up();
+        assert_eq!(data.generation, generation + 1);
+        data.info = data::Step::Done;
+        data.fields = data::Step::Done;
+        assert_eq!(
+            asked(&mut data),
+            [(ListKind::Children, 0), (ListKind::Items, 0)]
+        );
+    }
 }

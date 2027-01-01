@@ -268,7 +268,9 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   Apps, saying so. A later launch builds the window over the running library.
 - **Preferences** (`preferences.rs`). An `AdwPreferencesDialog` the app keeps while it
   is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
-  it. Opening it asks the portal, so that a permission changed in Settings shows. Flipping Run in Background stores it (turning it off also turns Start at Login
+  it. Opening it asks the portal, so that a permission changed in Settings shows. Show
+  Sensitive Items is the core's (`ShellModel::show_sensitive`) and is drawn from its
+  state, unavailable from a press until a state says the value asked for. Flipping Run in Background stores it (turning it off also turns Start at Login
   off) and asks the portal again; flipping Start at Login stores it and asks, and turns it
   off again if the answer to that latest flip does not grant `autostart` and it is still
   on; an answer to an earlier flip changes nothing.
@@ -884,7 +886,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   the app's own that asks height-for-width and is as high as the column is wide, so
   every tile is square. Setup builds the tile once: an overlay in a well (CSS
   `hoard-tile-well`, 9 px corners) holding a `GtkPicture` that fits the thumbnail whole,
-  the kind's icon, and the badge. Bind follows the `TileObject`, shows a cached texture
+  the kind's icon, the badge, and at the top end the mark of a sensitive item, which the
+  viewer's header repeats (an image after Back). Bind follows the `TileObject`, shows a cached texture
   if there is one, otherwise the empty well, and asks for the thumbnail with the tile's
   position; unbind drops the texture from the tile and withdraws the request. A bound
   tile asks again only for another URL (its item's thumbnail changed, or the size did)
@@ -1021,8 +1024,10 @@ Trash, restoring and deleting for good (`gnome-selection-actions`;
   Trash, or of its failed Undo. The toast of a file being fetched does not
   stay in this sense (`add_progress`), so that another toast does not take its Cancel.
 - **The bar** (`action_bar.rs`) is the content's bottom bar, shown by
-  `Content::refresh_selecting` with what `item_states::offered` gives the run and role,
-  which the tile's menu and the keys use too.
+  `Content::refresh_selecting` with what `item_states::offered` gives the run, the role,
+  whether sensitive items are shown here (`Sight`) and what is known of the items,
+  which the tile's menu and the keys use too. Its More Actions is a `GtkMenuButton`
+  that opens upwards.
 - **Sending** (`selection_actions.rs`). `SelectionActions` takes the `Selected` from the
   grid when the action is taken, ends the mode, dims, sends (`ShellModel`'s
   `change_selected`, `delete_selected_for_good`, `undo`) and says what happened.

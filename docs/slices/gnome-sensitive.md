@@ -134,8 +134,12 @@ orchestrator and not the implementer.
 
 main (d6aa4676) is merged in; this track's decision 0212 is now 0213.
 
-Steps 1 to 7 and 9 are built, with their unit tests; `cargo test -p hoard-gnome` (709) and clippy are clean.
+Steps 1 to 10 are done: `cargo test -p hoard-gnome` (709) and clippy are clean, and each flow of
+"Seen in the real app" was driven under a nested compositor on 2027-01-01. The scripts are in
+`/tmp/claude-1000/s/819548084022/scratchpad/sensitive` (`env.sh`, `start.sh`, `stop.sh`, `drive.py`,
+`waittoast.py`), the screenshots in its `shots/`. "Another device" withdrawing the grant was
+`hoard-dev` over the local socket, not a second paired device.
 
 ## Next step
 
-Step 8 (seeing it in the running app), then step 10 (the design documents).
+The orchestrator's: push, CI, review.

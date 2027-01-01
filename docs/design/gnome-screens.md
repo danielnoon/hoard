@@ -264,7 +264,7 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   animated image (the mockups write "GIF" there).
 - **A sensitive item**, for someone who sees sensitive items, carries a second badge at
   the top end: `view-conceal-symbolic` alone
-  ([selection-sensitive](mockups/gnome/selection-sensitive.png) (1); M3,
+  ([selection-sensitive](mockups/gnome/selection-sensitive.png) (1);
   [Marking sensitive](#marking-sensitive)).
 - **Folder tiles** ([collection](mockups/gnome/collection.png) (3)): the same square,
   with the collection's or tag's icon, its name on one line and "86 items" beneath.
@@ -379,7 +379,7 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Add to Collection… (M3) | For someone who may edit items, not in the Trash: [the chooser](#the-chooser), for this item |
 | Remove From Collection; Move to Start, Move to End (M3) | In a regular collection's grid, for someone who may edit items: [Filing](#filing-items-without-a-drag), [Reordering](#reordering) |
 | Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
-| Mark as Sensitive, or Mark as Not Sensitive (M3) | For someone who may triage, between those two: [Marking sensitive](#marking-sensitive) |
+| Mark as Sensitive, or Mark as Not Sensitive | For someone who may triage, between those two: [Marking sensitive](#marking-sensitive) |
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
 | Select | In a section of its own, last, for someone who may act on a selection: selects the tile, which begins [selecting](#selecting) |
 
@@ -986,7 +986,7 @@ An `AdwHeaderBar` over the top of the media
 | Mark as Triaged, for someone who may triage, while the item is in the Inbox and not in the Trash | Button | `object-select-symbolic`, "Mark as Triaged" ([item-actions](mockups/gnome/item-actions.png) (5)) |
 | Move to Trash, for someone who may triage, while the item is not in the Trash | Button | `user-trash-symbolic`, "Move to Trash" (6) |
 | Restore, for someone who may triage, in the [Trash's viewer](#the-trashs-viewer), while the item is in the Trash | Button with the label "Restore" and no icon | ([trash-viewer](mockups/gnome/trash-viewer.png) (1)) |
-| Sensitive, for someone who sees sensitive items, on a sensitive item (M3) | `GtkImage`, not a button, after Back | `view-conceal-symbolic`, "Sensitive" ([selection-sensitive](mockups/gnome/selection-sensitive.png) (3)) |
+| Sensitive, for someone who sees sensitive items, on a sensitive item | `GtkImage`, not a button, after Back | `view-conceal-symbolic`, "Sensitive" ([selection-sensitive](mockups/gnome/selection-sensitive.png) (3)) |
 | Details | `GtkToggleButton` | `sidebar-show-right-symbolic`, "Details" |
 | Item menu | `GtkMenuButton` | `view-more-symbolic`, "Item Menu" |
 | Window controls | The header bar's own; in the details pane's header while that is open beside the media | |
@@ -1090,8 +1090,8 @@ named by its language as GStreamer reports it, or "Track 2" when it has none.
   ([item-actions](mockups/gnome/item-actions.png) (7)): Mark as Triaged (Ctrl+M) while
   the item is in the Inbox, and Move to Trash (Delete); for an item in the Trash it
   holds Restore and, for an admin, Delete Permanently… (Delete) instead
-  ([An item's state](#an-items-state), [The Trash](#the-trash)). M3 puts Mark as
-  Sensitive, or Mark as Not Sensitive, between the first two
+  ([An item's state](#an-items-state), [The Trash](#the-trash)). Mark as
+  Sensitive, or Mark as Not Sensitive, stands between the first two
   ([Marking sensitive](#marking-sensitive)). Built: a `GtkMenuButton` in the header, packed after the
   details button's place so it sits between it and the window controls, with the
   actions of the group `viewer` on the page; Copy and Open in Another App… are off
@@ -2364,8 +2364,9 @@ leaving, the header, the tiles, and the pointer and keys but F9 and Ctrl+T
 Triaged, Move to Trash, Restore and Delete Permanently…; the same in a selected tile's
 menu and on Delete and Ctrl+M; what follows, Ctrl+Z, the failures and the two cases of
 [More items than have an Undo](#more-items-than-have-an-undo) that these actions have
-(`action_bar.rs`, `selection_actions.rs`, `toasts.rs`, `item_states.rs`). **Not built**:
-More Actions and what it holds, marking sensitive, Details, Add to Collection, Remove From
+(`action_bar.rs`, `selection_actions.rs`, `toasts.rs`, `item_states.rs`). **Built by
+`gnome-sensitive`**: More Actions and [marking sensitive](#marking-sensitive). **Not
+built**: Details, Add to Collection, Remove From
 Collection, Move to Start and End, Combine and Play; F9 does what it does out of the
 mode. [Not confirmed](#not-confirmed) lists what the design leans on without a source.
 
@@ -2860,6 +2861,15 @@ is no toast and no Undo. A failure says "Couldn't mark “hands-ref-07.png” as
 sensitive", or the selection's sentence, with Try Again, which does not ask again.
 
 **The switch** is in [Preferences](#preferences).
+
+Built (`item_states.rs`, `selection_actions.rs`, `action_bar.rs`, `grid/tile.rs`,
+`grid/tile_menu.rs`, `viewer/`): the entries, the tile's badge and the viewer's mark,
+both questions, the toasts and the failures. Each of the two ways of marking as
+sensitive is an action of its own, "Mark as Sensitive" and "Mark as Sensitive…", so
+that a menu made once can show the one that applies. More Actions holds these entries
+alone so far, and is there while one of them is offered. The tile tells a screen reader
+"Sensitive". Seen under a nested compositor; the selection's two cases of
+[More items than have an Undo](#more-items-than-have-an-undo) by their tests alone.
 
 ### Combining
 
@@ -4027,7 +4037,7 @@ A flat [grid](#a-grid) like the Inbox's, with these differences:
   count, dimmed, "214 items"; at its end, for an admin, the button "Empty Trash…". The
   row stays above the place's state pages; the button is absent while the Trash is
   empty.
-- **A Trash that holds what its admin does not see** (M3, issue #316, [decision
+- **A Trash that holds what its admin does not see** (issue #316, [decision
   0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md);
   [selection-trash](mockups/gnome/selection-trash.png) (5 to 7)). The library tells an
   admin whether the Trash holds items hidden from them
@@ -4042,6 +4052,7 @@ A flat [grid](#a-grid) like the Inbox's, with these differences:
   items, which are hidden." Someone who may not empty the Trash is told none of
   this. The row and the page are as fresh as the grid's last read, and the grid
   reads again when an emptying or a deletion ends ([Empty Trash](#empty-trash)).
+  Built (`grid/view.rs`, `navigation.rs`, `item_states.rs`).
 - **A tile's menu** (5): Open, Details, Copy, Open in Another App…, Open Original in
   Another App… as anywhere, then Restore and, for an admin, Delete Permanently…
   (Delete).
@@ -6242,7 +6253,7 @@ one page, without search.
   that, at [Add a Device](#add-a-device), and is there only while the library on
   this computer is the one shown: this group is that library's.
 
-**Sensitive items** (M3; designed by `design-gnome-selection`, not built;
+**Sensitive items** (built, `preferences.rs` and `application.rs`;
 [selection-sensitive](mockups/gnome/selection-sensitive.png) (6))
 
 - **Show Sensitive Items**, an `AdwSwitchRow`, "On this computer", off in a new
@@ -6324,8 +6335,8 @@ From the system's theme, adwaita-icon-theme 51: `open-menu`, `list-add`,
 `media-playback-pause`, `media-playlist-repeat`, `audio-volume-high`, `-medium`, `-low`
 and `-muted`, `media-view-subtitles`, `view-fullscreen`, `view-restore`, `zoom-in`,
 `zoom-out`, `edit-copy`, `dialog-warning`, `emblem-system`, `phone`, `starred`,
-`non-starred`, for M3's selection `selection-mode`, `edit-select-all` and
-`view-conceal`, for M3's pages `list-drag-handle`, for M3's editor
+`non-starred`, `view-conceal`, for M3's selection `selection-mode` and
+`edit-select-all`, for M3's pages `list-drag-handle`, for M3's editor
 `object-rotate-left`, `object-rotate-right`, `object-flip-horizontal` and
 `object-flip-vertical`, for M3's collections `list-remove`, and for M3's slideshow `media-skip-backward` and
 `media-skip-forward`; each with `-symbolic`. M3's
@@ -6518,6 +6529,12 @@ desktop.
   sees Ctrl and Shift; and `selection-mode-symbolic`, `edit-select-all-symbolic`,
   `list-remove-symbolic`, `sidebar-show-right-symbolic` and `view-conceal-symbolic` are
   in adwaita-icon-theme 51.
+
+- For [marking sensitive](#marking-sensitive) and its switch, not seen: the badge's
+  and the header mark's words as a screen reader says them; the badge over a thumbnail
+  at every tile size (the scratch library's tiles mostly showed their kind's icon); a
+  grant withdrawn from a second paired device (`hoard-dev` withdrew it over the local
+  socket).
 
 - For [pages](#pages), [an item's pages](#an-items-pages) and
   [Add as One Item](#add-as-one-item), none of which is built or seen: a third page

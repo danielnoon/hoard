@@ -2008,7 +2008,8 @@ made. Jobs run oldest first, so a large backfill delays a new item becoming read
 cost](#measured-thumbnail-cost).
 
 **How many pages.** An item holds at most `hoard_api::ITEM_PAGES` pages, pending
-ones counted: 1,000, which can be raised later and not lowered. A request that
+ones counted: 1,000 (owner's choice, 2027-01-01), which can be raised later and not
+lowered. A request that
 would take an item past it changes nothing and answers `too_many_pages` (409). A
 client knows the constant. Built is the commit's refusal ([The
 commit](#the-commit)); no other request adds pages yet.

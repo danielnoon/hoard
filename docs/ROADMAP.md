@@ -350,7 +350,7 @@ Built from `design-gnome-pages`
 [gnome-screens.md](design/gnome-screens.md#pages) and its
 [An item's pages](design/gnome-screens.md#an-items-pages)), approved on 2026-12-28:
 
-- [ ] `page-thumbnails` (medium): the server makes and serves a thumbnail for every
+- [x] `page-thumbnails` (medium): the server makes and serves a thumbnail for every
   page of an item, not the first alone, and holds an item to `hoard_api::ITEM_PAGES`
   pages, answering `too_many_pages` beyond it
   ([server.md](design/server.md#pages)). It makes them, in the background, for the

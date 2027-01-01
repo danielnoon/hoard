@@ -6,12 +6,13 @@
 //! A tag implies its ancestors, which is computed when items are matched
 //! ([`carries_sql`]) and never copied onto items, so a move takes effect at once.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use hoard_api::{
     ErrorCode, ItemId, ItemTagsChange, MatchedRun, SELECTION_IDS, Tag, TagChange, TagChoice, TagId,
-    TagRange, TagRef, TagSuggestion, TagSummary,
+    TagPlace, TagRange, TagRef, TagSuggestion, TagSummary, TagsDelete, TagsInUse, TagsMerge,
+    TagsMove, TakenBy,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
@@ -39,10 +40,20 @@ pub enum Error {
     /// The change is not valid, as the message says.
     Invalid(String),
     /// Another tag has the name or alias, ignoring case.
-    NameTaken,
+    NameTaken(Box<Taken>),
+    /// The tags to delete only if unused are in use.
+    InUse(TagsInUse),
     /// The change needs a capability the caller lacks.
     Forbidden(&'static str),
     Database(rusqlite::Error),
+}
+
+/// Who has a refused name, and the text that was refused.
+#[derive(Debug)]
+pub struct Taken {
+    pub taken_by: TakenBy,
+    /// As the request gave it.
+    pub refused: String,
 }
 
 impl From<InvalidName> for Error {
@@ -63,7 +74,8 @@ impl fmt::Display for Error {
             Error::NotFound => f.write_str("no such tag"),
             Error::NoSuchItem => f.write_str("no such item"),
             Error::Invalid(why) => f.write_str(why),
-            Error::NameTaken => f.write_str("another tag has that name or alias"),
+            Error::NameTaken(_) => f.write_str("another tag has that name or alias"),
+            Error::InUse(_) => f.write_str("the tags are in use"),
             Error::Forbidden(why) => f.write_str(why),
             Error::Database(error) => error.fmt(f),
         }
@@ -74,13 +86,16 @@ impl std::error::Error for Error {}
 
 impl From<Error> for ApiFailure {
     fn from(error: Error) -> Self {
+        let message = error.to_string();
         match error {
-            Error::NotFound | Error::NoSuchItem => {
-                ApiFailure::new(ErrorCode::NotFound, error.to_string())
+            Error::NotFound | Error::NoSuchItem => ApiFailure::new(ErrorCode::NotFound, message),
+            Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, message),
+            Error::NameTaken(taken) => ApiFailure::new(ErrorCode::NameTaken, message)
+                .with_taken(taken.taken_by, taken.refused),
+            Error::InUse(in_use) => {
+                ApiFailure::new(ErrorCode::TagsInUse, message).with_in_use(in_use)
             }
-            Error::Invalid(_) => ApiFailure::new(ErrorCode::InvalidRequest, error.to_string()),
-            Error::NameTaken => ApiFailure::new(ErrorCode::NameTaken, error.to_string()),
-            Error::Forbidden(_) => ApiFailure::new(ErrorCode::Forbidden, error.to_string()),
+            Error::Forbidden(_) => ApiFailure::new(ErrorCode::Forbidden, message),
             Error::Database(error) => error.into(),
         }
     }
@@ -163,17 +178,49 @@ pub fn exists(connection: &Connection, id: TagId) -> rusqlite::Result<bool> {
     )
 }
 
-/// Refuses `folded` when a tag other than `except` has it as a name or alias.
-fn refuse_taken(tx: &Connection, folded: &str, except: Option<TagId>) -> Result<(), Error> {
-    let holder: Option<i64> = tx
-        .query_row(
-            "SELECT tag_id FROM tag_names WHERE folded = ?1",
-            [folded],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match holder {
-        Some(holder) if Some(holder) != except.map(|tag| tag.0) => Err(Error::NameTaken),
+/// The refusal of the text `refused`, which `holder` has as its `name`, an alias when
+/// `alias`.
+fn taken(
+    tx: &Connection,
+    holder: i64,
+    name: String,
+    alias: bool,
+    refused: &str,
+) -> Result<Error, Error> {
+    let holder = TagId(holder);
+    Ok(Error::NameTaken(Box::new(Taken {
+        taken_by: TakenBy {
+            id: holder,
+            name: name_of(tx, holder)?,
+            alias: alias.then_some(name),
+            path: path_of(tx, holder)?,
+        },
+        refused: refused.to_owned(),
+    })))
+}
+
+/// The tag that has `folded` as a name or alias, that name, and whether it is an alias.
+fn holder_of(tx: &Connection, folded: &str) -> rusqlite::Result<Option<(i64, String, bool)>> {
+    tx.query_row(
+        "SELECT tag_id, name, alias FROM tag_names WHERE folded = ?1",
+        [folded],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .optional()
+}
+
+/// Refuses `folded` when a tag other than `except` has it as a name or alias; `given` is
+/// the text as the request gave it.
+fn refuse_taken(
+    tx: &Connection,
+    folded: &str,
+    except: Option<TagId>,
+    given: &str,
+) -> Result<(), Error> {
+    match holder_of(tx, folded)? {
+        Some((holder, name, alias)) if Some(holder) != except.map(|tag| tag.0) => {
+            Err(taken(tx, holder, name, alias, given)?)
+        }
         _ => Ok(()),
     }
 }
@@ -185,13 +232,14 @@ pub fn create(
     parent: Option<TagId>,
     now: i64,
 ) -> Result<TagId, Error> {
+    let given = name;
     let name = valid_name(name)?;
     if let Some(parent) = parent
         && !exists(tx, parent)?
     {
         return Err(Error::Invalid("the parent is no tag".into()));
     }
-    refuse_taken(tx, &fold(&name), None)?;
+    refuse_taken(tx, &fold(&name), None, given)?;
     tx.execute(
         "INSERT INTO tags (parent_id, created_at) VALUES (?1, ?2)",
         params![parent.map(|tag| tag.0), now],
@@ -282,6 +330,34 @@ fn item_counts(
     Ok(counts)
 }
 
+/// How many items carry the tag itself, among those [`item_count`] counts.
+fn own_item_count(connection: &Connection, id: TagId, actor: Actor) -> rusqlite::Result<u64> {
+    let count: i64 = connection
+        .prepare_cached(
+            "SELECT count(*) FROM item_tags JOIN items ON items.id = item_tags.item_id \
+             WHERE item_tags.tag_id = ?1 \
+               AND items.trashed_at IS NULL AND items.processing = 0 \
+               AND (?2 OR NOT items.sensitive)",
+        )?
+        .query_row(params![id.0, actor.sees_sensitive], |row| row.get(0))?;
+    Ok(u64::try_from(count).unwrap_or(0))
+}
+
+/// How many tags are directly beneath each of `ids`; one with none is left out.
+fn child_counts(connection: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, u64>> {
+    let list = serde_json::to_string(ids).expect("a list of integers is JSON");
+    connection
+        .prepare_cached(
+            "SELECT parent_id, count(*) FROM tags \
+             WHERE parent_id IN (SELECT value FROM json_each(?1)) GROUP BY parent_id",
+        )?
+        .query_map([list], |row| {
+            let count: i64 = row.get(1)?;
+            Ok((row.get(0)?, u64::try_from(count).unwrap_or(0)))
+        })?
+        .collect()
+}
+
 fn name_of(connection: &Connection, id: TagId) -> rusqlite::Result<String> {
     connection.query_row(
         "SELECT name FROM tag_names WHERE tag_id = ?1 AND alias = 0",
@@ -293,7 +369,7 @@ fn name_of(connection: &Connection, id: TagId) -> rusqlite::Result<String> {
 /// The tag's ancestors from the root, nearest last; empty at the root.
 fn path_of(connection: &Connection, id: TagId) -> rusqlite::Result<Vec<TagRef>> {
     connection
-        .prepare(
+        .prepare_cached(
             "WITH RECURSIVE up(id, parent_id, depth) AS ( \
                  SELECT id, parent_id, 0 FROM tags WHERE id = ?1 \
                  UNION ALL SELECT tags.id, tags.parent_id, up.depth + 1 \
@@ -329,6 +405,16 @@ pub fn find(connection: &Connection, id: TagId, actor: Actor) -> Result<Option<T
         parent: parent.map(TagId),
         path,
         item_count: item_count(connection, id, actor)?,
+        own_item_count: own_item_count(connection, id, actor)?,
+        in_use: connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM item_tags WHERE tag_id = ?1)",
+            [id.0],
+            |row| row.get(0),
+        )?,
+        child_count: child_counts(connection, &[id.0])?
+            .get(&id.0)
+            .copied()
+            .unwrap_or(0),
     }))
 }
 
@@ -354,9 +440,7 @@ pub fn children(
     request: &ChildrenRequest,
     actor: Actor,
 ) -> Result<TagRange, Error> {
-    if request.limit == 0 || request.limit > MAX_LIMIT {
-        return Err(Error::Invalid(format!("limit is from 1 to {MAX_LIMIT}")));
-    }
+    check_limit(request.limit)?;
     let parent = request.parent.map(|tag| tag.0);
     if let Some(parent) = request.parent
         && !exists(connection, parent)?
@@ -389,26 +473,90 @@ pub fn children(
             |row| Ok((TagId(row.get(0)?), row.get::<_, String>(1)?)),
         )?
         .collect::<Result<Vec<_>, _>>()?;
-    let counts = item_counts(
-        connection,
-        &rows.iter().map(|(id, _)| id.0).collect::<Vec<_>>(),
-        actor,
-    )?;
-    let mut tags = Vec::with_capacity(rows.len());
-    for (id, name) in rows {
-        tags.push(TagSummary {
-            id,
-            name,
-            aliases: aliases(connection, id)?,
-            item_count: counts[&id.0],
-        });
-    }
     Ok(TagRange {
         total: u64::try_from(total).unwrap_or(0),
         offset: request.offset,
         until,
+        tags: summaries(connection, rows, actor)?,
+    })
+}
+
+/// The tags of a list, with neither path nor matched alias, in the order given.
+fn summaries(
+    connection: &Connection,
+    rows: Vec<(TagId, String)>,
+    actor: Actor,
+) -> rusqlite::Result<Vec<TagSummary>> {
+    let ids: Vec<i64> = rows.iter().map(|(id, _)| id.0).collect();
+    let counts = item_counts(connection, &ids, actor)?;
+    let children = child_counts(connection, &ids)?;
+    rows.into_iter()
+        .map(|(id, name)| {
+            Ok(TagSummary {
+                id,
+                name,
+                aliases: aliases(connection, id)?,
+                item_count: counts[&id.0],
+                child_count: children.get(&id.0).copied().unwrap_or(0),
+                path: Vec::new(),
+                alias: None,
+            })
+        })
+        .collect()
+}
+
+/// A range of the tags, anywhere in the tree, with a name or alias that matches `text`
+/// as [`suggestions`] match it, ordered by folded name and then ID, each with its path,
+/// and the best alias that matched when the name did not. The snapshot is as
+/// [`children`]'s, over the matches. Blank text, and marks alone, is an empty range.
+///
+/// Run it inside one read transaction, as `Database::read` does.
+pub fn text_range(
+    connection: &Connection,
+    text: &str,
+    offset: u32,
+    limit: u32,
+    until: Option<i64>,
+    actor: Actor,
+) -> Result<TagRange, Error> {
+    check_limit(limit)?;
+    let found = match typed(text)? {
+        Some(typed) => matches(connection, &typed)?,
+        None => BTreeMap::new(),
+    };
+    // The IDs are the map's keys, in order.
+    let until = until.or_else(|| found.keys().next_back().copied());
+    let mut found: Vec<(i64, Match)> = found
+        .into_iter()
+        .filter(|(id, _)| until.is_some_and(|until| *id <= until))
+        .collect();
+    found.sort_by(|a, b| (&a.1.canonical, a.0).cmp(&(&b.1.canonical, b.0)));
+    let total = found.len() as u64;
+    let mut rows = Vec::new();
+    let mut aliases = Vec::new();
+    for (id, found) in found.into_iter().skip(offset as usize).take(limit as usize) {
+        let id = TagId(id);
+        rows.push((id, name_of(connection, id)?));
+        aliases.push((!found.by_name).then_some(found.shown));
+    }
+    let mut tags = summaries(connection, rows, actor)?;
+    for (tag, alias) in tags.iter_mut().zip(aliases) {
+        tag.path = path_of(connection, tag.id)?;
+        tag.alias = alias;
+    }
+    Ok(TagRange {
+        total,
+        offset,
+        until,
         tags,
     })
+}
+
+fn check_limit(limit: u32) -> Result<(), Error> {
+    if limit == 0 || limit > MAX_LIMIT {
+        return Err(Error::Invalid(format!("limit is from 1 to {MAX_LIMIT}")));
+    }
+    Ok(())
 }
 
 /// How well a name or alias matches the typed text; the lesser is the better. Compared as
@@ -499,6 +647,81 @@ fn run(start: usize, end: usize) -> MatchedRun {
     }
 }
 
+/// The text typed, as matching reads it: folded, and that without its accents.
+struct Typed {
+    folded: String,
+    base: String,
+}
+
+/// `text` as matching reads it; `None` for blank text and marks alone, which match
+/// nothing.
+fn typed(text: &str) -> Result<Option<Typed>, Error> {
+    if text.trim().chars().count() > MAX_NAME_CHARS {
+        return Err(Error::Invalid(format!(
+            "text is at most {MAX_NAME_CHARS} characters"
+        )));
+    }
+    let folded = loose(&fold(text));
+    let base = base(&folded).into_owned();
+    Ok((!base.is_empty()).then_some(Typed { folded, base }))
+}
+
+/// How one tag matches the text.
+struct Match {
+    /// Its folded name.
+    canonical: String,
+    /// Its best row: the rank, the name or alias, and whether it is an alias.
+    rank: Rank,
+    shown: String,
+    alias: bool,
+    /// Whether its name matched, whatever its best row is.
+    by_name: bool,
+}
+
+/// The tags whose name or an alias, or any word in one, starts with the text, ignoring
+/// case and accents, by ID: what suggestions and a text range both match.
+fn matches(connection: &Connection, typed: &Typed) -> rusqlite::Result<BTreeMap<i64, Match>> {
+    let mut best: BTreeMap<i64, Match> = BTreeMap::new();
+    let mut statement = connection.prepare_cached(
+        "SELECT names.tag_id, names.folded, names.name, names.alias, canonical.folded \
+         FROM tag_names AS names \
+         JOIN tag_names AS canonical ON canonical.tag_id = names.tag_id AND canonical.alias = 0 \
+         WHERE instr(hoard_base(names.folded), ?1) > 0",
+    )?;
+    let rows = statement.query_map([&typed.base], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, bool>(3)?,
+            row.get::<_, String>(4)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, folded, name, alias, canonical) = row?;
+        let folded = loose(&folded);
+        let Some((later, unaccented)) = word_match(&folded, &typed.base, &typed.folded) else {
+            continue;
+        };
+        let exact = !alias && base(&folded) == typed.base;
+        let rank = (!exact, later, alias, unaccented);
+        let found = best.entry(id).or_insert_with(|| Match {
+            canonical,
+            rank,
+            shown: name.clone(),
+            alias,
+            by_name: false,
+        });
+        found.by_name |= !alias;
+        if rank < found.rank {
+            found.rank = rank;
+            found.shown = name;
+            found.alias = alias;
+        }
+    }
+    Ok(best)
+}
+
 /// The tags whose name or an alias, or any word in one, starts with `text`, ignoring case
 /// and accents, best first: an exact name, then a name or alias starting with the text,
 /// then one with a later word that does, a name before an alias at each, and at each of
@@ -516,53 +739,12 @@ pub fn suggestions(
             "limit is from 1 to {MAX_SUGGESTIONS}"
         )));
     }
-    if text.trim().chars().count() > MAX_NAME_CHARS {
-        return Err(Error::Invalid(format!(
-            "text is at most {MAX_NAME_CHARS} characters"
-        )));
-    }
-    let folded_text = loose(&fold(text));
-    let base_text = base(&folded_text).into_owned();
-    if base_text.is_empty() {
+    let Some(typed) = typed(text)? else {
         return Ok(Vec::new());
-    }
-    // Per tag, its folded name and its best row: rank, the name or alias, and whether it
-    // is an alias.
-    let mut best: std::collections::BTreeMap<i64, (String, Rank, String, bool)> =
-        std::collections::BTreeMap::new();
-    let mut statement = connection.prepare_cached(
-        "SELECT names.tag_id, names.folded, names.name, names.alias, canonical.folded \
-         FROM tag_names AS names \
-         JOIN tag_names AS canonical ON canonical.tag_id = names.tag_id AND canonical.alias = 0 \
-         WHERE instr(hoard_base(names.folded), ?1) > 0",
-    )?;
-    let rows = statement.query_map([&base_text], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, bool>(3)?,
-            row.get::<_, String>(4)?,
-        ))
-    })?;
-    for row in rows {
-        let (id, folded, name, alias, canonical) = row?;
-        let folded = loose(&folded);
-        let Some((later, unaccented)) = word_match(&folded, &base_text, &folded_text) else {
-            continue;
-        };
-        let exact = !alias && base(&folded) == base_text;
-        let rank = (!exact, later, alias, unaccented);
-        match best.get(&id) {
-            Some((_, current, _, _)) if *current <= rank => {}
-            _ => {
-                best.insert(id, (canonical, rank, name, alias));
-            }
-        }
-    }
-    let mut ranked: Vec<(i64, String, Rank, String, bool)> = best
+    };
+    let mut ranked: Vec<(i64, String, Rank, String, bool)> = matches(connection, &typed)?
         .into_iter()
-        .map(|(id, (canonical, rank, name, alias))| (id, canonical, rank, name, alias))
+        .map(|(id, found)| (id, found.canonical, found.rank, found.shown, found.alias))
         .collect();
     // Ties on the match go to the tag carrying more items itself, counted from its own
     // pairs by key (no read of `items`: the Trash, readiness and sensitivity are not
@@ -630,7 +812,7 @@ pub fn suggestions(
             alias: alias.then(|| shown.clone()),
             parent,
             item_count,
-            matched: matched_run(&shown, &base_text),
+            matched: matched_run(&shown, &typed.base),
         });
     }
     Ok(answer)
@@ -658,10 +840,10 @@ pub fn change(tx: &Transaction<'_>, id: TagId, change: &TagChange) -> Result<boo
     if let Some(new_name) = &change.name {
         rename(tx, id, new_name)?;
     }
-    for alias in &change.add_aliases {
-        let alias = valid_name(alias)?;
+    for given in &change.add_aliases {
+        let alias = valid_name(given)?;
         let folded = fold(&alias);
-        refuse_taken(tx, &folded, Some(id))?;
+        refuse_taken(tx, &folded, Some(id), given)?;
         tx.execute(
             "INSERT INTO tag_names (folded, name, tag_id, alias) VALUES (?1, ?2, ?3, 1) \
              ON CONFLICT (folded) DO NOTHING",
@@ -697,17 +879,12 @@ pub fn change(tx: &Transaction<'_>, id: TagId, change: &TagChange) -> Result<boo
 fn rename(tx: &Transaction<'_>, id: TagId, new_name: &str) -> Result<(), Error> {
     let name = valid_name(new_name)?;
     let folded = fold(&name);
-    let holder: Option<(i64, bool)> = tx
-        .query_row(
-            "SELECT tag_id, alias FROM tag_names WHERE folded = ?1",
-            [&folded],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    match holder {
-        Some((holder, _)) if holder != id.0 => Err(Error::NameTaken),
+    match holder_of(tx, &folded)? {
+        Some((holder, held, alias)) if holder != id.0 => {
+            Err(taken(tx, holder, held, alias, new_name)?)
+        }
         // One of its own aliases: the alias becomes the name, and the old name goes.
-        Some((_, true)) => {
+        Some((_, _, true)) => {
             tx.execute(
                 "DELETE FROM tag_names WHERE tag_id = ?1 AND alias = 0",
                 [id.0],
@@ -719,7 +896,7 @@ fn rename(tx: &Transaction<'_>, id: TagId, new_name: &str) -> Result<(), Error> 
             Ok(())
         }
         // Its own name, perhaps in another case.
-        Some((_, false)) => {
+        Some((_, _, false)) => {
             tx.execute(
                 "UPDATE tag_names SET name = ?2 WHERE folded = ?1",
                 params![folded, name],
@@ -736,24 +913,315 @@ fn rename(tx: &Transaction<'_>, id: TagId, new_name: &str) -> Result<(), Error> 
     }
 }
 
-/// Deletes the tag: its children go to its parent, or the root, and it is removed from
-/// every item. Items' changed dates stay.
-pub fn delete(tx: &Transaction<'_>, id: TagId) -> Result<(), Error> {
-    let parent: Option<Option<i64>> = tx
-        .query_row("SELECT parent_id FROM tags WHERE id = ?1", [id.0], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    let Some(parent) = parent else {
-        return Err(Error::NotFound);
+/// The parent of every tag.
+type Tree = HashMap<i64, Option<i64>>;
+
+fn tree(connection: &Connection) -> rusqlite::Result<Tree> {
+    connection
+        .prepare_cached("SELECT id, parent_id FROM tags")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
+}
+
+/// The nearest ancestor of `id` that is not among `named`, or `None` for the root. What
+/// it finds of the ancestors it passes is kept in `found`, so that a long chain is walked
+/// once.
+fn surviving(tree: &Tree, named: &HashSet<i64>, found: &mut Tree, id: i64) -> Option<i64> {
+    let mut passed = vec![id];
+    let mut next = tree[&id];
+    while let Some(at) = next.filter(|at| named.contains(at)) {
+        if let Some(known) = found.get(&at) {
+            next = *known;
+            break;
+        }
+        passed.push(at);
+        next = tree[&at];
+    }
+    found.extend(passed.into_iter().map(|at| (at, next)));
+    next
+}
+
+/// Whether an ancestor of `id` is among `named`; `found` as for [`surviving`].
+fn beneath_named(
+    tree: &Tree,
+    named: &HashSet<i64>,
+    found: &mut HashMap<i64, bool>,
+    id: i64,
+) -> bool {
+    let mut passed = vec![id];
+    let mut next = tree[&id];
+    let beneath = loop {
+        let Some(at) = next else { break false };
+        if named.contains(&at) {
+            break true;
+        }
+        if let Some(known) = found.get(&at) {
+            break *known;
+        }
+        passed.push(at);
+        next = tree[&at];
     };
-    tx.execute(
-        "UPDATE tags SET parent_id = ?2 WHERE parent_id = ?1",
-        params![id.0, parent],
-    )?;
-    // The tag's names and its item pairs go with it.
-    tx.execute("DELETE FROM tags WHERE id = ?1", [id.0])?;
+    found.extend(passed.into_iter().map(|at| (at, beneath)));
+    beneath
+}
+
+fn check_count(count: usize) -> Result<(), Error> {
+    if count > SELECTION_IDS {
+        return Err(Error::Invalid(format!("at most {SELECTION_IDS} tags")));
+    }
     Ok(())
+}
+
+/// Carries out a move of several tags, or the `restore` of one, all or none; answers
+/// where each tag was whose parent changed. The caller's transaction makes it all or none.
+pub fn arrange(tx: &Transaction<'_>, request: &TagsMove) -> Result<Vec<TagPlace>, Error> {
+    let tree;
+    let mut changes: Vec<(i64, Option<i64>)> = Vec::new();
+    match request {
+        TagsMove {
+            tags: Some(tags),
+            parent: Some(parent),
+            restore: None,
+        } => {
+            check_count(tags.len())?;
+            tree = self::tree(tx)?;
+            let parent = parent.map(|tag| tag.0);
+            let mut named = HashSet::new();
+            let ordered: Vec<i64> = tags
+                .iter()
+                .map(|tag| tag.0)
+                .filter(|id| named.insert(*id))
+                .collect();
+            if ordered
+                .iter()
+                .chain(&parent)
+                .any(|id| !tree.contains_key(id))
+            {
+                return Err(Error::NotFound);
+            }
+            let mut found = HashMap::new();
+            changes.extend(
+                ordered
+                    .into_iter()
+                    .filter(|id| !beneath_named(&tree, &named, &mut found, *id))
+                    .filter(|id| tree[id] != parent)
+                    .map(|id| (id, parent)),
+            );
+        }
+        TagsMove {
+            tags: None,
+            parent: None,
+            restore: Some(places),
+        } => {
+            check_count(places.len())?;
+            let mut named = HashSet::new();
+            if !places.iter().all(|place| named.insert(place.id)) {
+                return Err(Error::Invalid("a tag is named twice in `restore`".into()));
+            }
+            tree = self::tree(tx)?;
+            for place in places {
+                let parent = place.parent.map(|tag| tag.0);
+                if !tree.contains_key(&place.id.0)
+                    || parent.is_some_and(|parent| !tree.contains_key(&parent))
+                {
+                    return Err(Error::NotFound);
+                }
+                if tree[&place.id.0] != parent {
+                    changes.push((place.id.0, parent));
+                }
+            }
+        }
+        _ => {
+            return Err(Error::Invalid(
+                "either `tags` and `parent`, or `restore` alone".into(),
+            ));
+        }
+    }
+
+    // Only a changed parent can close a circle, in the tree as the whole request leaves
+    // it. Those found to reach the root are not walked again.
+    let new: Tree = changes.iter().copied().collect();
+    let mut clear = HashSet::new();
+    for (id, _) in &changes {
+        let mut walked = HashSet::new();
+        let mut next = Some(*id);
+        while let Some(at) = next.filter(|at| !clear.contains(at)) {
+            if !walked.insert(at) {
+                return Err(Error::Invalid(
+                    "a tag cannot be moved under itself or a tag beneath it".into(),
+                ));
+            }
+            next = *new.get(&at).unwrap_or_else(|| &tree[&at]);
+        }
+        clear.extend(walked);
+    }
+
+    let mut put = tx.prepare("UPDATE tags SET parent_id = ?2 WHERE id = ?1")?;
+    let mut was = Vec::with_capacity(changes.len());
+    for (id, parent) in changes {
+        put.execute(params![id, parent])?;
+        was.push(TagPlace {
+            id: TagId(id),
+            parent: tree[&id].map(TagId),
+        });
+    }
+    Ok(was)
+}
+
+/// Merges each tag named into `into`, in one write. An item that carries one, seen by the
+/// caller or not, carries `into` instead: its pair with `into` stays when it has one, and
+/// is otherwise the earliest of those merged. The names of the tags merged become aliases
+/// of `into`, so that a query that uses one finds what `into` does, and their children its
+/// children. Answers the items whose pairs changed, or `None` when no tag is named.
+pub fn merge(
+    tx: &Transaction<'_>,
+    request: &TagsMerge,
+    actor: Actor,
+) -> Result<Option<Changed>, Error> {
+    check_count(request.tags.len())?;
+    let tree = tree(tx)?;
+    let into = request.into.0;
+    let named: HashSet<i64> = request.tags.iter().map(|tag| tag.0).collect();
+    if named.iter().chain([&into]).any(|id| !tree.contains_key(id)) {
+        return Err(Error::NotFound);
+    }
+    if named.contains(&into) || beneath_named(&tree, &named, &mut HashMap::new(), into) {
+        return Err(Error::Invalid(
+            "a tag cannot be merged into itself or a tag beneath it".into(),
+        ));
+    }
+    if named.is_empty() {
+        return Ok(None);
+    }
+
+    let list = serde_json::to_string(&named).expect("a set of integers is JSON");
+    let carrying = Resolved {
+        condition: "items.id IN (SELECT item_id FROM item_tags \
+                    WHERE tag_id IN (SELECT value FROM json_each(?1)))"
+            .into(),
+        parameters: vec![list.clone().into()],
+    };
+    let edited = Edited::of(tx, carrying, actor, 0, |_| "TRUE".into())?;
+    // The first pair written for an item is the one it keeps. They go item by item, as the
+    // index of pairs by item has them: by date alone, 100,000 took 2 s longer.
+    tx.execute(
+        "INSERT INTO item_tags (tag_id, item_id, added_at, added_by) \
+         SELECT ?2, item_id, added_at, added_by FROM item_tags \
+         WHERE tag_id IN (SELECT value FROM json_each(?1)) \
+         ORDER BY item_id, added_at, tag_id \
+         ON CONFLICT DO NOTHING",
+        params![list, into],
+    )?;
+    tx.execute(
+        "UPDATE tag_names SET tag_id = ?2, alias = 1 \
+         WHERE tag_id IN (SELECT value FROM json_each(?1))",
+        params![list, into],
+    )?;
+    // The tags merged are among the children moved, so that none is left holding another,
+    // which `tags.parent_id` would not let go.
+    tx.execute(
+        "UPDATE tags SET parent_id = ?2 \
+         WHERE parent_id IN (SELECT value FROM json_each(?1))",
+        params![list, into],
+    )?;
+    // What is left of their pairs goes with them.
+    tx.execute(
+        "DELETE FROM tags WHERE id IN (SELECT value FROM json_each(?1))",
+        [list],
+    )?;
+    Ok(Some(edited.changed(|_| String::new())?))
+}
+
+/// Deletes each tag named, in one write: it is removed from every item, and its children
+/// go to its nearest ancestor that is not deleted, or the root. Items' changed dates
+/// stay. An ID that is no tag is passed over. Answers the items that lost a tag, none of
+/// them written, or `None` when no tag was deleted.
+pub fn delete_many(
+    tx: &Transaction<'_>,
+    request: &TagsDelete,
+    actor: Actor,
+) -> Result<Option<Changed>, Error> {
+    check_count(request.tags.len())?;
+    let tree = tree(tx)?;
+    let mut named = HashSet::new();
+    let ordered: Vec<i64> = request
+        .tags
+        .iter()
+        .map(|tag| tag.0)
+        .filter(|id| tree.contains_key(id) && named.insert(*id))
+        .collect();
+    if ordered.is_empty() {
+        return Ok(None);
+    }
+
+    let list = serde_json::to_string(&ordered).expect("a list of integers is JSON");
+    let mut carried = tx.prepare(
+        "SELECT id, inbox, sensitive, trashed_at, processing FROM items WHERE id IN \
+             (SELECT item_id FROM item_tags \
+              WHERE tag_id IN (SELECT value FROM json_each(?1)))",
+    )?;
+    let carried = carried
+        .query_map([list], |row| {
+            let state = items::State {
+                inbox: row.get(1)?,
+                sensitive: row.get(2)?,
+                trashed_at: row.get(3)?,
+                processing: row.get(4)?,
+            };
+            Ok((ItemId::from_bytes(row.get(0)?), state))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if request.if_unused {
+        let children = tree
+            .iter()
+            .filter(|(id, parent)| {
+                !named.contains(id) && parent.is_some_and(|parent| named.contains(&parent))
+            })
+            .count() as u64;
+        if children > 0 || !carried.is_empty() {
+            let items = carried
+                .iter()
+                .filter(|(_, state)| {
+                    state.trashed_at.is_none()
+                        && !state.processing
+                        && (actor.sees_sensitive || !state.sensitive)
+                })
+                .count();
+            return Err(Error::InUse(TagsInUse {
+                items: items as u64,
+                more: items < carried.len(),
+                children,
+            }));
+        }
+    }
+
+    // No named tag is left holding another, which `tags.parent_id` would not let go.
+    let mut lift = tx.prepare("UPDATE tags SET parent_id = ?2 WHERE parent_id = ?1")?;
+    let mut found = Tree::new();
+    for id in &ordered {
+        lift.execute(params![id, surviving(&tree, &named, &mut found, *id)])?;
+    }
+    // A tag's names and its item pairs go with it.
+    let mut delete = tx.prepare("DELETE FROM tags WHERE id = ?1")?;
+    for id in &ordered {
+        delete.execute([id])?;
+    }
+
+    let mut changed = Changed::new(0);
+    for (item, state) in &carried {
+        changed.add(*item, state, state);
+    }
+    Ok(Some(changed))
+}
+
+/// Deletes the tag as [`delete_many`] does; no such tag is `NotFound`.
+pub fn delete(tx: &Transaction<'_>, id: TagId, actor: Actor) -> Result<Changed, Error> {
+    let request = TagsDelete {
+        tags: vec![id],
+        if_unused: false,
+    };
+    delete_many(tx, &request, actor)?.ok_or(Error::NotFound)
 }
 
 /// The tags an item carries itself, ordered by lowercase name.
@@ -1101,7 +1569,7 @@ mod tests {
         let long = "x".repeat(MAX_NAME_CHARS + 1);
         let gone = tag(&mut db, "Gone", None);
         let tx = db.transaction().unwrap();
-        delete(&tx, gone).unwrap();
+        delete(&tx, gone, SEES).unwrap();
         tx.commit().unwrap();
         let keywords = ["Dogs", "  ", &long, "Ca\tts", "Gone", "Cats|", "cats"];
         assert_eq!(add_keywords(&mut db, a, &keywords), 1);
@@ -1178,6 +1646,123 @@ mod tests {
     }
 
     #[test]
+    fn the_surviving_ancestor_is_the_nearest_one_not_named() {
+        let tree = Tree::from([
+            (1, None),
+            (2, Some(1)),
+            (3, Some(2)),
+            (4, Some(3)),
+            (5, None),
+            (6, Some(5)),
+        ]);
+        let named = HashSet::from([2, 3, 5]);
+        let mut found = Tree::new();
+        for (id, survivor) in [
+            (4, Some(1)),
+            (3, Some(1)),
+            (2, Some(1)),
+            (6, None),
+            (5, None),
+        ] {
+            assert_eq!(surviving(&tree, &named, &mut found, id), survivor, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_restore_swaps_two_tags() {
+        let mut db = new_database();
+        let a = tag(&mut db, "A", None);
+        let b = tag(&mut db, "B", Some(a));
+        let tx = db.transaction().unwrap();
+        let place = |id, parent| TagPlace { id, parent };
+        let swap = TagsMove {
+            restore: Some(vec![place(a, Some(b)), place(b, None)]),
+            ..TagsMove::default()
+        };
+        assert_eq!(
+            arrange(&tx, &swap).unwrap(),
+            [place(a, None), place(b, Some(a))]
+        );
+        tx.commit().unwrap();
+        assert_eq!(find(&db, a, SEES).unwrap().unwrap().parent, Some(b));
+        assert_eq!(find(&db, b, SEES).unwrap().unwrap().parent, None);
+    }
+
+    #[test]
+    fn a_merge_keeps_the_pair_there_is_or_the_earliest_and_the_lower_tags_of_a_tie() {
+        let mut db = new_database();
+        let into = tag(&mut db, "into", None);
+        let a = tag(&mut db, "a", None);
+        let b = tag(&mut db, "b", Some(a));
+        let had = item(&mut db, 1);
+        let earliest = item(&mut db, 2);
+        let tie = item(&mut db, 3);
+        for (item, tag, at, by) in [
+            (had, into, 9, None),
+            (had, a, 1, Some(1)),
+            (earliest, a, 5, None),
+            (earliest, b, 4, Some(1)),
+            (tie, b, 7, None),
+            (tie, a, 7, Some(1)),
+        ] {
+            db.execute(
+                "INSERT INTO item_tags (item_id, tag_id, added_at, added_by) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![item.as_bytes().as_slice(), tag.0, at, by],
+            )
+            .unwrap();
+        }
+
+        let tx = db.transaction().unwrap();
+        let request = TagsMerge {
+            tags: vec![b, a],
+            into,
+        };
+        let changed = merge(&tx, &request, BLIND).unwrap().unwrap();
+        tx.commit().unwrap();
+        assert_eq!(changed.count, 3);
+        for (item, expected) in [
+            (had, (9, None)),
+            (earliest, (4, Some(1))),
+            (tie, (7, Some(1))),
+        ] {
+            let pair: (i64, i64, Option<i64>) = db
+                .query_row(
+                    "SELECT tag_id, added_at, added_by FROM item_tags WHERE item_id = ?1",
+                    [item.as_bytes().as_slice()],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(pair, (into.0, expected.0, expected.1));
+        }
+        let left: i64 = db
+            .query_row("SELECT count(*) FROM item_tags", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 3);
+    }
+
+    #[test]
+    fn a_text_range_gives_no_alias_to_a_tag_whose_name_matches() {
+        let mut db = new_database();
+        let big = tag(&mut db, "Big cat", None);
+        let dog = tag(&mut db, "Dog", None);
+        for (id, aliases) in [(big, vec!["cat"]), (dog, vec!["big catfish", "catnip"])] {
+            let change = TagChange {
+                add_aliases: aliases.into_iter().map(String::from).collect(),
+                ..TagChange::default()
+            };
+            patch(&mut db, id, &change).unwrap();
+        }
+        let range = text_range(&db, "cat", 0, 10, None, SEES).unwrap();
+        let found: Vec<_> = range
+            .tags
+            .iter()
+            .map(|tag| (tag.id, tag.alias.as_deref()))
+            .collect();
+        assert_eq!(found, [(big, None), (dog, Some("catnip"))]);
+    }
+
+    #[test]
     fn names_and_aliases_share_one_namespace_compared_without_case() {
         let mut db = new_database();
         let cats = tag(&mut db, "Cats", None);
@@ -1196,7 +1781,7 @@ mod tests {
         let tx = db.transaction().unwrap();
         for taken in ["CATS", "felines", " cats "] {
             let result = create(&tx, taken, None, 1);
-            assert!(matches!(result, Err(Error::NameTaken)), "{taken}");
+            assert!(matches!(result, Err(Error::NameTaken(_))), "{taken}");
         }
         tx.rollback().unwrap();
         let dogs = tag(&mut db, "Dogs", None);
@@ -1212,7 +1797,7 @@ mod tests {
         ] {
             assert!(matches!(
                 patch(&mut db, dogs, &change),
-                Err(Error::NameTaken)
+                Err(Error::NameTaken(_))
             ));
         }
     }
@@ -1348,7 +1933,7 @@ mod tests {
                 ..TagChange::default()
             },
         );
-        assert!(matches!(result, Err(Error::NameTaken)));
+        assert!(matches!(result, Err(Error::NameTaken(_))));
         assert_eq!(find(&db, cats, SEES).unwrap().unwrap().name, "Felines");
     }
 
@@ -1391,7 +1976,7 @@ mod tests {
         tagged(&mut db, x, &[b, c]);
         db.execute("UPDATE items SET changed_at = 5", []).unwrap();
         let tx = db.transaction().unwrap();
-        delete(&tx, b).unwrap();
+        delete(&tx, b, SEES).unwrap();
         tx.commit().unwrap();
         assert!(find(&db, b, SEES).unwrap().is_none());
         for child in [c, d] {
@@ -1412,11 +1997,11 @@ mod tests {
         assert_eq!(changed, 5);
         // A root tag's children go to the root.
         let tx = db.transaction().unwrap();
-        delete(&tx, a).unwrap();
+        delete(&tx, a, SEES).unwrap();
         tx.commit().unwrap();
         assert_eq!(find(&db, c, SEES).unwrap().unwrap().parent, None);
         let tx = db.transaction().unwrap();
-        assert!(matches!(delete(&tx, a), Err(Error::NotFound)));
+        assert!(matches!(delete(&tx, a, SEES), Err(Error::NotFound)));
     }
 
     #[test]
@@ -1424,7 +2009,7 @@ mod tests {
         let mut db = new_database();
         let a = tag(&mut db, "A", None);
         let tx = db.transaction().unwrap();
-        delete(&tx, a).unwrap();
+        delete(&tx, a, SEES).unwrap();
         tx.commit().unwrap();
         let b = tag(&mut db, "B", None);
         assert!(b > a);

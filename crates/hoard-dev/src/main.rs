@@ -20,7 +20,8 @@ use hoard_api::{
     FieldChange, FieldId, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange,
     ItemTagsChange, ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role,
     SearchQuery, SearchScope, SelectionChange, ServerEvent, SmartQuery, Sort, SummaryRequest,
-    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsQuery, UserChange,
+    TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsQuery,
+    UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -207,6 +208,9 @@ enum Command {
     Tags {
         #[arg(long)]
         parent: Option<i64>,
+        /// The tags anywhere whose name or alias matches the text.
+        #[arg(long)]
+        text: Option<String>,
         #[arg(long, default_value_t = 0)]
         offset: u32,
         #[arg(long, default_value_t = 100)]
@@ -236,6 +240,27 @@ enum Command {
     },
     TagDelete {
         id: i64,
+    },
+    /// Moves several tags, or puts them back; BODY is a `TagsMove` as JSON, for example
+    /// '{"tags":[3,4],"parent":null}'.
+    TagsMove {
+        body: String,
+    },
+    /// Merges tags into another, for good.
+    TagsMerge {
+        /// The tag they are merged into.
+        #[arg(long)]
+        into: i64,
+        #[arg(required = true)]
+        ids: Vec<i64>,
+    },
+    /// Deletes several tags.
+    TagsDelete {
+        /// Delete nothing when one is in use.
+        #[arg(long)]
+        if_unused: bool,
+        #[arg(required = true)]
+        ids: Vec<i64>,
     },
     /// A range of the items carrying a tag itself.
     TagItems {
@@ -821,6 +846,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
         ),
         Command::Tags {
             parent,
+            text,
             offset,
             limit,
             until,
@@ -828,6 +854,7 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             &client
                 .tags(TagsQuery {
                     parent: parent.map(TagId),
+                    text,
                     offset,
                     limit,
                     until,
@@ -853,6 +880,21 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             value(&client.change_tag(TagId(id), change).await?)
         }
         Command::TagDelete { id } => done(client.delete_tag(TagId(id)).await),
+        Command::TagsMove { body } => {
+            let request: TagsMove = json_arg(&body)?;
+            value(&client.move_tags(request).await?)
+        }
+        Command::TagsMerge { into, ids } => {
+            let request = TagsMerge {
+                tags: ids.into_iter().map(TagId).collect(),
+                into: TagId(into),
+            };
+            value(&client.merge_tags(request).await?)
+        }
+        Command::TagsDelete { if_unused, ids } => {
+            let tags = ids.into_iter().map(TagId).collect();
+            done(client.delete_tags(TagsDelete { tags, if_unused }).await)
+        }
         Command::TagItems {
             id,
             offset,

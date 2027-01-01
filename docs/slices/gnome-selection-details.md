@@ -121,8 +121,8 @@ Everything is in `crates/hoard-gnome`; the core has what this needs (`summarise_
 
 ## State
 
-Waiting for the owner's approval.
+Approved by the owner, 2027-01-01. The orchestrator shows the owner the development copy before the slice is closed.
 
 ## Next step
 
-The owner's approval, then step 1.
+Step 1.

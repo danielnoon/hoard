@@ -13,21 +13,21 @@
 
 ## Goal
 
-A person who may triage can mark an item or a selection sensitive or not, is asked first when they will not
-see it again, sees which items are marked, turns sensitive items on for this computer in Preferences, and an
+A person who may triage and sees sensitive items on this computer can mark an item or a selection sensitive
+or not, sees which items are marked, turns sensitive items on for this computer in Preferences, and an
 admin is told of a Trash that holds only what they do not see, and can empty it.
 
 ## Acceptance checks
 
 Tests:
 
-- [ ] What a tile, a selection and the viewer offer, for each run (Inbox, Trash, elsewhere), role, sight
-      (sees; granted and turned off; not granted) and what is known of the items (sensitive, not, mixed or unknown).
+- [ ] What a tile, a selection and the viewer offer, for each run (Inbox, Trash, elsewhere), role, whether
+      sensitive items show here, and what is known of the items (sensitive, not, mixed or unknown).
 - [ ] Every toast, question and failure of the design for 1 item (with a name and with none) and for 12:
-      text, button, whether it stays; no toast after a mark that was asked about; the two bodies by sight;
-      the `BeyondUndo` questions for someone who sees them, and only its own question for someone who does not.
-- [ ] A mark that hides dims the tile, or the selection's, in every run but the Trash's; one that does not
-      hide, and an unmark, dim nothing and are kept nowhere as leaving.
+      text, button, whether it stays; the `BeyondUndo` questions; which question a selection asks, `TooMany` first.
+- [ ] A mark and an unmark dim nothing and are kept nowhere as leaving.
+- [ ] When sensitive items stop showing, a standing toast of a mark with Undo or Try Again goes, one answered
+      later has no button, and toasts of other actions stay.
 - [ ] The viewer's entry is the opposite one as soon as a mark is sent, back after a failure, and what the
       item says once it has been read so; a triage sent meanwhile stays masked.
 - [ ] #316: the count, the row's end, the page and the question's body, for a Trash of 0 and of 214 items
@@ -44,14 +44,12 @@ Seen in the real app over a scratch library, under a nested compositor (step 8),
       a video's own badge and a selected tile's check mark, at the smallest tile size.
 - [ ] Seeing them: a selection marked and unmarked by More Actions and by a selected tile's menu; the entries
       for all marked, none marked, mixed, and after Select All; the toast, its Undo and Ctrl+Z.
-- [ ] Not seeing them: the question for one item (tile and viewer) and for a selection; Cancel changes
-      nothing and keeps the mode; "Mark as Sensitive" dims, the grid reloads without them, no toast; from the
-      viewer the next item shows, and stepping back shows This Item Is Gone.
+- [ ] Not seeing them, granted and turned off, and not granted: no mark entry in the tile's menu, the viewer's or a
+      selected tile's, and no More Actions. Turning the switch off with a toast of a mark standing takes it down.
 - [ ] More Actions at 1200, 620 and 360 sp: opens upwards, and is absent in the Trash.
 - [ ] #316: a Trash of hidden items alone, and of both: count, page, button and question; Empty Trash… empties
       it and the page becomes "Trash Is Empty".
-- [ ] With the server stopped: the failure toast for one item and for a selection, Try Again after it is back,
-      which does not ask again.
+- [ ] With the server stopped: the failure toast for one item and for a selection, Try Again after it is back.
 - [ ] Triage, Move to Trash, Restore and Delete Permanently… of one item and of a selection are as before.
 
 - [ ] CI's run on the pull request passes.
@@ -64,6 +62,11 @@ Seen in the real app over a scratch library, under a nested compositor (step 8),
 - A `BeyondUndo` or `TooMany` grid in the running app: functions and their tests alone.
 
 ## Plan
+
+**Replanned on 2027-01-01** ([decision 0215](../decisions/0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md)):
+the steps below are as first approved and built. What they say of someone who does not see sensitive items
+(`HideAsSensitive`, `hide_as_sensitive`, "Mark as Sensitive…", `sensitive_question`, the three-way `Sight`) is replaced
+by "Next step".
 
 Everything is in `crates/hoard-gnome`; the core and the library have what this needs. A defect found in them is
 a question, unless it is a line or two.
@@ -125,7 +128,9 @@ a question, unless it is a line or two.
 
 ## Decisions made here
 
-None yet.
+- [0215](../decisions/0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md): marking is offered only
+  where sensitive items show (owner, 2027-01-01). Replaces 0114. The owner also had it written in this track, with no
+  pull request of its own.
 
 ## State
 
@@ -140,6 +145,31 @@ Steps 1 to 10 are done: `cargo test -p hoard-gnome` (709) and clippy are clean, 
 `waittoast.py`), the screenshots in its `shots/`. "Another device" withdrawing the grant was
 `hoard-dev` over the local socket, not a second paired device.
 
+The independent review has run once (2027-01-01); its findings are in "Next step". Its two on a hide overtaken by the
+switch went with decision 0215. All 79 screenshots were compared with the checks by the orchestrator.
+
 ## Next step
 
-The orchestrator's: push, CI, review.
+One round for the implementer. Nothing in the core, the server or Android's code changes (generated strings aside).
+
+1. **The pivot.** Remove `Change::HideAsSensitive`, `StateActions::hide_as_sensitive`, `StateChangeAsked`'s one,
+   the action and its menu entries, `sensitive_question` in both files, their strings and tests, and whatever only they
+   used (dimming, `leaves`, the viewer's advance, the `BeyondUndo` exception). `Sight` becomes a plain "sensitive
+   items show here" (`sensitive_granted` and `shows_sensitive`), false until a state says so. `offered` gives neither
+   mark without it, whatever `Acted` holds. `ask_first` stays only if something else still needs it under that name.
+2. **Toasts.** When the value goes from true to false, a standing toast of a mark, of one item or a selection, that has a button is
+   taken down; a mark answered while it is false gets its toast without a button, a failure without Try Again. Ctrl+Z
+   then finds nothing of it. Other actions' toasts stay. Where toasts are decided, a pure function with a test.
+3. **The switch's pending change** is lost when Preferences is closed and opened again while the library has not
+   answered: keep what is pending with the app, not the dialog, so the row opens unavailable and at the value asked for. Test.
+4. **`Acted::read`** can clear the mask early after a mark and a quick Undo: clear only once its command has been
+   answered and the item read says what was asked. Test the sequence mark, Undo, an old read, a new read.
+5. **The Trash row's end** (`GridPage::show_row`, `!unseen && count`) becomes a pure function; test 0 and 214 items with and
+   without hidden ones.
+6. **Which question a selection asks** (`SelectionActions::act`) becomes a pure function; test `TooMany`, delete for good,
+   `BeyondUndo` and none, for each action.
+7. **See again**, with the scripts in the scratch directory: the checks "Not seeing them", the switch taking a toast down,
+   one mark and unmark from a tile, the viewer and a selection with Undo, and Preferences closed and opened during a pending change. Stop
+   every process started.
+8. **Documents**: gnome-screens.md "Marking sensitive" and gnome.md (`Sight`, and whatever describes the removed parts)
+   say what is then built.

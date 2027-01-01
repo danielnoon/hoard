@@ -241,8 +241,6 @@ slice, which starts from these.
   - **Empty**, of the Trash: the same for everything in it.
 - **Only what destroys asks first.** Moving to the Trash, marking triaged and restoring
   act at once. Deleting for good and emptying ask, and say that it cannot be undone.
-  The one other thing that asks is [marking sensitive](#marking-sensitive) by someone
-  who will not see the item again.
 - **What a slip could do is followed by a way back.** After Move to Trash and Mark as
   triaged a short message says what was done and offers to undo it, for a few seconds.
   The undo of a mark puts that one item back in the Inbox. Only the latest action has
@@ -337,7 +335,7 @@ slices, which start from these. What it asks of the library and of the core is i
 |---|---|---|
 | Move to Trash | Every grid but the Trash's | May triage |
 | Mark as triaged | The Inbox, and a search of it | May triage |
-| Mark as sensitive, and as not sensitive | Every grid but the Trash's | May triage ([Marking sensitive](#marking-sensitive)) |
+| Mark as sensitive, and as not sensitive | Every grid but the Trash's | May triage, and sees sensitive items on this device ([Marking sensitive](#marking-sensitive)) |
 | Restore | The Trash | May triage |
 | Delete for good | The Trash | An admin |
 | Combine into one item ([Combining](#combining)) | Every grid but the Trash's, with two items or more selected | May reshape |
@@ -358,9 +356,8 @@ place among the actions.
   pill, and a message says what was done to how many: the number the library changed.
   When it changed nothing, the message says that.
 - **Only what cannot be taken back asks first.** Deleting for good asks, with the
-  count, and says that it cannot be undone. So does marking sensitive by someone who
-  will not see the items afterwards ([Marking sensitive](#marking-sensitive)), and
-  so does any action on more items than have an Undo (below). Nothing else asks.
+  count, and says that it cannot be undone. So does any action on more items than have
+  an Undo (below). Nothing else asks.
 - **More items than one request can name** (a number the library sets, not under
   100,000; owner, 2026-12-28, [decision
   0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
@@ -465,24 +462,24 @@ Sensitive keeps an item out of sight of everyone who has not been granted it and
 turned it on for the device in hand ([auth.md](auth.md#sensitive-items)). The grant is
 an admin's, in Library settings; the device's switch is in App settings.
 
-- **Who marks.** Anyone who may triage, whether or not they see sensitive items
-  ([decision 0114](../decisions/0114-anyone-who-may-triage-marks-items-sensitive.md)).
-  One item from its place in a grid and from the viewer, or a selection.
-- **Someone who sees sensitive items** marks and unmarks freely. The items stay where
-  they are, a message says what was done and offers Undo, and each sensitive item's
+- **Who marks.** Someone who may triage and to whom sensitive items are shown on the
+  device in hand. Nobody else is offered it, so nobody hides items from themselves
+  ([decision
+  0215](../decisions/0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md)).
+  The library itself accepts the change from anyone who may triage.
+- **What is marked.** One item from its place in a grid and from the viewer, or a
+  selection. Nothing is asked. The items stay where they are, a message says what was done and offers Undo, and each sensitive item's
   tile carries a small mark, so the grid shows what is marked
   ([decision 0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
   What is offered follows what is selected: marking unless every item is already
   marked, unmarking unless none is, and both for a selection whose items the app does
   not all know.
-- **Someone who does not see them** is asked first, and told that the items will no
-  longer be shown on this device. Then they leave every grid, as items moved to the
-  Trash do, and there is no Undo: the app can no longer name them. Unmarking is not
-  offered to them.
 - **In the Trash** neither is offered: an item is restored first.
 - **The device's switch** shows only to someone who has been granted sensitive items.
   The library's owner is, from the start ([auth.md](auth.md#sensitive-items)). Turning
-  it on or off reloads what is shown.
+  it on or off reloads what is shown. When they stop being shown, a message about
+  marking that still offers Undo or Try Again is taken down, and one that comes later
+  offers neither.
 - **A Trash that holds what its admin does not see** says so, and can still be emptied
   ([decision
   0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)):
@@ -1443,7 +1440,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Sharing | Opening the library to the network; adding a device | A switch and a code, in a dialog of their own: M2. Both in [library settings](#library-settings), and invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching ([Several libraries](#several-libraries)) | The library button at the head of the sidebar, pairing by link and a Libraries dialog: M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
 | Library settings | The library's name, people and roles, invites, devices, who may see sensitive items, sharing, problems ([Library settings](#library-settings)); custom fields ([Fields](#fields)); export and import, on the library's computer ([Export and import](#export-and-import)); the wtag import is a command | A dialog from the main menu, for everyone, cut to the role: M3 ([gnome-screens.md](gnome-screens.md#library-settings)) | What an admin needs away from the desk: M4 | M4 |
-| App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
+| App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2; sensitive items: M3, built | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
 
 ### Collections and the tag manager
 

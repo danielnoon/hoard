@@ -155,7 +155,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0111](0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md) | The library answers what a bulk change changed, and Undo reverses exactly that | Accepted |
 | [0112](0112-every-action-of-a-selection-that-destroys-nothing-has-an-undo.md) | Every action of a selection that destroys nothing has an Undo, for as long as its toast stays | Accepted; narrowed by 0119 |
 | [0113](0113-a-plain-click-toggles-a-tile-while-items-are-selected.md) | While items are selected, a plain click toggles the tile | Accepted |
-| [0114](0114-anyone-who-may-triage-marks-items-sensitive.md) | Anyone who may triage marks items sensitive, and is asked first when they will not see them again | Accepted |
+| [0114](0114-anyone-who-may-triage-marks-items-sensitive.md) | Anyone who may triage marks items sensitive, and is asked first when they will not see them again | Superseded by 0215 |
 | [0115](0115-a-tile-shows-that-its-item-is-sensitive.md) | A tile shows that its item is sensitive, to someone who sees sensitive items | Accepted |
 | [0116](0116-the-switch-that-shows-sensitive-items-is-designed-with-marking-them.md) | GNOME's switch that shows sensitive items is designed with marking them | Accepted |
 | [0117](0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md) | The library tells an admin when the Trash holds items they do not see | Accepted |
@@ -255,3 +255,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0211](0211-the-library-fetches-private-addresses-only-for-an-admin.md) | The library fetches private addresses only for an admin | Accepted |
 | [0212](0212-items-picked-by-hand-are-filed-though-their-grid-changed.md) | Items picked by hand are filed though their grid changed | Accepted |
 | [0213](0213-selecting-ends-with-the-last-item-taken-out.md) | Selecting ends when the last selected item is taken out again | Accepted |
+| [0215](0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md) | Marking sensitive is offered only where sensitive items show; the library still accepts it from anyone who may triage | Accepted |

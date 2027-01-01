@@ -336,10 +336,10 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 <section><h3>GNOME: Marking items sensitive, and showing them<small>gnome/selection-sensitive.html</small></h3>
 <div class="pic"><img src="gnome/selection-sensitive.png" alt="GNOME: Marking items sensitive, and showing them" loading="lazy"></div>
 <ol><li>A sensitive item's tile carries a badge at its top end, for someone who sees sensitive items on this computer. Nobody else is ever shown such a tile.</li>
-  <li>The tile's menu has Mark as Sensitive, or on a sensitive item Mark as Not Sensitive, for someone who may triage. A selection has them in More Actions and in the menu of a selected tile.</li>
+  <li>The tile's menu has Mark as Sensitive, or on a sensitive item Mark as Not Sensitive, for someone who may triage and sees sensitive items on this computer. Nobody else is shown them. A selection has them in More Actions and in the menu of a selected tile.</li>
   <li>The viewer's header marks a sensitive item beside Back, and the item menu has the same entry as the tile's.</li>
-  <li>Someone who does not see sensitive items is asked first, since the items will disappear from their view and they cannot undo it. Cancel is the default. The body differs for someone who has not been granted sensitive items: "Someone who sees sensitive items can show them again."</li>
-  <li>Someone who sees them is asked nothing: the items stay, the badges show, and a toast offers Undo.</li>
+  <li>More Actions, in the action bar, has both for a selection of which some are marked and some are not, and only the one that applies when all are or none is.</li>
+  <li>Nothing is asked: the items stay, the badges show, and a toast offers Undo.</li>
   <li>Show Sensitive Items, in Preferences, in a group that shows only once an admin has granted this user sensitive items. Turning it on or off reloads every grid.</li></ol>
 </section>
 <section><h3>GNOME: A selection in the Trash, and a Trash with hidden items<small>gnome/selection-trash.html</small></h3>

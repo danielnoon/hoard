@@ -379,7 +379,7 @@ A `GtkPopoverMenu` at the pointer, or at the tile when opened from the keyboard
 | Add to Collection… (M3) | For someone who may edit items, not in the Trash: [the chooser](#the-chooser), for this item |
 | Remove From Collection; Move to Start, Move to End (M3) | In a regular collection's grid, for someone who may edit items: [Filing](#filing-items-without-a-drag), [Reordering](#reordering) |
 | Mark as Triaged (Ctrl+M) | In a section of its own with the next, for someone who may triage, and only in the Inbox or a search of it: takes the item out of the Inbox ([An item's state](#an-items-state)) |
-| Mark as Sensitive, or Mark as Not Sensitive | For someone who may triage, between those two: [Marking sensitive](#marking-sensitive) |
+| Mark as Sensitive, or Mark as Not Sensitive | For someone who may triage and sees sensitive items on this computer, between those two: [Marking sensitive](#marking-sensitive) |
 | Move to Trash (Delete) | For someone who may triage: moves the item to the Trash |
 | Select | In a section of its own, last, for someone who may act on a selection: selects the tile, which begins [selecting](#selecting) |
 
@@ -2574,8 +2574,8 @@ is not read).
 
 - **The mode ends at once**, and the selected tiles on screen dim to half their
   opacity and take no click, key or menu, as one item's does
-  ([selection-actions](mockups/gnome/selection-actions.png) (6)). Marking sensitive by
-  someone who sees sensitive items, and unmarking, dim nothing: the tiles stay.
+  ([selection-actions](mockups/gnome/selection-actions.png) (6)). Marking
+  sensitive and unmarking dim nothing: the tiles stay.
 - **When the library has answered** the grid reloads in place, without the items that
   left, with no pill; the focus stays at its position, as after one item's action.
 - **Then a toast says what was done**, with the number the library changed, which can
@@ -2586,12 +2586,12 @@ is not read).
 |---|---|---|
 | Move to Trash | "12 items moved to Trash"; "1 item moved to Trash" | Undo |
 | Mark as Triaged | "12 items marked as triaged" | Undo |
-| Mark as Sensitive, by someone who sees sensitive items | "12 items marked as sensitive" | Undo |
+| Mark as Sensitive | "12 items marked as sensitive" | Undo |
 | Mark as Not Sensitive | "12 items marked as not sensitive" | Undo |
 | Restore | "12 items restored" | Undo |
 | Any of these, on more items than have an Undo ([below](#more-items-than-have-an-undo)) | The same sentence, for its usual five seconds | None |
 | Any of these, when the library changed nothing | "No items were changed", for its usual five seconds | |
-| Mark as Sensitive, by someone who does not see them; Delete Permanently… | None: each asked first | |
+| Delete Permanently… | None: it asked first | |
 
 - **Undo** puts back exactly the items the library changed
   ([interaction.md](interaction.md#a-selection)): out of the Trash, back into the Inbox,
@@ -2645,9 +2645,7 @@ toast drawn elsewhere, with other words.
   Sensitive?", "Restore 250000 Items?", and whose body is "This is too many items to
   undo at once. Each can still be changed back by hand." The responses are "Cancel",
   the default and Escape's, and the action's own label, in no special style. The
-  toast afterwards has no Undo. Marking sensitive by someone who does not see
-  sensitive items asks once, with [its own question](#marking-sensitive), which
-  already says there is no way back; Delete Permanently… asks as it always does.
+  toast afterwards has no Undo. Delete Permanently… asks as it always does.
 - **If the library changed fewer** than the limit after all, it answers their list and
   the toast has its Undo: the question was asked for nothing, and nothing is lost.
   The reverse can happen too, where a smart collection grew: then the toast has no
@@ -2820,53 +2818,39 @@ scrolled into view, and a popover may reach over the grid, as in
 ### Marking sensitive
 
 ([selection-sensitive](mockups/gnome/selection-sensitive.png)) For someone who may
-triage ([interaction.md](interaction.md#marking-sensitive), decisions
-[0114](../decisions/0114-anyone-who-may-triage-marks-items-sensitive.md) and
-[0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
+triage and sees sensitive items on this computer
+([interaction.md](interaction.md#marking-sensitive), decisions
+[0215](../decisions/0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md)
+and [0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)). Nobody else
+is shown any of the entries.
 
 **Where:** for one item, the tile's menu (2) and the viewer's item menu (3); for a
-selection, More Actions and the menu of a selected tile. It has no key and no button
-in the viewer's header. In the Trash, and in the Trash's viewer, it is not offered.
+selection, More Actions (4) and the menu of a selected tile. It has no key and no
+button in the viewer's header. In the Trash, and in the Trash's viewer, it is not
+offered.
 
-**Which entry shows:**
+**Which entry shows:** for one item, Mark as Sensitive, or on a sensitive item Mark as
+Not Sensitive. For a selection, Mark as Sensitive unless every selected item is known to
+be sensitive, and Mark as Not Sensitive unless every one is known not to be. After
+Select All, and once a range has covered tiles that were not loaded, both: the app then
+knows those items only by name.
 
-| Who | One item | A selection |
-|---|---|---|
-| Sees sensitive items on this computer | Mark as Sensitive, or on a sensitive item Mark as Not Sensitive | Mark as Sensitive unless every selected item is known to be sensitive; Mark as Not Sensitive unless every one is known not to be. After Select All, and once a range has covered tiles that were not loaded, both: the app then knows those items only by name |
-| Does not | Mark as Sensitive… | Mark as Sensitive… |
+**What follows.** Nothing is asked. The items stay where they are; each sensitive item's
+tile carries the badge (1) and the viewer's header the mark (3), so what was done shows.
+A toast follows with Undo (5): for one item "“hands-ref-07.png” marked as sensitive" or
+"“hands-ref-07.png” marked as not sensitive", for five seconds; for a selection as
+[above](#what-follows-a-selections-action). A failure says "Couldn't mark
+“hands-ref-07.png” as sensitive", or the selection's sentence, with Try Again.
 
-**For someone who sees sensitive items** nothing is asked. The items stay where they
-are; each sensitive item's tile carries the badge (1) and the viewer's header the mark
-(3), so what was done shows. A toast follows with Undo (5): for one item
-"“hands-ref-07.png” marked as sensitive" or "“hands-ref-07.png” marked as not
-sensitive", for five seconds; for a selection as
-[above](#what-follows-a-selections-action).
-
-**For someone who does not**, the entry ends in an ellipsis and asks first (4): an
-`AdwAlertDialog`, heading "Mark 12 Items as Sensitive?", or for one item "Mark
-“hands-ref-07.png” as Sensitive?" ("Mark This Item as Sensitive?" for one with neither
-title nor file name). Its body is one of two:
-
-- for someone who has been granted sensitive items and has them turned off here:
-  "Sensitive items are not shown on this computer, so these will disappear from view.
-  To see them again, turn on Show Sensitive Items in Preferences.";
-- for anyone else: "Sensitive items are not shown to you, so these will disappear from
-  view. Someone who sees sensitive items can show them again."
-
-The responses are "Cancel", the default and Escape's, and "Mark as Sensitive", in no
-special style: nothing is destroyed. Then the items leave as items moved to the Trash
-do: the tiles dim and the grid reloads without them, and the viewer shows the next
-item, the marked one being [This Item Is Gone](#states-1) when stepped back to. There
-is no toast and no Undo. A failure says "Couldn't mark “hands-ref-07.png” as
-sensitive", or the selection's sentence, with Try Again, which does not ask again.
+**When sensitive items stop being shown here**, by the switch or by an admin, the
+entries go, and so does a standing toast of a mark that has Undo or Try Again. A mark
+answered after that says what it did without a button.
 
 **The switch** is in [Preferences](#preferences).
 
 Built (`item_states.rs`, `selection_actions.rs`, `action_bar.rs`, `grid/tile.rs`,
 `grid/tile_menu.rs`, `viewer/`): the entries, the tile's badge and the viewer's mark,
-both questions, the toasts and the failures. Each of the two ways of marking as
-sensitive is an action of its own, "Mark as Sensitive" and "Mark as Sensitive…", so
-that a menu made once can show the one that applies. More Actions holds these entries
+the toasts and the failures. More Actions holds these entries
 alone so far, and is there while one of them is offered. The tile tells a screen reader
 "Sensitive". Seen under a nested compositor; the selection's two cases of
 [More items than have an Undo](#more-items-than-have-an-undo) by their tests alone.

@@ -228,7 +228,7 @@ Built from `design-gnome-selection`
 Built from `design-gnome-selection-edits`
 ([interaction.md](design/interaction.md#edits-over-a-selection),
 [gnome-screens.md](design/gnome-screens.md#the-details-of-a-selection)), each the last
-slice of its track above:
+slice of its track above, but `gnome-selection-fields`, which is a track of its own:
 
 - [x] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
   /api/items` with what each answers, `restore`, and `POST /api/items/summary`

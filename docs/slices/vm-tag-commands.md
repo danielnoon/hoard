@@ -132,7 +132,7 @@ None.
 
 ## State
 
-Planned.
+Approved by the owner, 2027-01-01.
 
 ## Next step
 

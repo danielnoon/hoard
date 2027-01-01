@@ -135,6 +135,7 @@ async fn tags_are_made_listed_changed_and_deleted() {
 fn tags_query(parent: Option<hoard_api::TagId>) -> TagsQuery {
     TagsQuery {
         parent,
+        text: None,
         offset: 0,
         limit: 10,
         until: None,

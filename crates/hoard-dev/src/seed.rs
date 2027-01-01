@@ -442,6 +442,7 @@ async fn is_empty(client: &ApiClient) -> Result<bool, Failure> {
 fn tags_query() -> TagsQuery {
     TagsQuery {
         parent: None,
+        text: None,
         offset: 0,
         limit: RANGE,
         until: None,

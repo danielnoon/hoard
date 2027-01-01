@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
     ApiError, GridAnswer, GridQuery, NewTag, Tag, TagChange, TagId, TagRange, TagSuggestion,
-    TagSuggestionsQuery, TagsQuery,
+    TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsMoved, TagsQuery,
 };
 
 use super::extract::{Body, Params, Query};
@@ -17,8 +17,10 @@ use crate::items::Actor;
 use crate::items::grid::Place;
 use crate::tags::{self, ChildrenRequest, Error};
 
-/// A range of the top-level tags, or with `parent` of that tag's children, ordered by
-/// lowercase name, each with its aliases and item count. The first range answers `until`,
+/// A range of the top-level tags, with `parent` of that tag's children, or with `text` of
+/// the tags anywhere that match it, ordered by lowercase name, each with its aliases and
+/// item count; one matched by `text` with its path, and the alias that matched when its
+/// name did not. The first range answers `until`,
 /// which every later range sends back: tags made after it are left out of the range and
 /// the total, so positions hold still while the list is scrolled.
 #[utoipa::path(
@@ -45,9 +47,23 @@ pub async fn list(
         limit: query.limit,
         until: query.until,
     };
+    if query.text.is_some() && query.parent.is_some() {
+        return Err(Error::Invalid("`text` and `parent` do not go together".into()).into());
+    }
+    let text = query.text;
     let range = state
         .database
-        .read(move |connection| tags::children(connection, &request, actor))
+        .read(move |connection| match &text {
+            Some(text) => tags::text_range(
+                connection,
+                text,
+                request.offset,
+                request.limit,
+                request.until,
+                actor,
+            ),
+            None => tags::children(connection, &request, actor),
+        })
         .await?;
     Ok(Json(range))
 }
@@ -182,6 +198,121 @@ pub async fn change(
     Ok(Json(tag))
 }
 
+/// Moves several tags under a tag, or to the root, all or none, or puts back with
+/// `restore` those an earlier answer named.
+#[utoipa::path(
+    patch,
+    path = "/tags",
+    operation_id = "move_tags",
+    tag = "tags",
+    security(("device" = ["manage_tags"])),
+    request_body = TagsMove,
+    responses(
+        (status = 200, description = "Where the tags moved were", body = TagsMoved),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn move_tags(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<TagsMove>,
+) -> Result<Json<TagsMoved>, ApiFailure> {
+    let device = Some(principal.device.id);
+    let moved = state
+        .write_and_publish(
+            move |tx| tags::arrange(tx, &request).map(|was| TagsMoved { was }),
+            move |events, moved: &TagsMoved| {
+                if !moved.was.is_empty() {
+                    events.tags_changed(device);
+                }
+            },
+        )
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(Json(moved))
+}
+
+/// Merges tags into another in one write. The items that carry one carry `into` instead,
+/// its name and aliases become aliases of `into`, its children go under `into`, and it is
+/// gone. There is no undo.
+#[utoipa::path(
+    post,
+    path = "/tags/merge",
+    operation_id = "merge_tags",
+    tag = "tags",
+    security(("device" = ["manage_tags"])),
+    request_body = TagsMerge,
+    responses(
+        (status = 200, description = "The tag merged into", body = Tag),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn merge_tags(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<TagsMerge>,
+) -> Result<Json<Tag>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    let (tag, _) = state
+        .write_and_publish(
+            move |tx| {
+                let merged = tags::merge(tx, &request, actor)?;
+                let tag = tags::find(tx, request.into, actor)?.ok_or(Error::NotFound)?;
+                Ok::<_, Error>((tag, merged))
+            },
+            move |events, (_, merged)| {
+                if let Some(changed) = merged {
+                    events.tags_changed(Some(device));
+                    for notice in changed.notices(device) {
+                        events.items_changed(notice);
+                    }
+                }
+            },
+        )
+        .await?;
+    Ok(Json(tag))
+}
+
+/// Deletes several tags in one write. Each is removed from every item, and its children
+/// move to its nearest ancestor that is not deleted, or the root. An ID that is no tag is
+/// passed over. With `if_unused`, nothing is deleted when one is in use.
+#[utoipa::path(
+    post,
+    path = "/tags/delete",
+    operation_id = "delete_tags",
+    tag = "tags",
+    security(("device" = ["manage_tags"])),
+    request_body = TagsDelete,
+    responses(
+        (status = 204, description = "The tags are deleted"),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn delete_tags(
+    State(state): State<AppState>,
+    principal: Principal,
+    Body(request): Body<TagsDelete>,
+) -> Result<StatusCode, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
+    state
+        .write_and_publish(
+            move |tx| tags::delete_many(tx, &request, actor),
+            move |events, deleted| {
+                if let Some(changed) = deleted {
+                    events.tags_changed(Some(device));
+                    for notice in changed.notices(device) {
+                        events.items_changed(notice);
+                    }
+                }
+            },
+        )
+        .await
+        .map_err(|error: Error| ApiFailure::from(error))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Deletes a tag: it is removed from every item and its children move to its parent, or
 /// to the root.
 #[utoipa::path(
@@ -201,11 +332,17 @@ pub async fn remove(
     principal: Principal,
     Params(id): Params<TagId>,
 ) -> Result<StatusCode, ApiFailure> {
-    let device = Some(principal.device.id);
+    let actor = Actor::from(&principal);
+    let device = principal.device.id;
     state
         .write_and_publish(
-            move |tx| tags::delete(tx, id),
-            move |events, _| events.tags_changed(device),
+            move |tx| tags::delete(tx, id, actor),
+            move |events, changed| {
+                events.tags_changed(Some(device));
+                for notice in changed.notices(device) {
+                    events.items_changed(notice);
+                }
+            },
         )
         .await
         .map_err(|error: Error| ApiFailure::from(error))?;

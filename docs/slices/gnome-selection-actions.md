@@ -166,6 +166,15 @@ Approved by the owner, 2026-12-31. Steps 1 to 11 are built and committed. Depart
 so that another toast does not take its Cancel away; and "everything" less some dims only in
 grids of the place it was taken from, since it holds every other item too.
 
+`finish-slice`, 2027-01-01: main (0f690bce) is merged in and the branch pushed (854ff393). Step 1, the
+orchestrator compared every screenshot with its check: all match. In `d_done` three items are gone and not
+two: the driver's first try pressed Delete with the focus on the bar, which does nothing, and its click then
+selected a third. Steps 2 (CI) and 5 (the review of 0597f725..088da953) are running.
+For "Not verified": touch; the `BeyondUndo` question and `TooMany` in the app; "Deleting… N of M" in the app; a toast
+above the bar at 360 sp.
+To settle with the review's findings: Ctrl+Z where an empty page has taken the grid's place; Delete and
+Ctrl+M with the focus on the bar after Cancel; the title cut to "1 Se…" at 360 sp with three window buttons.
+
 ## Next step
 
 Every step is done and the acceptance checks have been seen in the app; what is left is

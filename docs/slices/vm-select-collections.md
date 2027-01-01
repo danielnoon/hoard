@@ -101,7 +101,8 @@ by the checks pass on this machine; the full check is CI's.
 
 Settled while building, for the review:
 
-- `step_children` is `Refused` while `reading` is true: what it would move is not known.
+- `step_children` is `Refused` while positions asked for are out: what it would move is not
+  known.
 - A page of children that answers another count than the first read, and a reload's first read
   that finds another count, give up the positions asked for too: they may name other tiles.
 - A range stops at the most a request can name by the order of its positions, whichever end
@@ -115,32 +116,10 @@ Dropped: positions asked for during a reload stand when the count is the same (t
 rule; nothing outside the place is ever selected); every page is read again at each reload
 (the plan).
 
+The review's five points are fixed, 2027-01-01, with their tests. For the review: one that came
+in as another went between two reads leaves the count as it was, so a collection passed over
+for it leaves without `range_lost` (core.md, "What left").
+
 ## Next step
 
-The implementer fixes these, each behaviour with a test that fails before it, and reports:
-
-1. **What was not found again leaves** (owner's decision above). While collections are named,
-   a generation has confirmed them once every page of its children was read.
-   - Until then `reading` is true, so that an app waits before it acts. `step_children` is
-     `Refused` only while positions asked for are out, as now, and not for this.
-   - Once no page is still to be read, those not seen in this generation leave. They leave
-     with `range_lost` true when a page failed or the pages do not add up to the first
-     read's count; without it when all add up, since they are then known to be gone. This
-     replaces the rule that none leaves while the pages do not add up.
-   - When the generation as a whole failed (its first read), nothing is dropped and `reading`
-     stays true: the grid shows its failure, and the next reload confirms them.
-   core.md, "A selection of collections", says so, in "What left", and in the comment of
-   `reading` and of `selected_collections`.
-2. **A stale tile cancels a pending take-out** (`Collections::saw`): "every one of the named is
-   loaded" counts the tiles of this generation alone.
-3. **The guard `named.len() < MOST` in `saw`**: show with a test the case that needs it, or take
-   it out.
-4. **`select_all` before the items' count is known**, in a place with children: it must not
-   select "everything" of no items without a sign. Of a place that turns out to have no
-   items it selects the collections; if that cannot be told yet, it does nothing but begin the
-   mode, and core.md says so.
-5. **Tests missing:** a reload and a reorder under an open viewer, and the putting back at its
-   closing, with collections selected; a step with a selected collection not loaded, which is
-   not shown for `Earlier` and `Later`; a page that fails while the named are confirmed;
-   reorders, failed pages and a changed count among the random runs. The server test of what
-   left asserts that one on a later page stays once `reading` is false.
+The orchestrator checks the fixes, pushes, reads CI's run and closes the slice.

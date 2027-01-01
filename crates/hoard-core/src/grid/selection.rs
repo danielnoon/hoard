@@ -989,11 +989,15 @@ impl Data {
     }
 
     pub(super) fn select_all(&mut self) {
-        if self.selects_all_collections() {
+        let collections = self.selects_all_collections();
+        if collections == Some(true) {
             self.select_children(0, u64::MAX, true);
             return;
         }
         self.begin_selecting();
+        if collections.is_none() {
+            return;
+        }
         let selection = self.selection.as_mut().expect("it was begun");
         selection.collections = Collections::default();
         self.selection_version += u64::from(selection.select_all());

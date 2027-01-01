@@ -130,6 +130,11 @@ impl Placing {
         self.waits
     }
 
+    /// Whether the children are shown moved.
+    pub(super) fn moved_children(&self) -> bool {
+        (self.before.as_ref()).is_some_and(|before| before.children.is_some())
+    }
+
     /// A generation begins, which reads the tiles over.
     pub(super) fn overtaken(&mut self) {
         *self = Placing {

@@ -190,7 +190,7 @@ fn selection(grid: &GridModel) -> SelectionState {
     grid.state().selection.expect("a selection")
 }
 
-/// Waits until the folder tiles asked for are read.
+/// Waits until the folder tiles asked for are read, and the selected are found.
 async fn read(grid: &GridModel) -> SelectionState {
     until("the folder tiles are read", || !selection(grid).reading).await;
     selection(grid)
@@ -276,7 +276,8 @@ async fn a_selection_loses_those_deleted_or_moved_away_and_no_other() {
     grid.select_children(0, 349, true);
     grid.show(0, 20);
     grid.reload();
-    until("it is read again", || !grid.state().refreshing).await;
+    let state = read(&grid).await;
+    assert_eq!((state.count, state.range_lost), (350, false));
     assert_eq!(grid.selected_collections(), all);
 
     // By this device, which the grid hears of.
@@ -300,8 +301,10 @@ async fn a_selection_loses_those_deleted_or_moved_away_and_no_other() {
         .expect("it is deleted");
     grid.reload();
     left.retain(|id| *id != gone);
-    until("it leaves", || grid.selected_collections() == left).await;
-    until("all is loaded", || loaded(&grid).len() == 346).await;
+    let state = read(&grid).await;
+    assert_eq!((state.count, state.range_lost), (346, false));
+    assert_eq!(grid.selected_collections(), left);
+    assert!(left.contains(&all[349]), "one on a later page stays");
     assert_eq!(grid.selected_children_in(0, 1000), [run(0, 346)]);
     harness.stop().await;
 }
@@ -387,4 +390,44 @@ async fn a_step_of_the_other_kind_or_of_tiles_still_read_is_refused() {
     let expected = [&all[100..421], &all[..100], &all[421..]].concat();
     assert_eq!(children(&harness, home).await, expected);
     harness.stop().await;
+}
+
+#[tokio::test]
+async fn a_step_with_one_not_loaded_is_sent_and_not_shown() {
+    for (step, to) in [(Step::Earlier, 4), (Step::Later, 340)] {
+        let harness = Harness::local_only(0).await;
+        let (home, all) = crowded(&harness, 350).await;
+        let desktop = desktop(&harness).await;
+        let grid = grid_of(&desktop, Place::Collection { id: home.0 }).await;
+        grid.toggle_child(5);
+        grid.toggle_child(340);
+        grid.show(0, 20);
+        // The first page is read again, and those not on screen wait.
+        let held = desktop.gate.hold(HttpMethod::Get, COLLECTIONS, At::Send);
+        grid.reload();
+        held.reached(1).await;
+        held.release();
+        until("the other pages are dropped", || loaded(&grid).len() == 100).await;
+        assert!(selection(&grid).reading, "one is not found yet");
+
+        let tiles = grid.tiles(0, 350);
+        let moves = desktop.hold_moves();
+        let stepped = stepping(&grid, 0, step).await;
+        moves.reached(1).await;
+        assert_eq!(grid.tiles(0, 350), tiles, "{step:?}");
+        moves.open();
+        held.open();
+        assert_eq!(stepped.await, Ok(()));
+        let mut expected = all.clone();
+        expected.retain(|id| ![all[5], all[340]].contains(id));
+        expected.splice(to..to, [all[5], all[340]]);
+        assert_eq!(children(&harness, home).await, expected, "{step:?}");
+        let state = read(&grid).await;
+        assert_eq!((state.count, state.range_lost), (2, false));
+        until("the grid follows", || {
+            grid.selected_children_in(0, 350) == [run(to as u64, 2)]
+        })
+        .await;
+        harness.stop().await;
+    }
 }

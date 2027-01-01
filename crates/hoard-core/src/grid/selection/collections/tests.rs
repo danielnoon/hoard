@@ -171,6 +171,20 @@ impl World {
     fn selected(&self) -> Vec<i64> {
         self.data.selected_collections()
     }
+
+    fn collections(&self) -> &Collections {
+        &self
+            .data
+            .selection
+            .as_ref()
+            .expect("a selection")
+            .collections
+    }
+
+    /// Whether tiles that were asked for are still to be read.
+    fn asks(&self) -> bool {
+        !self.collections().adding.is_empty() || !self.collections().removing.is_empty()
+    }
 }
 
 #[test]
@@ -353,7 +367,6 @@ fn every_call_is_as_a_plain_set_has_it_whatever_the_order_of_the_answers() {
             let adding = asked.values().filter(|selected| **selected).count();
             assert_eq!(state.count, (settled + adding) as u64, "{what}");
             assert!(state.reading || adding == 0, "{what}");
-            assert!(!state.reading || !asked.is_empty(), "{what}");
             let shown = |at: &u64| {
                 if loaded(&world, *at) {
                     plain.contains(at)
@@ -413,9 +426,14 @@ fn what_moves_the_tiles_or_cannot_be_read_gives_up_those_not_read() {
         let version = world.state().version;
         cause(&mut world);
         let state = world.state();
-        assert!(state.range_lost && !state.reading, "{what}");
+        assert!(state.range_lost && !world.asks(), "{what}");
         assert_eq!(state.count, 50, "{what}: what was loaded stays");
         assert!(state.version > version, "{what}");
+        world.land_all();
+        // Until the reorder is answered, and the failed reload made again.
+        let waits = ["a reorder", "a failed reload"].contains(&what);
+        assert_eq!(world.state().reading, waits, "{what}");
+        assert_eq!(world.state().count, 50, "{what}");
         // Until the next change.
         world.select(0, 0, true);
         assert!(!world.state().range_lost, "{what}");
@@ -570,44 +588,6 @@ fn one_that_left_the_children_leaves_the_selection_once_every_page_is_read() {
 }
 
 #[test]
-fn one_that_moved_between_two_reads_of_the_pages_does_not_leave() {
-    // Moved to a page read before, by itself or with one taken out.
-    for fewer in [false, true] {
-        let mut world = World::new(Place::Collections, 300, 0);
-        world.show(250);
-        world.toggle(250);
-        world.show(0);
-        world.change(|data| drop(data.reload()));
-        world.answer(0, false);
-        world.list.retain(|id| *id != 250);
-        world.list.insert(0, 250);
-        if fewer {
-            world.list.pop();
-        }
-        world.land_all();
-        assert_eq!(world.selected(), [250]);
-        world.change(|data| drop(data.reload()));
-        world.land_all();
-        assert_eq!(world.all_selected(), [run(0, 1)]);
-    }
-}
-
-#[test]
-fn one_passed_over_as_another_came_in_between_two_reads_does_not_leave() {
-    let mut world = World::new(Place::Collections, 300, 0);
-    world.select(199, 199, true);
-    world.land_all();
-    world.change(|data| drop(data.reload()));
-    world.answer(0, false);
-    // The last page, then one comes before the second is read, which ends one earlier.
-    world.answer(1, false);
-    world.list.insert(100, 1000);
-    world.land_all();
-    assert_eq!(world.data.tile_at(199), folder(198));
-    assert_eq!(world.selected(), [199]);
-}
-
-#[test]
 fn no_more_are_selected_than_a_request_can_name() {
     let count = MOST + 50;
     let mut world = World::new(Place::Collections, count as i64, 0);
@@ -668,5 +648,400 @@ fn nothing_is_selected_where_the_children_are_no_collections() {
         assert_eq!(world.data.state.selection, None, "{what}");
         world.change(Data::select_all);
         assert_ne!(world.state().holds, Selecting::Collections, "{what}");
+    }
+}
+
+#[test]
+fn a_selection_is_read_until_every_child_was_looked_at() {
+    let mut world = World::new(Place::Collections, 500, 0);
+    world.toggle(150);
+    assert!(world.state().reading);
+    world.land_all();
+    assert!(!world.state().reading);
+    world.change(|data| drop(data.reload()));
+    while !world.reads.is_empty() {
+        assert!(world.state().reading);
+        assert!(!world.asks(), "nothing is asked for: a step is taken");
+        world.answer(0, false);
+    }
+    let state = world.state();
+    assert!(!state.reading && !state.range_lost);
+    assert_eq!((state.count, state.version), (1, 1));
+}
+
+#[test]
+fn what_was_not_found_again_leaves_and_says_so() {
+    type Cause = fn(&mut World);
+    let causes: [(&str, Cause, bool); 4] = [
+        ("deleted", |world| world.list.retain(|id| *id != 250), false),
+        (
+            "its page cannot be read",
+            |world| {
+                let pages = |(_, job): &(u64, Job)| matches!(job, Job::Page { page: 2, .. });
+                let read = world.reads.iter().position(pages).unwrap();
+                world.answer(read, true);
+            },
+            true,
+        ),
+        (
+            "moved to a page read before",
+            |world| {
+                world.answer(0, false);
+                world.list.retain(|id| *id != 250);
+                world.list.insert(0, 250);
+            },
+            true,
+        ),
+        (
+            "passed over, as one came in before it",
+            |world| {
+                world.answer(0, false);
+                let last = world.reads.len() - 1;
+                world.answer(last, false);
+                world.list.insert(100, 1000);
+            },
+            true,
+        ),
+    ];
+    for (what, cause, lost) in causes {
+        let mut world = World::new(Place::Collections, 300, 0);
+        let picked = if what.starts_with("passed") { 199 } else { 250 };
+        world.show(picked);
+        world.toggle(picked);
+        world.toggle(5);
+        world.show(0);
+        world.change(|data| drop(data.reload()));
+        if what == "its page cannot be read" {
+            world.answer(0, false);
+        }
+        cause(&mut world);
+        world.land_all();
+        let state = world.state();
+        assert_eq!(world.selected(), [5], "{what}");
+        assert_eq!((state.range_lost, state.reading), (lost, false), "{what}");
+    }
+}
+
+#[test]
+fn a_reload_that_fails_as_a_whole_drops_none_and_the_next_finds_them() {
+    let mut world = World::new(Place::Collections, 300, 0);
+    world.select(5, 120, true);
+    world.land_all();
+    world.change(|data| drop(data.reload()));
+    world.answer(0, true);
+    assert!(world.reads.is_empty());
+    let state = world.state();
+    assert_eq!((state.count, state.reading), (116, true));
+    assert!(!state.range_lost);
+    world.change(|data| drop(data.reload()));
+    world.land_all();
+    let state = world.state();
+    assert_eq!((state.count, state.reading), (116, false));
+}
+
+#[test]
+fn a_tile_kept_from_before_is_looked_for_when_it_is_selected() {
+    let mut world = World::new(Place::Collections, 300, 0);
+    world.toggle(0);
+    world.land_all();
+    // On two pages, of which the second fails and is still shown as it was.
+    world.change(|data| data.shown = Some((90, 20)));
+    world.change(|data| drop(data.reload()));
+    world.answer(0, false);
+    world.answer(0, true);
+    world.land_all();
+    assert_eq!(world.data.tile_at(105), folder(105));
+    assert_eq!(world.selected(), [0]);
+    world.toggle(105);
+    assert!(world.state().reading);
+    world.land_all();
+    assert_eq!(world.selected(), [0, 105]);
+    assert!(!world.state().reading && !world.state().range_lost);
+}
+
+#[test]
+fn a_tile_of_before_does_not_cancel_what_is_to_be_taken_out() {
+    let mut world = World::new(Place::Collections, 500, 0);
+    world.toggle(105);
+    world.land_all();
+    world.change(|data| data.shown = Some((90, 20)));
+    world.list.retain(|id| *id != 105);
+    world.list.insert(450, 105);
+    world.change(|data| drop(data.reload()));
+    world.answer(0, false);
+    assert_eq!(world.data.tile_at(105), folder(105), "as it was");
+    world.select(440, 460, false);
+    world.land_all();
+    assert_eq!(world.data.tile_at(450), folder(105));
+    assert_eq!(world.holds(), (Selecting::Nothing, 0));
+}
+
+#[test]
+fn what_is_read_where_a_selected_one_was_does_not_pass_the_limit() {
+    // As many as there may be, the first of which is asked for where it was last seen.
+    let mut collections = Collections::default();
+    let all: Vec<_> = (0..MOST).map(|at| (at, Some(at as i64))).collect();
+    collections.select(&all, true);
+    collections.select(&[(0, None)], true);
+    assert_eq!(collections.count(), MOST);
+    // Another is there, and the first has moved to where nothing was asked for.
+    collections.saw(&[(0, -1), (MOST, 0)], &HashSet::new());
+    assert_eq!(collections.count(), MOST);
+}
+
+#[test]
+fn select_all_waits_to_know_whether_there_are_items() {
+    let new = |place, children: Option<u64>, items: Option<u64>| {
+        let mut data = Data::new(place, None);
+        if matches!(place, Place::Collection { .. }) {
+            data.learn_collection(ShellCollectionKind::Regular, None);
+        }
+        data.children.total = children;
+        data.items.total = items;
+        data.select_all();
+        data.derive();
+        data.state.selection.expect("the mode is begun")
+    };
+    for (place, children, items) in [
+        (HOME, Some(3), None),
+        (HOME, None, None),
+        (HOME, None, Some(0)),
+        (Place::Collections, None, None),
+    ] {
+        let state = new(place, children, items);
+        assert!(!state.everything, "{place:?}, {children:?}, {items:?}");
+        assert_eq!((state.holds, state.version), (Selecting::Nothing, 0));
+    }
+    let state = new(HOME, None, Some(2));
+    assert_eq!((state.holds, state.count), (Selecting::Items, 2));
+    let state = new(HOME, Some(3), Some(0));
+    assert_eq!((state.holds, state.count), (Selecting::Collections, 3));
+    assert!(
+        new(HOME, Some(0), None).everything,
+        "only items can be there"
+    );
+}
+
+#[test]
+fn under_a_viewer_a_reload_and_a_reorder_leave_what_is_selected() {
+    let mut world = World::new(HOME, 250, 5);
+    world.select(3, 4, true);
+    world.show(240);
+    world.toggle(240);
+    world.change(|data| {
+        data.viewers.insert(VIEWER);
+    });
+    world.change(|data| drop(data.reload()));
+    world.land_all();
+    assert_eq!(world.selected(), [3, 4, 240]);
+    assert!(!world.state().reading);
+
+    // Not shown.
+    world.change(|data| data.reorder_taken(ListKind::Children, &[3], Some(200)));
+    assert_eq!(world.selected(), [3, 4, 240]);
+    world.change(|data| data.reorder_ended(ListKind::Children, Ended::Reload));
+    world.change(|data| data.close_viewer(VIEWER));
+    world.land_all();
+    assert_eq!(world.selected(), [3, 4, 240]);
+    assert!(!world.state().range_lost);
+}
+
+#[test]
+fn tiles_that_go_back_as_a_viewer_closes_take_the_selection_with_them() {
+    // With the tiles of one page not read again yet, or all.
+    for whole in [false, true] {
+        let mut world = World::new(Place::Collections, 150, 0);
+        world.select(3, 4, true);
+        world.show(140);
+        world.toggle(140);
+        world.show(0);
+        if !whole {
+            world.change(|data| drop(data.reload()));
+            world.answer(0, false);
+        }
+        world.change(|data| data.reorder_taken(ListKind::Children, &[3], Some(150)));
+        assert_eq!(world.selected(), [4, 140, 3]);
+        world.change(|data| {
+            data.viewers.insert(VIEWER);
+        });
+        world.change(|data| data.reorder_ended(ListKind::Children, Ended::NoAnswer));
+        assert_eq!(world.state().reading, !whole);
+        assert_eq!(world.selected(), [4, 140, 3]);
+        world.change(|data| data.close_viewer(VIEWER));
+        assert_eq!(world.selected(), [3, 4, 140]);
+        world.land_all();
+        assert_eq!(world.all_selected(), [run(3, 2), run(140, 1)]);
+        assert!(!world.state().reading && !world.state().range_lost);
+    }
+}
+
+#[test]
+fn whatever_moves_or_fails_only_what_was_asked_for_is_selected() {
+    for sequence in 0..150 {
+        let mut seed = sequence;
+        let mut next = |bound: u64| {
+            seed = (seed * 6_364_136_223 + 1_442_695_041) % 1_000_000_007;
+            seed % bound
+        };
+        let mut world = World::new(Place::Collections, 150 + next(350) as i64, 0);
+        let mut plain: BTreeSet<i64> = BTreeSet::new();
+        // What was asked of the tiles not loaded.
+        let mut asked: BTreeMap<u64, bool> = BTreeMap::new();
+        // The reorders out: what moved, and the one it was to go before.
+        let mut out: Vec<(i64, Option<i64>)> = Vec::new();
+        let mut added = 1000;
+        // Whether one came and whether one went since the generation began.
+        let mut changes = (false, false);
+        for step in 0..80 {
+            let what = format!("sequence {sequence}, step {step}");
+            let total = world.data.children.total.unwrap();
+            let was = (world.data.generation, total);
+            let mut given_up = false;
+            match next(14) {
+                0..=3 if total > 0 => {
+                    let (a, b) = (next(total), next(total));
+                    let selected = next(3) > 0;
+                    for at in a.min(b)..=a.max(b) {
+                        match (world.data.collection_at(at), selected) {
+                            (None, _) => {
+                                asked.insert(at, selected);
+                            }
+                            (Some(id), true) => {
+                                plain.insert(id);
+                            }
+                            (Some(id), false) => {
+                                plain.remove(&id);
+                            }
+                        }
+                    }
+                    world.select(a, b, selected);
+                }
+                4 => world.change(|data| drop(data.reload())),
+                5 if total > 0 => world.change(|data| data.shown = Some((next(total), 20))),
+                // Another device's changes.
+                6 if world.list.len() > 120 => {
+                    changes.1 = true;
+                    world.list.remove(next(world.list.len() as u64) as usize);
+                }
+                7 if next(2) == 0 => {
+                    added += 1;
+                    changes.0 = true;
+                    world
+                        .list
+                        .insert(next(world.list.len() as u64) as usize, added);
+                }
+                8 if total > 0 => {
+                    let (from, to) = (next(total), next(total + 1));
+                    let before = world.data.collection_at(to);
+                    let known = before.is_some() || to == total;
+                    if let Some(id) = world.data.collection_at(from)
+                        && known
+                        && ![from, from + 1].contains(&to)
+                    {
+                        out.push((id, before));
+                        given_up = true;
+                        let moved = [from];
+                        world.change(|data| {
+                            data.reorder_taken(ListKind::Children, &moved, Some(to));
+                        });
+                    }
+                }
+                9 if !out.is_empty() => {
+                    let (id, before) = out.remove(0);
+                    let end = if next(2) == 0 {
+                        if let Some(at) = world.list.iter().position(|held| *held == id) {
+                            world.list.remove(at);
+                            let to = (world.list.iter()).position(|held| Some(*held) == before);
+                            world.list.insert(to.unwrap_or(world.list.len()), id);
+                        }
+                        Ended::Answered
+                    } else {
+                        Ended::NoAnswer
+                    };
+                    given_up = out.is_empty() && world.data.placing.moved_children();
+                    world.change(|data| data.reorder_ended(ListKind::Children, end));
+                }
+                _ if !world.reads.is_empty() => {
+                    let read = next(world.reads.len() as u64) as usize;
+                    world.answer(read, next(6) == 0);
+                }
+                _ => {}
+            }
+            if was.0 != world.data.generation {
+                changes = (false, false);
+            }
+            if world.data.selection.is_none() {
+                continue;
+            }
+            let data = &world.data;
+            let failed = |at: &u64| data.children.failed.contains_key(&((at / PAGE) as u32));
+            if given_up
+                || was != (data.generation, data.children.total.unwrap())
+                || data.failure.is_some()
+                || data.children.shifted
+                || asked.keys().any(failed)
+            {
+                assert!(!world.asks(), "{what}");
+                let lost = world.state().range_lost;
+                assert!(lost || asked.values().all(|selected| !selected), "{what}");
+                asked.clear();
+            }
+            asked.retain(|at, selected| {
+                let Some(id) = data.collection_at(*at) else {
+                    return true;
+                };
+                if *selected {
+                    plain.insert(id);
+                } else {
+                    plain.remove(&id);
+                }
+                false
+            });
+            // Every tile read since the last reload.
+            let pages = data.children.pages.values().filter(|page| page.placed);
+            let read: BTreeSet<i64> = pages
+                .flat_map(|page| page.tiles.iter().filter_map(collection_of))
+                .collect();
+            let named: BTreeSet<i64> = world.collections().named.keys().copied().collect();
+            for id in plain.difference(&named).copied().collect::<Vec<_>>() {
+                assert!(!read.contains(&id), "{what}: {id} was found");
+                // One that came as another went leaves the count, which then tells nothing.
+                let gone = !world.list.contains(&id) || changes == (true, true);
+                assert!(gone || world.state().range_lost, "{what}: {id} left unsaid");
+                plain.remove(&id);
+            }
+            assert_eq!(named, plain, "{what}");
+            if world.collections().removing.is_empty() && asked.values().any(|picks| !picks) {
+                assert!(named.is_subset(&read), "{what}");
+                asked.retain(|_, selected| *selected);
+            }
+            let state = world.state();
+            if !state.reading {
+                assert!(asked.is_empty() && named.is_subset(&read), "{what}");
+                assert_eq!(state.count, named.len() as u64, "{what}");
+            }
+            let shown = |at: &u64| match world.data.collection_at(*at) {
+                Some(id) => plain.contains(&id),
+                None => asked.get(at) == Some(&true),
+            };
+            let total = world.data.children.total.unwrap();
+            let shown = joined((0..total).filter(shown).map(|at| at..at + 1).collect());
+            let shown: Vec<Run> = shown
+                .iter()
+                .map(|r| run(r.start, r.end - r.start))
+                .collect();
+            assert_eq!(world.all_selected(), shown, "{what}");
+        }
+        for _ in out.drain(..) {
+            world.change(|data| data.reorder_ended(ListKind::Children, Ended::NoAnswer));
+        }
+        world.change(|data| drop(data.reload()));
+        world.land_all();
+        if world.data.selection.is_some() {
+            assert!(!world.state().reading, "sequence {sequence}");
+            plain.retain(|id| world.list.contains(id));
+            let selected: BTreeSet<i64> = world.selected().into_iter().collect();
+            assert!(selected.is_subset(&plain), "sequence {sequence}");
+        }
     }
 }

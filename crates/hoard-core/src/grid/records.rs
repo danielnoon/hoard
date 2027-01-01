@@ -455,10 +455,12 @@ pub struct SelectionState {
     pub count: u64,
     /// Everything in the result is selected, less what was taken out again.
     pub everything: bool,
-    /// What is at the tiles of a range that were not loaded is still being read.
+    /// What is at the tiles of a range that were not loaded is still being read; or, of
+    /// collections, the place's children are, which show whether each is still there: act on
+    /// them once it is false.
     pub reading: bool,
-    /// A range could not be read as the person made it, and was given up. True until the
-    /// next call that changes the selection.
+    /// A range could not be read as the person made it, and was given up, or a collection
+    /// selected was not found again. True until the next call that changes the selection.
     pub range_lost: bool,
     /// What acting on a selection of this size takes.
     pub size: SelectionSize,

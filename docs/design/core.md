@@ -734,10 +734,12 @@ pub struct SelectionState {
     pub count: u64,
     /// Everything in the result is selected, less what was taken out again.
     pub everything: bool,
-    /// The items of a range made over tiles that are not loaded are still being read.
+    /// The items of a range made over tiles that are not loaded are still being read; or,
+    /// of collections, the place's children are, which show whether each is still there.
     pub reading: bool,
-    /// A range could not be read as the person made it, and was given up (rule 3).
-    /// True until the next call that changes the selection.
+    /// A range could not be read as the person made it, and was given up (rule 3), or a
+    /// collection selected was not found again. True until the next call that changes the
+    /// selection.
     pub range_lost: bool,
     /// What acting on a selection of this size takes.
     pub size: SelectionSize,
@@ -1332,8 +1334,8 @@ impl GridModel {
   or the top level of tags included), a smart collection, a search, and a position that is
   an item or not loaded. So is a step of the kind that is not selected: `step_items` while
   collections are, `step_children` while items are (owner, 2027-01-01); and
-  `step_children` while the selection's `reading` is true, since what it holds is not
-  known yet.
+  `step_children` while tiles asked for are still to be read, since what is selected is not
+  known yet. While the selected are only being looked for after a reload it is sent.
 - `place_items` is `PATCH /api/collections/{id}/items` with `move` and `keep` for a
   selection of this grid, whose `before` may be one of the items moved, and `PATCH
   /api/items` with `file`, `before`, `order` and `out_of` for one made elsewhere, which
@@ -1436,7 +1438,7 @@ impl GridModel {
     pub fn toggle_child(&self, position: u64);
     pub fn selected_children_in(&self, first: u64, count: u64) -> Vec<Run>;
     /// The collections selected, in the grid's order. Those known so far while `reading`
-    /// is true: an app acts on them once it is false.
+    /// is true, some of which may be there no more: an app acts on them once it is false.
     pub fn selected_collections(&self) -> Vec<i64>;
 }
 ```
@@ -1446,11 +1448,12 @@ impl GridModel {
   order. `holds` goes back to `Nothing` when the last thing is taken out; the mode stays,
   and either kind can be selected. `select_all` selects every collection among the children
   while `holds` is `Collections`, or while it is `Nothing` in a place with children and no
-  items; every item otherwise. With each ID the core keeps the position its tile was last
+  items; every item otherwise. Until it is known whether the place has children and no
+  items, it only begins the mode. With each ID the core keeps the position its tile was last
   seen at, for the order of `selected_collections` and so that `count` counts none twice.
 - **Tiles that are not loaded** and that a range or `select_all` covers are held as the
   positions asked for, to be selected or taken out, and a later call takes its positions
-  from an earlier one. `reading` is true meanwhile, `count` counts those to be selected and
+  from an earlier one. Meanwhile `reading` is true, `count` counts those to be selected and
   `selected_children_in` gives them. While a selection of collections is held the grid reads
   every page of its children, after those shown and under the same limit of reads; each page
   settles the positions asked for in it. Nothing here is "everything": the set is always
@@ -1463,10 +1466,17 @@ impl GridModel {
   is asked for during a reload stands if the first read finds as many children as before.
   The next call reads a page that failed again.
 - **What left.** A collection that leaves the children (deleted or moved, by any device)
-  leaves the selection when the children are read again: once every page of a generation is
-  read, the IDs in none of them leave. None leaves while the pages do not add up to the count
-  of the first, as when another device moves children between two reads; the next reload
-  settles it.
+  leaves the selection when the children are read again. While collections are selected
+  `reading` is true until every page of a generation's children was looked at, so that an app
+  waits before it moves or deletes them. Once no page is still to be read, those found in
+  none of them leave (owner, 2027-01-01). When the pages add up to the count of the first,
+  each child once, they are known to be gone. When a page could not be read, or the pages do
+  not add up, as when another device moved children between two reads, `range_lost` is true
+  too. What cannot be told from the count is one that came in as another went between two
+  reads: a collection passed over for it leaves without a sign. When the generation fails as a
+  whole none leaves, and `reading` stays true until a reload finds them. While the tiles are
+  shown moved by a reorder, none leaves before it is over. Selecting a tile that stayed from
+  before the reload, on a page that could not be read, reads that page again.
 - The rest of rule 7 holds: it lasts through a reload, a new order and a viewer, and ends
   with a search, with `end_selecting` and with the model.
 - `size`, `sensitive` and `summary` are of a selection of items; for collections they

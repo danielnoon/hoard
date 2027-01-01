@@ -25,15 +25,23 @@ pub(in crate::grid) struct Collections {
     /// to be taken out. None is in both.
     adding: Runs,
     removing: Runs,
+    /// No page of this generation's children is still to be read: those named are all in it.
+    confirmed: bool,
 }
 
 impl Collections {
     pub(super) fn is_empty(&self) -> bool {
-        self.named.is_empty() && !self.is_reading()
+        self.named.is_empty() && !self.is_asking()
     }
 
-    pub(super) fn is_reading(&self) -> bool {
+    /// Whether positions asked for are still to be read.
+    fn is_asking(&self) -> bool {
         !self.adding.is_empty() || !self.removing.is_empty()
+    }
+
+    /// Whether what is selected may still change by what is read of the children.
+    pub(super) fn is_reading(&self) -> bool {
+        self.is_asking() || (!self.named.is_empty() && !self.confirmed)
     }
 
     /// Those named that no position asked for decides.
@@ -97,8 +105,9 @@ impl Collections {
     }
 
     /// Takes what the tiles loaded, each a position with its collection, say of the
-    /// positions asked for and of where the named are. Returns whether that answered any.
-    fn saw(&mut self, loaded: &[(u64, i64)]) -> bool {
+    /// positions asked for and of where the named are; `read` is the collections of this
+    /// generation's. Returns whether that answered any.
+    fn saw(&mut self, loaded: &[(u64, i64)], read: &HashSet<i64>) -> bool {
         let mut answered = Vec::new();
         for (at, id) in loaded {
             if contains(&self.adding, *at) {
@@ -118,9 +127,8 @@ impl Collections {
         for runs in [&mut self.adding, &mut self.removing] {
             *runs = without(runs, &answered);
         }
-        // With every one of the named loaded, no other tile is one to take out.
-        let loaded: HashSet<i64> = loaded.iter().map(|(_, id)| *id).collect();
-        if self.named.keys().all(|id| loaded.contains(id)) {
+        // With every one of the named read, no other tile is one to take out.
+        if self.named.keys().all(|id| read.contains(id)) {
             self.removing.clear();
         }
         !answered.is_empty()
@@ -169,7 +177,8 @@ impl Data {
         }
         let tiles = (first..end).map(|at| (at, self.collection_at(at)));
         let tiles: Vec<_> = tiles.collect();
-        if tiles.iter().any(|(_, id)| id.is_none()) {
+        let pages = self.pages_unread();
+        if (tiles.iter()).any(|(at, id)| id.is_none() || pages.contains(&((at / PAGE) as u32))) {
             // A page that could not be read is tried again.
             self.children.failed.clear();
         }
@@ -191,16 +200,24 @@ impl Data {
         self.select_children(position, position, selected);
     }
 
-    /// Whether "select all" is of the collections among the children.
-    pub(super) fn selects_all_collections(&self) -> bool {
+    /// Whether "select all" is of the collections among the children; `None` while it is not
+    /// known whether there are any, and no items.
+    pub(super) fn selects_all_collections(&self) -> Option<bool> {
         match self.selecting() {
-            Selecting::Collections => true,
-            Selecting::Items => false,
-            Selecting::Nothing => {
-                self.has_collections()
-                    && self.children.total.is_some_and(|total| total > 0)
-                    && (!self.has_items || self.library_total() == Some(0))
-            }
+            Selecting::Collections => return Some(true),
+            Selecting::Items => return Some(false),
+            Selecting::Nothing if !self.has_collections() => return Some(false),
+            Selecting::Nothing => {}
+        }
+        let items = if self.has_items {
+            self.library_total()
+        } else {
+            Some(0)
+        };
+        match (self.children.total, items) {
+            (Some(0), _) | (_, Some(1..)) => Some(false),
+            (Some(_), Some(0)) => Some(true),
+            _ => None,
         }
     }
 
@@ -240,15 +257,22 @@ impl Data {
         named.into_iter().map(|(_, id)| id).collect()
     }
 
-    pub(in crate::grid) fn is_reading_collections(&self) -> bool {
-        (self.selection.as_ref()).is_some_and(|selection| selection.collections.is_reading())
+    pub(in crate::grid) fn is_asking_for_collections(&self) -> bool {
+        (self.selection.as_ref()).is_some_and(|selection| selection.collections.is_asking())
     }
 
     /// The pages of children to read for the selection: every one not read in this
     /// generation, while it holds collections or may come to.
     pub(in crate::grid) fn pages_of_selection(&self) -> Vec<u32> {
-        let held = (self.selection.as_ref()).is_some_and(|s| !s.collections.is_empty());
-        let total = self.children.total.filter(|_| held).unwrap_or(0);
+        if (self.selection.as_ref()).is_none_or(|s| s.collections.is_empty()) {
+            return Vec::new();
+        }
+        self.pages_unread()
+    }
+
+    /// The pages of children not read in this generation.
+    fn pages_unread(&self) -> Vec<u32> {
+        let total = self.children.total.unwrap_or(0);
         let read = |page: &u32| (self.children.pages.get(page)).is_some_and(|page| page.placed);
         (0..total.div_ceil(PAGE) as u32)
             .filter(|page| !read(page))
@@ -259,7 +283,7 @@ impl Data {
     /// up.
     pub(in crate::grid) fn give_up_children(&mut self) {
         if let Some(selection) = &mut self.selection
-            && selection.collections.is_reading()
+            && selection.collections.is_asking()
         {
             selection.collections.adding.clear();
             selection.collections.removing.clear();
@@ -313,19 +337,28 @@ impl Data {
         };
         // Those of this generation last: one may show at its place of before too.
         let loaded: Vec<(u64, i64)> = tiles_of(false).chain(tiles_of(true)).collect();
-        // Every child there is was read, each once, so that none was missed while another
-        // device moved them between two reads.
+        // Every child there is was read, each once: one that is in no page is known to be gone,
+        // though another device moved some between two reads.
         let read: HashSet<i64> = tiles_of(true).map(|(_, id)| id).collect();
         let whole = self.children.learned
             && !self.children.shifted
             && self.children.total == Some(read.len() as u64);
+        // Tiles shown moved go back, or are read again, before any is known not to be there.
+        let pending = !self.children.learned
+            || self.placing.moved_children()
+            || (self.pages_of_selection().iter())
+                .any(|page| !self.children.failed.contains_key(page));
         let selection = self.selection.as_mut().expect("it holds collections");
         let collections = &mut selection.collections;
-        let mut changed = collections.saw(&loaded);
-        if whole {
+        let mut changed = collections.saw(&loaded, &read);
+        collections.confirmed = whole || !pending;
+        if collections.confirmed {
             let before = collections.named.len();
             collections.named.retain(|id, _| read.contains(id));
-            changed |= collections.named.len() != before;
+            if collections.named.len() != before {
+                changed = true;
+                selection.lost |= !whole;
+            }
         }
         self.selection_version += u64::from(changed);
     }

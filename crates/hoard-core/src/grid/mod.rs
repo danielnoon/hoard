@@ -742,8 +742,8 @@ impl Inner {
             let parent = data.arrangeable()?;
             let (collections, moved) = match data.selecting() {
                 Selecting::Items => return Err(unarranged("items are selected")),
-                Selecting::Collections if data.is_reading_collections() => {
-                    return Err(unarranged("the selection is still being read"));
+                Selecting::Collections if data.is_asking_for_collections() => {
+                    return Err(unarranged("tiles to be selected are still being read"));
                 }
                 Selecting::Collections => {
                     let selected = data.selected_collections();
@@ -1639,7 +1639,7 @@ impl GridModel {
 
     /// Selects every collection among the children while collections are selected, or while
     /// nothing is in a place that has children and no items; otherwise every item in the
-    /// result.
+    /// result. Only begins selecting while it is not known yet which.
     pub fn select_all(&self) {
         self.inner.mutate(Data::select_all);
     }
@@ -1673,7 +1673,8 @@ impl GridModel {
     }
 
     /// The collections selected, in the grid's order. While the selection's `reading` is true
-    /// they are those known so far: act on them once it is false.
+    /// they are those known so far, some of which may be there no more: act on them once it
+    /// is false.
     pub fn selected_collections(&self) -> Vec<i64> {
         let data = self.inner.data.lock().expect("grid lock");
         data.selected_collections()
@@ -1727,7 +1728,7 @@ impl GridModel {
     /// Moves the selected collections, side by side, or with none selected the child
     /// collection at `position`, one step among their siblings, as `place_children` does. A
     /// step with nowhere to go changes nothing. `Refused` while items are selected, and while
-    /// the selection's `reading` is true.
+    /// tiles that `select_children` or `select_all` asked for are still being read.
     pub async fn step_children(&self, position: u64, step: Step) -> Result<(), CollectionError> {
         let wait = self.inner.step_children(position, step)?;
         answer_of(wait).await.map(|_| ())

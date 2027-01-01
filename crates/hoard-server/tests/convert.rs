@@ -373,6 +373,50 @@ async fn a_page_whose_conversion_fails_is_refused_by_itself() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_page_added_outside_the_set_joins_converted_or_is_refused() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let id = server
+        .add_item(support::ItemSpec::default())
+        .await
+        .to_string();
+    let whole = tiff(&dir, "a.tiff", "rgb24");
+    let mut broken = tiff(&dir, "b.tiff", "gray");
+    undecodable(&mut broken);
+    let mut uploads = Vec::new();
+    for file in [&broken, &whole] {
+        uploads.push(upload(&server, file, &[("filename", "a.tiff")]).await);
+    }
+    let mut events = server.events(None).await;
+    let path = format!("/api/items/{id}/pages");
+    let body = json!({"uploads": uploads});
+    let reply = server.send(Method::POST, &path, body).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let pages = reply.json()["pages"].clone();
+    let mut notices = Vec::new();
+    while notices.len() < 2 {
+        let event = events.data().await;
+        if event["type"] != "job" {
+            notices.push(event);
+        }
+    }
+    assert_eq!(notices[0]["type"], "page_refused");
+    assert_eq!(notices[0]["page"], pages[0]);
+    assert_eq!(notices[0]["reason"], "not_convertible");
+    assert_eq!(notices[1]["type"], "items_changed");
+    let found = item(&server, &id).await;
+    assert_eq!(found["page_count"], 2);
+    let page = &found["pages"][1];
+    assert_eq!(page["id"], pages[1]);
+    assert_eq!(page["versions"][0]["media_type"], "image/png");
+    assert_eq!(page["versions"][1]["original"], true);
+    for size in Size::ALL {
+        let png = blob(&page["versions"][0]);
+        assert!(server.state().thumbnails.path(&png, size).is_some());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_16_bit_tiff_becomes_a_16_bit_png() {
     let server = TestServer::start().await;
     let dir = Scratch::new();

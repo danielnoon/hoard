@@ -54,6 +54,7 @@ pub const MIGRATIONS: &[Migration] = &[
     migration!("0023-purge-items"),
     migration!("0024-page-thumbnails"),
     migration!("0025-refused-pages"),
+    migration!("0026-pending-pages"),
 ];
 
 /// Applies every migration in `migrations` after the database's version, each in its own

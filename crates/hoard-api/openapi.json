@@ -1699,12 +1699,82 @@
         ]
       }
     },
+    "/api/items/{id}/pages": {
+      "post": {
+        "tags": [
+          "items"
+        ],
+        "summary": "Adds finished uploads of the caller's to an item that exists, as pages at its end, in the\norder given.",
+        "description": "Each page is pending at first: `GET /items/{id}` leaves it out, its state is `pending`,\nand its file is served as the item's are. Once its file is read, converted when it is\noutside the set, and its thumbnails made, and no page added before it is still being\njudged, it joins the item: that sets the item's changed date and is told by\n`items_changed`. A page whose file is refused goes by itself, told by `page_refused`, and\nleaves the item as it was. No item that holds the same bytes is looked for. Every upload\nnamed is consumed; a request refused leaves them all.\n\nIt needs `reshape` as well. An item that is gone, or that the caller may not see, is `not_found`; one in the Trash is\n`invalid_request`; one that would have more than 1,000 pages (`hoard_api::ITEM_PAGES`),\nits pending ones counted, is `too_many_pages`. The uploads are refused as a commit's are.",
+        "operationId": "add_pages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPages"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The pages were added, and are pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagesAdded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_pages`: the item would have more pages than one holds; `upload_incomplete`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The request failed; `upload_expired`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": [
+              "edit_items"
+            ]
+          }
+        ]
+      }
+    },
     "/api/items/{id}/pages/{page}": {
       "get": {
         "tags": [
           "items"
         ],
-        "summary": "What became of one page of an item: `pending` while the item is processing, `joined`\nonce it is ready. A page refused in the last 30 days, by itself or with its item, is\ngone (410), with the reason as the code, `not_media` or `not_convertible`. A page the\nitem never had is not found, and so is any page of an item the caller may not see, or\ncould not have seen, by the rules of `/items/{id}`.",
+        "summary": "What became of one page of an item: `pending` while the item is processing, or until a\npage added to an item that exists has joined it; `joined` after that. A page refused in the last 30 days, by itself or with its item, is\ngone (410), with the reason as the code, `not_media` or `not_convertible`. A page the\nitem never had is not found, and so is any page of an item the caller may not see, or\ncould not have seen, by the rules of `/items/{id}`.",
         "operationId": "page_state",
         "parameters": [
           {
@@ -1719,7 +1789,7 @@
           {
             "name": "page",
             "in": "path",
-            "description": "The page, as the commit answered it",
+            "description": "The page, as the request that made it answered",
             "required": true,
             "schema": {
               "type": "integer",
@@ -3713,6 +3783,30 @@
   },
   "components": {
     "schemas": {
+      "AddPages": {
+        "type": "object",
+        "description": "What `POST /api/items/{id}/pages` adds to an item that exists: finished uploads of the\ncaller's, as pages at its end.",
+        "required": [
+          "uploads"
+        ],
+        "properties": {
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The IANA name of the zone the client is in, as in [`CommitRequest`]."
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The uploads' IDs, at least one, none twice, in the order of the pages. With the pages\nthe item has, pending ones counted, at most 1,000 ([`ITEM_PAGES`], else\n`too_many_pages`)."
+          }
+        },
+        "additionalProperties": false
+      },
       "ApiError": {
         "type": "object",
         "description": "The body of every response whose status is not a success.",
@@ -5964,6 +6058,23 @@
           }
         ],
         "description": "What became of a page, as `GET /api/items/{id}/pages/{page}` answers."
+      },
+      "PagesAdded": {
+        "type": "object",
+        "description": "The answer to adding pages.",
+        "required": [
+          "pages"
+        ],
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The pages made, in the order of the uploads, each pending until it joins the item or\nis refused."
+          }
+        }
       },
       "PairedDevice": {
         "type": "object",

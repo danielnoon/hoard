@@ -211,6 +211,45 @@ async fn uploads_are_committed_into_an_item_and_found_again() {
 }
 
 #[tokio::test]
+async fn pages_are_added_to_an_item_and_their_state_is_read() {
+    use hoard_api::{AddPages, PageState};
+
+    let harness = Harness::start().await;
+    let client = harness.owner();
+    let item = harness.add_item().await;
+    let own = client.item(item).await.unwrap().pages[0].id;
+    assert_eq!(
+        client.page_state(item, own).await.unwrap(),
+        PageState::Joined
+    );
+    let upload = harness.add_upload(&support::png(b"a page"), "").await;
+    let request = AddPages {
+        uploads: vec![upload],
+        time_zone: None,
+    };
+    let mut notices = harness.notices();
+    let pages = client.add_pages(item, request).await.unwrap().pages;
+    assert_eq!(pages.len(), 1);
+    assert_eq!(support::next_change(&mut notices).await, [item]);
+    assert_eq!(
+        client.page_state(item, pages[0]).await.unwrap(),
+        PageState::Joined
+    );
+    assert_eq!(client.item(item).await.unwrap().pages[1].id, pages[0]);
+
+    // A refusal comes back as its error.
+    assert_eq!(
+        refusal(client.page_state(item, pages[0] + 1).await),
+        (404, ErrorCode::NotFound)
+    );
+    assert_eq!(
+        refusal(client.add_pages(item, AddPages::default()).await),
+        (400, ErrorCode::InvalidRequest)
+    );
+    harness.stop().await;
+}
+
+#[tokio::test]
 async fn collections_are_made_filled_changed_and_deleted() {
     let harness = Harness::start().await;
     let client = harness.owner();

@@ -127,8 +127,9 @@ is read, converted and thumbnailed, and then joins at the item's end.
 
 ## State
 
-Approved by the owner, 2027-01-01.
+Steps 1 to 9 are built, with their tests: the server, the core's calls and the developer
+client's commands.
 
 ## Next step
 
-Implement, from step 1.
+Step 10, the documents; then the lints and the last run of the tests touched.

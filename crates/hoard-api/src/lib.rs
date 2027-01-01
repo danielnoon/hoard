@@ -461,7 +461,8 @@ pub struct Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum PageState {
-    /// Its item is still processing.
+    /// Its item is still processing, or it was added to an item that exists and has not
+    /// joined it yet.
     Pending,
     /// It is a page of its item, which is ready.
     Joined,
@@ -1223,6 +1224,28 @@ pub struct Committed {
     /// `restored` the one page that holds the file; none for `hidden`, nor from a server
     /// that answered before it was added.
     #[serde(default)]
+    pub pages: Vec<i64>,
+}
+
+/// What `POST /api/items/{id}/pages` adds to an item that exists: finished uploads of the
+/// caller's, as pages at its end.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddPages {
+    /// The uploads' IDs, at least one, none twice, in the order of the pages. With the pages
+    /// the item has, pending ones counted, at most 1,000 ([`ITEM_PAGES`], else
+    /// `too_many_pages`).
+    pub uploads: Vec<String>,
+    /// The IANA name of the zone the client is in, as in [`CommitRequest`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
+}
+
+/// The answer to adding pages.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PagesAdded {
+    /// The pages made, in the order of the uploads, each pending until it joins the item or
+    /// is refused.
     pub pages: Vec<i64>,
 }
 

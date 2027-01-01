@@ -1,4 +1,4 @@
-//! Refusing a processing item whose file Hoard does not take (docs/design/server.md,
+//! Refusing a processing item, or a page added to an item, whose file Hoard does not take (docs/design/server.md,
 //! "Refusing"; decision 0071): the item is deleted as `purge` deletes one, with the
 //! `blobs` rows nothing else names, and a `refused_items` row keeps the reason for 30
 //! days, so that a device that missed the notice reads it from the item. A page whose file
@@ -110,7 +110,7 @@ pub struct RefusedPages {
 }
 
 impl RefusedPages {
-    /// What announces it, naming `device`, the one that committed `item`: the item's
+    /// What announces it, naming `device`, the one that committed `item` or added the page: the item's
     /// refusal alone when it went whole, else one notice a page.
     pub fn notices(&self, item: ItemId, device: Option<i64>) -> Vec<Notice> {
         let hidden = self.sensitive;
@@ -137,33 +137,66 @@ impl RefusedPages {
     }
 }
 
-/// Refuses each of `named` that is still a page of `item`, when that is still processing:
-/// keeps its refusal for its reason, deletes it with its versions and the rows of the blobs
-/// nothing else names, and closes up the pages left. When none is left the whole item is
-/// refused ([`refuse`]), for the reason of the first. `None` when the item is gone or ready.
+/// Refuses the pages of one chain of jobs for `reason` ([`refuse_pages`]): the page `added` to
+/// `item`, or, when that is `None`, every page of the item that is not pending.
+pub fn refuse_chain(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    added: Option<i64>,
+    reason: RefusalReason,
+) -> Result<Option<RefusedPages>, db::Error> {
+    let named: Vec<_> = match added {
+        Some(page) => vec![(page, reason)],
+        None => pages_of(tx, item)?
+            .into_iter()
+            .filter(|(_, pending)| !pending)
+            .map(|(page, _)| (page, reason))
+            .collect(),
+    };
+    refuse_pages(tx, item, &named)
+}
+
+/// The item's pages in order, each with whether it is pending.
+fn pages_of(tx: &Transaction<'_>, item: ItemId) -> Result<Vec<(i64, bool)>, db::Error> {
+    tx.prepare_cached("SELECT id, pending FROM pages WHERE item_id = ?1 ORDER BY position")?
+        .query_map([item.as_bytes().as_slice()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect()
+}
+
+/// Refuses each of `named` that is still a page of `item`, when that is still processing, or
+/// still a pending page of it: keeps its refusal for its reason, deletes it with its versions
+/// and the rows of the blobs nothing else names, and closes up the pages left. When none is
+/// left, pending or not, the whole item is refused ([`refuse`]), for the reason of the first.
+/// `None` when the item is gone, or is ready and none of them is a pending page of it: a
+/// ready item's own pages are never refused.
 pub fn refuse_pages(
     tx: &Transaction<'_>,
     item: ItemId,
     named: &[(i64, RefusalReason)],
 ) -> Result<Option<RefusedPages>, db::Error> {
     let key = item.as_bytes().as_slice();
-    let sensitive: Option<bool> = tx
+    let found: Option<(bool, bool)> = tx
         .query_row(
-            "SELECT sensitive FROM items WHERE id = ?1 AND processing = 1",
+            "SELECT sensitive, processing FROM items WHERE id = ?1",
             [key],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some(sensitive) = sensitive else {
+    let Some((sensitive, processing)) = found else {
         return Ok(None);
     };
     let named: HashMap<i64, RefusalReason> = named.iter().copied().collect();
     let (mut pages, mut left) = (Vec::new(), Vec::new());
-    for page in super::page_ids(tx, item)? {
+    for (page, pending) in pages_of(tx, item)? {
         match named.get(&page) {
-            Some(&reason) => pages.push((page, reason)),
-            None => left.push(page),
+            Some(&reason) if processing || pending => pages.push((page, reason)),
+            _ => left.push(page),
         }
+    }
+    if !processing && pages.is_empty() {
+        return Ok(None);
     }
     for &(page, reason) in &pages {
         keep_page(tx, item, page, reason)?;
@@ -242,11 +275,12 @@ pub fn page_state(
     }
     let key = item.as_bytes().as_slice();
     if let Some(state) = state
-        && connection
-            .prepare_cached("SELECT 1 FROM pages WHERE id = ?1 AND item_id = ?2")?
-            .exists(params![page, key])?
+        && let Some(pending) = connection
+            .prepare_cached("SELECT pending FROM pages WHERE id = ?1 AND item_id = ?2")?
+            .query_row(params![page, key], |row| row.get::<_, bool>(0))
+            .optional()?
     {
-        return Ok(Some(Ok(if state.processing {
+        return Ok(Some(Ok(if state.processing || pending {
             PageState::Pending
         } else {
             PageState::Joined
@@ -818,5 +852,38 @@ mod tests {
             Some(RefusalReason::NotMedia)
         );
         assert_eq!(refused(&tx, trashed, SEES_ALL, false).unwrap(), None);
+    }
+
+    #[test]
+    fn only_a_pending_page_of_a_ready_item_is_refused() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let item = add(&tx, &["own"], &[]);
+        items::make_ready(&tx, item).unwrap();
+        let new = ["bad", "good"].map(|seed| NewVersion {
+            blob: stored(seed),
+            file_name: None,
+            media_type: None,
+            kind: Kind::Image,
+        });
+        let pending = items::add_pending(&tx, item, &new, 1, Some(5)).unwrap();
+        let own = items::page_ids(&tx, item).unwrap()[0];
+        let state = |page| page_state(&tx, item, page, SEES_ALL, true).unwrap();
+        assert_eq!(state(own), Some(Ok(PageState::Joined)));
+        assert_eq!(state(pending[0]), Some(Ok(PageState::Pending)));
+        let named = [
+            (own, RefusalReason::NotMedia),
+            (pending[0], RefusalReason::NotMedia),
+        ];
+        let refused = refuse_pages(&tx, item, &named).unwrap().unwrap();
+        assert_eq!(refused.pages, named[1..]);
+        assert_eq!(refused.removed, [stored("bad").id]);
+        assert_eq!(placed(&tx, item), [(own, 0), (pending[1], 1)]);
+        assert_eq!(state(pending[0]), Some(Err(RefusalReason::NotMedia)));
+        // Its own pages alone are none to refuse.
+        assert_eq!(
+            refuse_chain(&tx, item, None, RefusalReason::NotMedia).unwrap(),
+            None
+        );
     }
 }

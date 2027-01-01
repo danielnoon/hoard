@@ -1490,3 +1490,90 @@ async fn a_commit_that_makes_a_tag_tells_the_tag_tree_changed_and_one_that_does_
     assert_eq!(change(&mut stream).await["type"], "items_changed");
     stream.quiet_apart_from_jobs(&server).await;
 }
+
+/// Adds the uploads of `body` to `item` as pages.
+async fn add_pages(client: &Client, item: &str, body: Value) -> Reply {
+    let path = format!("/api/items/{item}/pages");
+    client.json(Method::POST, &path, body).await
+}
+
+#[tokio::test]
+async fn adding_pages_is_refused_without_consuming_anything() {
+    let server = TestServer::sharing().await;
+    let owner = Client::owner(&server);
+    let viewer = server.pair("Vi", Role::Viewer).await;
+    let viewer = Client::device(&server, &viewer);
+    let nobody = Client::Tcp(server.port(), None);
+    let add = async |spec: support::ItemSpec| server.add_item(spec).await.to_string();
+    let item = add(support::ItemSpec::default()).await;
+    let trashed = add(support::ItemSpec::default().trashed_at(5)).await;
+    // The owner has not opted in to sensitive items.
+    let hidden = add(support::ItemSpec::default().sensitive()).await;
+    let never = hoard_api::ItemId::new_v7(1, [3; 10]).to_string();
+    let upload = owner.upload(&media(b"mine"), &[]).await;
+    let other = owner.upload(&media(b"also mine"), &[]).await;
+    let one = json!({"uploads": [upload]});
+
+    let reply = add_pages(&nobody, &item, one.clone()).await;
+    error(&reply, 401, "unauthenticated");
+    let reply = add_pages(&viewer, &item, one.clone()).await;
+    error(&reply, 403, "forbidden");
+    for (item, status, code) in [
+        (&never, 404, "not_found"),
+        (&hidden, 404, "not_found"),
+        (&trashed, 400, "invalid_request"),
+    ] {
+        error(&add_pages(&owner, item, one.clone()).await, status, code);
+    }
+    let short = owner.begin(10, &[]).await;
+    for (body, status, code) in [
+        (json!({"uploads": []}), 400, "invalid_request"),
+        (json!({"uploads": [upload, upload]}), 400, "invalid_request"),
+        (
+            json!({"uploads": [upload], "tags": ["x"]}),
+            400,
+            "invalid_request",
+        ),
+        (
+            json!({"uploads": [upload], "time_zone": "Mars/Olympus"}),
+            400,
+            "invalid_request",
+        ),
+        (
+            json!({"uploads": [upload, "0".repeat(32)]}),
+            404,
+            "not_found",
+        ),
+        (
+            json!({"uploads": [upload, short]}),
+            409,
+            "upload_incomplete",
+        ),
+    ] {
+        error(&add_pages(&owner, &item, body).await, status, code);
+    }
+
+    // Two short of the most pages, one of them pending: two more fit and a third does not.
+    server
+        .sql(
+            "INSERT INTO pages (item_id, position, pending) \
+             WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?1) \
+             SELECT (SELECT id FROM items WHERE trashed_at IS NULL AND NOT sensitive), \
+                    at, at = ?1 FROM n",
+            vec![(ITEM_PAGES as i64 - 2).into()],
+        )
+        .await;
+    let both = json!({"uploads": [upload, other]});
+    let reply = add_pages(&owner, &item, both.clone()).await;
+    error(&reply, 409, "too_many_pages");
+    for id in [&upload, &other, &short] {
+        assert_eq!(owner.head(id).await.status, 200, "{id}");
+        assert!(server.upload_file(id).exists());
+    }
+    let reply = add_pages(&owner, &item, one).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let reply = add_pages(&owner, &item, json!({"uploads": [other]})).await;
+    error(&reply, 409, "too_many_pages");
+    assert_eq!(owner.head(&other).await.status, 200);
+    assert_eq!(owner.head(&upload).await.status, 404);
+}

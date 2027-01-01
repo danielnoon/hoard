@@ -172,39 +172,38 @@ impl Thumbnails {
 /// The job: make the thumbnails of every page of one item, each from its default version,
 /// or from its original when the default version has no picture. Named apart from the
 /// store, which the plan and the design call `Thumbnails` too.
-/// `device` is the one that committed the item, which the notice that it is ready names.
+/// `device` is the one that committed the item or added the page, which the notices name.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MakeThumbnails {
     pub item: ItemId,
     #[serde(default)]
     pub device: Option<i64>,
+    /// The page added to an item that exists, pending, whose thumbnails alone it makes;
+    /// `None` for the item's own pages, the pending ones left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
 }
 
 impl Job for MakeThumbnails {
     const KIND: &'static str = "thumbnails";
     const CONCURRENCY: usize = 2;
 
-    /// The item's announcement is this, once both its jobs have ended, however this one
-    /// ended: the run itself publishes nothing.
+    /// The item's announcement, or the added page's, is this, however this job ended: the
+    /// run itself publishes nothing.
     fn ended(&self, tx: &Transaction<'_>, _: Outcome) -> Result<Vec<Notice>, crate::db::Error> {
-        let ready = items::ready::end_job(tx, self.item, self.device)?;
-        Ok(ready.map(Notice::Items).into_iter().collect())
+        items::ready::settle(tx, self.item, self.device)
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
-        let item = self.item;
-        let Some(found) = context
-            .database()
-            .read(move |connection| items::find(connection, item, SEES_ALL))
-            .await?
-        else {
+        let (item, added) = (self.item, self.added);
+        let Some(pages) = pages_of(&context, item, added).await? else {
             // Deleted since: nothing to make.
             return Ok(());
         };
         // The first failure, and whether any page's is worth retrying.
         let mut first: Option<Failure> = None;
         let mut retry = false;
-        for page in &found.pages {
+        for page in &pages {
             if context.is_stopping() {
                 return Err(Failure::stopped());
             }
@@ -214,7 +213,7 @@ impl Job for MakeThumbnails {
             if failure.is_stopped() {
                 return Err(failure);
             }
-            let Err(failure) = unless_gone(&context, item, failure).await else {
+            let Err(failure) = unless_gone(&context, item, added, failure).await else {
                 return Ok(());
             };
             retry |= !failure.is_permanent();
@@ -226,6 +225,24 @@ impl Job for MakeThumbnails {
             Some(failure) => Err(failure),
         }
     }
+}
+
+/// The pages to make thumbnails of: the one `added`, or the item's own. `None` when the page
+/// or the item is gone.
+async fn pages_of(
+    context: &Context,
+    item: ItemId,
+    added: Option<i64>,
+) -> Result<Option<Vec<items::Page>>, Failure> {
+    Ok(context
+        .database()
+        .read(move |connection| match added {
+            Some(page) => Ok(items::find_page(connection, item, page)?.map(|page| vec![page])),
+            None => Ok::<_, crate::db::Error>(
+                items::find(connection, item, SEES_ALL)?.map(|item| item.pages),
+            ),
+        })
+        .await?)
 }
 
 /// Makes the thumbnails of one page that are missing.
@@ -291,14 +308,15 @@ fn join_failure(error: JoinError) -> Failure {
     }
 }
 
-/// `failure`, unless the item is gone: an item purged while its thumbnails were being
-/// made has none to make, which is success.
-async fn unless_gone(context: &Context, item: ItemId, failure: Failure) -> Result<(), Failure> {
-    let state = context
-        .database()
-        .read(move |connection| items::state(connection, item, SEES_ALL))
-        .await?;
-    match state {
+/// `failure`, unless the item, or the page `added`, is gone: an item purged while its
+/// thumbnails were being made has none to make, which is success.
+async fn unless_gone(
+    context: &Context,
+    item: ItemId,
+    added: Option<i64>,
+    failure: Failure,
+) -> Result<(), Failure> {
+    match pages_of(context, item, added).await? {
         None => Ok(()),
         Some(_) => Err(failure),
     }
@@ -522,10 +540,14 @@ mod tests {
     async fn a_page_that_fails_does_not_keep_a_later_page_from_its_thumbnails() {
         let (_scratch, item, context, picture) = first_page_missing().await;
         let store = context.thumbnails().clone();
-        let failure = MakeThumbnails { item, device: None }
-            .run(context)
-            .await
-            .unwrap_err();
+        let failure = MakeThumbnails {
+            item,
+            device: None,
+            added: None,
+        }
+        .run(context)
+        .await
+        .unwrap_err();
         for size in Size::ALL {
             assert!(store.path(&picture, size).is_some(), "{size:?}");
         }
@@ -543,10 +565,14 @@ mod tests {
                 .join(&picture.hex()[..2]),
         )
         .unwrap();
-        let failure = MakeThumbnails { item, device: None }
-            .run(context)
-            .await
-            .unwrap_err();
+        let failure = MakeThumbnails {
+            item,
+            device: None,
+            added: None,
+        }
+        .run(context)
+        .await
+        .unwrap_err();
         assert!(!failure.is_permanent(), "{failure}");
         // The first failure's message is the one kept.
         assert!(failure.to_string().contains("is not stored"), "{failure}");
@@ -571,10 +597,14 @@ mod tests {
     #[tokio::test]
     async fn an_item_whose_file_is_not_stored_fails_for_good() {
         let (_scratch, _database, item, context) = item_without_its_file().await;
-        let failure = MakeThumbnails { item, device: None }
-            .run(context)
-            .await
-            .unwrap_err();
+        let failure = MakeThumbnails {
+            item,
+            device: None,
+            added: None,
+        }
+        .run(context)
+        .await
+        .unwrap_err();
         assert!(failure.is_permanent(), "{failure}");
     }
 
@@ -582,7 +612,9 @@ mod tests {
     async fn a_failure_on_an_item_purged_meanwhile_is_success() {
         let (_scratch, database, item, context) = item_without_its_file().await;
         let failure = || Failure::permanent("the blob is not stored");
-        let kept = unless_gone(&context, item, failure()).await.unwrap_err();
+        let kept = unless_gone(&context, item, None, failure())
+            .await
+            .unwrap_err();
         assert!(kept.is_permanent(), "{kept}");
         // Purged under the job.
         database
@@ -594,7 +626,7 @@ mod tests {
             })
             .await
             .unwrap();
-        unless_gone(&context, item, failure()).await.unwrap();
+        unless_gone(&context, item, None, failure()).await.unwrap();
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! ([`crate::formats`]): a page whose file is neither in it nor convertible, or that it
 //! cannot read, is refused by itself, deleted with the blobs nothing else names and
 //! announced; the item is refused when no page is left, and when the probe itself fails for
-//! good. For the pages left the probe sets a version's kind, media type, width, height and duration, overriding
+//! good and no page is pending. For the pages left the probe sets a version's kind, media type, width, height and duration, overriding
 //! what the commit guessed, and fills the item's content date, title, description, artist
 //! and rating where they are empty, from the first of those pages' default version: a picture's,
 //! an animation's or a video's from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
@@ -15,7 +15,9 @@
 //! never touches the item's changed date or changed by: a probe is the library's own
 //! work, not an edit. It marks each judged default version outside the set as
 //! convertible, and the write that ends it enqueues a `convert` for each such page, or
-//! the item's `thumbnails` when there is none. It can run again to the same result.
+//! the item's `thumbnails` when there is none. A page added to an item that exists has a
+//! probe of its own, which judges it the same way and fills nothing of the item. It can run
+//! again to the same result.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -35,10 +37,10 @@ use crate::accounts::now;
 use crate::blobs::{Pin, Stored};
 use crate::convert;
 use crate::embedded::{self, Embedded};
-use crate::events::{ItemsChange, Notice, Refusal};
+use crate::events::{ItemsChange, Notice};
 use crate::fields;
 use crate::formats::{self, Judgement};
-use crate::items::refuse::RefusalReason;
+use crate::items::refuse::{RefusalReason, refuse_chain};
 use crate::items::{self, Actor};
 use crate::jobs::{self, Context, Failure, Job, Outcome};
 use crate::purge;
@@ -76,7 +78,7 @@ impl Default for Programs {
 
 /// The job: probe the files of one item. `time_zone` is the IANA name of the zone the
 /// uploading client is in, which a zoneless date is read in; UTC without one. `device` is
-/// the one that committed the item, which the notice that it is ready names.
+/// the one that committed the item or added the page, which the notices name.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Probe {
     pub item: ItemId,
@@ -84,49 +86,50 @@ pub struct Probe {
     pub time_zone: Option<String>,
     #[serde(default)]
     pub device: Option<i64>,
+    /// The page added to an item that exists, pending, which alone it reads and judges,
+    /// filling nothing of the item; `None` for the item's own pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
 }
 
 impl Job for Probe {
     const KIND: &'static str = "probe";
     const CONCURRENCY: usize = 2;
 
-    /// On failing for good, refuses the item if it is still processing: deletes it,
-    /// keeps its refusal as not convertible and answers the notice, enqueueing nothing;
-    /// its files are left to reconcile. Otherwise, as on success: enqueues a `convert`
-    /// for each page whose default version it found convertible, or else the item's
-    /// `thumbnails`, when it is still processing and has none queued or running; then
-    /// ends the job as one of those that make it ready.
+    /// On failing for good, refuses the page `added`, or the pages of its own of an item
+    /// still processing, the item too when it has no other: deletes them, keeps their
+    /// refusals as not convertible and answers the notices; their files are left to
+    /// reconcile. For the pages left: enqueues a `convert` for each whose default version it
+    /// found convertible, or else the `thumbnails`, when none is queued or running; then
+    /// settles the item.
     fn ended(
         &self,
         tx: &Transaction<'_>,
         outcome: Outcome,
     ) -> Result<Vec<Notice>, crate::db::Error> {
+        let mut notices = Vec::new();
         if outcome == Outcome::Failed
             && let Some(refused) =
-                items::refuse::refuse(tx, self.item, RefusalReason::NotConvertible)?
+                refuse_chain(tx, self.item, self.added, RefusalReason::NotConvertible)?
         {
-            return Ok(vec![Notice::Refused(Refusal {
-                item: self.item,
-                reason: RefusalReason::NotConvertible,
-                device: self.device,
-                hidden: refused.sensitive,
-            })]);
+            notices = refused.notices(self.item, self.device);
         }
         // A page to convert first: the write that ends its last `convert` enqueues the
         // thumbnails, made of the conversion.
-        if !convert::enqueue_for(tx, self.item, self.device)?
-            && items::ready::awaits_thumbnails(tx, self.item)?
+        if !convert::enqueue_for(tx, self.item, self.device, self.added)?
+            && items::ready::awaits_thumbnails(tx, self.item, self.added)?
         {
             jobs::enqueue(
                 tx,
                 &MakeThumbnails {
                     item: self.item,
                     device: self.device,
+                    added: self.added,
                 },
             )?;
         }
-        let ready = items::ready::end_job(tx, self.item, self.device)?;
-        Ok(ready.map(Notice::Items).into_iter().collect())
+        notices.extend(items::ready::settle(tx, self.item, self.device)?);
+        Ok(notices)
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
@@ -136,10 +139,22 @@ impl Job for Probe {
             .as_deref()
             .and_then(|name| TimeZone::get(name).ok())
             .unwrap_or(TimeZone::UTC);
-        let item = self.item;
-        let Some(found) = context
+        let (item, added) = (self.item, self.added);
+        let Some((found, pages)) = context
             .database()
-            .read(move |connection| items::find(connection, item, SEES_ALL))
+            .read(move |connection| {
+                let Some(mut found) = items::find(connection, item, SEES_ALL)? else {
+                    return Ok(None);
+                };
+                let pages = match added {
+                    None => std::mem::take(&mut found.pages),
+                    Some(page) => match items::find_page(connection, item, page)? {
+                        Some(page) => vec![page],
+                        None => return Ok(None),
+                    },
+                };
+                Ok::<_, crate::db::Error>(Some((found, pages)))
+            })
             .await?
         else {
             // Deleted since: nothing to probe.
@@ -157,16 +172,17 @@ impl Job for Probe {
             .attachments
             .iter()
             .any(|attachment| attachment.role == AttachmentRole::Cover);
-        'pages: for (index, page) in found.pages.iter().enumerate() {
-            // The first page not refused, whose file the item's fields and cover come from.
-            let first = index == refused.len();
+        'pages: for (index, page) in pages.iter().enumerate() {
+            // The first page not refused, whose file the item's fields and cover come from;
+            // an added page gives none.
+            let first = index == refused.len() && added.is_none();
             for version in &page.versions {
                 if context.is_stopping() {
                     return Err(Failure::stopped());
                 }
-                // A new item's default versions are judged against the set; a ready item
-                // is never refused.
-                let judged = found.processing && version.is_default;
+                // The default versions of a new item and of an added page are judged against
+                // the set; a ready item's own pages are never refused.
+                let judged = (found.processing || added.is_some()) && version.is_default;
                 let Some(path) = context.blobs().local_path(&version.blob) else {
                     if judged {
                         refused.push((page.id, RefusalReason::NotConvertible));
@@ -176,9 +192,11 @@ impl Job for Probe {
                 };
                 let read = match read_file(context.programs().ffprobe, &path, &zone).await {
                     // Before the last attempt it ends the run: nothing is refused while a
-                    // page may yet be read.
+                    // page may yet be read. An added page is alone in its job, whose
+                    // failing refuses it.
                     Err(error)
                         if judged
+                            && added.is_none()
                             && context.attempt() >= Self::MAX_ATTEMPTS
                             && !error.is_permanent()
                             && !error.is_stopped() =>
@@ -257,7 +275,7 @@ impl Job for Probe {
             return Err(Failure::stopped());
         }
         if !refused.is_empty() {
-            let none_fine = refused.len() == found.pages.len();
+            let none_fine = refused.len() == pages.len();
             // A step, so that a job dropped at the stop deadline still removes the files
             // of the rows it deleted and announces it. It has let go of the store's
             // `Removal` before the cover's `Pin` is taken.
@@ -291,8 +309,9 @@ impl Job for Probe {
                 .write(move |tx| apply(tx, item, &updates, &meta, cover.as_ref()))
                 .await?;
             drop(pin);
-            // A processing item is announced once, when it becomes ready.
-            if let Some(state) = changed.filter(|state| !state.processing) {
+            // A processing item is announced once, when it becomes ready, and an added page
+            // when it joins.
+            if let Some(state) = changed.filter(|state| !state.processing && added.is_none()) {
                 events.items_changed(ItemsChange {
                     items: vec![item],
                     many: false,
@@ -307,7 +326,7 @@ impl Job for Probe {
     }
 }
 
-/// Refuses `pages` of a processing item, each for its reason: deletes them in one write,
+/// Refuses `pages` of a processing item, or a pending page of any, each for its reason: deletes them in one write,
 /// and the item when none is left, with the `blobs` rows nothing else names, keeping their
 /// refusals, then removes those blobs' files and thumbnails, holding the store's `Removal`
 /// from before the write until they are gone, and publishes a `page_refused` a page, or
@@ -2305,6 +2324,7 @@ mod tests {
             item,
             time_zone: None,
             device: Some(4),
+            added: None,
         }
         .run(context)
         .await
@@ -2442,6 +2462,7 @@ echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "hei
                 item: self.item,
                 time_zone: None,
                 device: Some(4),
+                added: None,
             }
             .run(context.at_attempt(attempt, self.programs));
             let stopping = async {

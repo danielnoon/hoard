@@ -317,25 +317,11 @@ pub fn create(tx: &Transaction<'_>, new: &NewItem, by: i64) -> Result<ItemId, Er
         params![id.as_bytes().as_slice(), at, by],
     )?;
     for (position, (page, kind)) in new.pages.iter().zip(kinds).enumerate() {
-        record_blob(tx, &page.blob)?;
         tx.execute(
             "INSERT INTO pages (item_id, position) VALUES (?1, ?2)",
             params![id.as_bytes().as_slice(), position as i64],
         )?;
-        let page_id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO versions \
-             (page_id, blob_id, is_default, file_name, media_type, kind, added_at) \
-             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6)",
-            params![
-                page_id,
-                page.blob.id.to_string(),
-                page.file_name,
-                page.media_type,
-                kind,
-                at
-            ],
-        )?;
+        add_version(tx, tx.last_insert_rowid(), page, kind, at)?;
     }
     for (attachment, role) in new.attachments.iter().zip(roles) {
         record_blob(tx, &attachment.blob)?;
@@ -355,6 +341,57 @@ pub fn create(tx: &Transaction<'_>, new: &NewItem, by: i64) -> Result<ItemId, Er
     Ok(id)
 }
 
+/// Gives the new page `page` its default version, of `kind`, recording its blob.
+fn add_version(
+    tx: &Transaction<'_>,
+    page: i64,
+    version: &NewVersion,
+    kind: &str,
+    at: i64,
+) -> Result<(), Error> {
+    record_blob(tx, &version.blob)?;
+    tx.execute(
+        "INSERT INTO versions \
+         (page_id, blob_id, is_default, file_name, media_type, kind, added_at) \
+         VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6)",
+        params![
+            page,
+            version.blob.id.to_string(),
+            version.file_name,
+            version.media_type,
+            kind,
+            at
+        ],
+    )?;
+    Ok(())
+}
+
+/// Adds `new` to the item `id`, which exists, as pending pages after its last, in order,
+/// added by the user `by` with `device`; answers their IDs. The item itself is not touched.
+pub fn add_pending(
+    tx: &Transaction<'_>,
+    id: ItemId,
+    new: &[NewVersion],
+    by: i64,
+    device: Option<i64>,
+) -> Result<Vec<i64>, Error> {
+    let first = page_ids(tx, id)?.len();
+    let at = now();
+    let mut pages = Vec::with_capacity(new.len());
+    for (position, version) in (first..).zip(new) {
+        let kind = kind_column(version.kind)?;
+        tx.execute(
+            "INSERT INTO pages (item_id, position, pending, pending_by, pending_device) \
+             VALUES (?1, ?2, 1, ?3, ?4)",
+            params![id.as_bytes().as_slice(), position as i64, by, device],
+        )?;
+        let page = tx.last_insert_rowid();
+        add_version(tx, page, version, kind, at)?;
+        pages.push(page);
+    }
+    Ok(pages)
+}
+
 /// A blob's size as the column holds it.
 fn blob_size(blob: &blobs::Stored) -> Result<i64, Error> {
     i64::try_from(blob.size).map_err(|_| Error::Invalid("a blob is too large".into()))
@@ -369,8 +406,8 @@ pub(crate) fn record_blob(tx: &Transaction<'_>, blob: &blobs::Stored) -> Result<
     Ok(())
 }
 
-/// The item, with its pages in order, or `None` if there is no such item or it is
-/// sensitive and the actor does not see sensitive items. A trashed item is returned, with
+/// The item, with its pages in order, the pending ones left out, or `None` if there is no
+/// such item or it is sensitive and the actor does not see sensitive items. A trashed item is returned, with
 /// `trashed_at` set; whether to show it is the caller's.
 pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Result<Option<Item>> {
     let key = id.as_bytes().as_slice();
@@ -412,42 +449,11 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
         return Ok(None);
     };
 
-    let mut versions = connection.prepare(
-        "SELECT pages.position, versions.id, versions.blob_id, blobs.size, versions.is_default, \
-                versions.file_name, versions.media_type, versions.kind, versions.width, \
-                versions.height, versions.duration_ms, versions.is_original, pages.id \
-         FROM pages \
-         JOIN versions ON versions.page_id = pages.id \
-         JOIN blobs ON blobs.id = versions.blob_id \
-         WHERE pages.item_id = ?1 \
-         ORDER BY pages.position, versions.is_default DESC, versions.is_original, versions.id",
+    item.pages = pages(
+        connection,
+        "pages.item_id = ?1 AND pages.pending = 0",
+        [key],
     )?;
-    let mut rows = versions.query([key])?;
-    while let Some(row) = rows.next()? {
-        let position: u32 = unsigned(row, 0)?;
-        let kind: String = row.get(7)?;
-        let version = Version {
-            id: row.get(1)?,
-            blob: blob_from_column(row, 2)?,
-            size: unsigned(row, 3)?,
-            is_default: row.get(4)?,
-            file_name: row.get(5)?,
-            media_type: row.get(6)?,
-            kind: kind_from_column(&kind),
-            width: optional_unsigned(row, 8)?,
-            height: optional_unsigned(row, 9)?,
-            duration_ms: optional_unsigned(row, 10)?,
-            original: row.get(11)?,
-        };
-        match item.pages.last_mut() {
-            Some(page) if page.position == position => page.versions.push(version),
-            _ => item.pages.push(Page {
-                id: row.get(12)?,
-                position,
-                versions: vec![version],
-            }),
-        }
-    }
     item.page_count = u32::try_from(item.pages.len()).unwrap_or(u32::MAX);
     item.kind = item
         .pages
@@ -476,7 +482,65 @@ pub fn find(connection: &Connection, id: ItemId, actor: Actor) -> rusqlite::Resu
     Ok(Some(item))
 }
 
-/// The IDs of the item's pages, in order; none when there is no such item.
+/// The pages that `condition`, on `?1`, holds for, in order, each with its versions.
+fn pages(
+    connection: &Connection,
+    condition: &str,
+    parameters: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<Page>> {
+    let mut versions = connection.prepare(&format!(
+        "SELECT pages.position, versions.id, versions.blob_id, blobs.size, versions.is_default, \
+                versions.file_name, versions.media_type, versions.kind, versions.width, \
+                versions.height, versions.duration_ms, versions.is_original, pages.id \
+         FROM pages \
+         JOIN versions ON versions.page_id = pages.id \
+         JOIN blobs ON blobs.id = versions.blob_id \
+         WHERE {condition} \
+         ORDER BY pages.position, versions.is_default DESC, versions.is_original, versions.id",
+    ))?;
+    let mut pages: Vec<Page> = Vec::new();
+    let mut rows = versions.query(parameters)?;
+    while let Some(row) = rows.next()? {
+        let position: u32 = unsigned(row, 0)?;
+        let kind: String = row.get(7)?;
+        let version = Version {
+            id: row.get(1)?,
+            blob: blob_from_column(row, 2)?,
+            size: unsigned(row, 3)?,
+            is_default: row.get(4)?,
+            file_name: row.get(5)?,
+            media_type: row.get(6)?,
+            kind: kind_from_column(&kind),
+            width: optional_unsigned(row, 8)?,
+            height: optional_unsigned(row, 9)?,
+            duration_ms: optional_unsigned(row, 10)?,
+            original: row.get(11)?,
+        };
+        match pages.last_mut() {
+            Some(page) if page.position == position => page.versions.push(version),
+            _ => pages.push(Page {
+                id: row.get(12)?,
+                position,
+                versions: vec![version],
+            }),
+        }
+    }
+    Ok(pages)
+}
+
+/// The page `page` of `item`, pending or not; `None` when the item has no such page.
+pub fn find_page(
+    connection: &Connection,
+    item: ItemId,
+    page: i64,
+) -> rusqlite::Result<Option<Page>> {
+    let key = item.as_bytes().as_slice();
+    let condition = "pages.item_id = ?1 AND pages.id = ?2";
+    Ok(pages(connection, condition, params![key, page])?.pop())
+}
+
+/// The IDs of the item's pages, in order, the pending ones included, which come last; none
+/// when there is no such item.
 pub fn page_ids(connection: &Connection, id: ItemId) -> rusqlite::Result<Vec<i64>> {
     connection
         .prepare_cached("SELECT id FROM pages WHERE item_id = ?1 ORDER BY position")?

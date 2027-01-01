@@ -154,10 +154,11 @@ impl Server {
         if swept != items::ready::Swept::default() {
             tracing::info!(
                 "{} processing items whose jobs had ended were made ready, {} refused, {} given \
-                 their thumbnails to go on",
+                 their thumbnails to go on; {} added pages refused",
                 swept.ready,
                 swept.refused,
-                swept.continued
+                swept.continued,
+                swept.pages_refused
             );
         }
         enqueue_reconcile(&database).await.map_err(in_database)?;

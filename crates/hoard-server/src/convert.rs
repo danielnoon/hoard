@@ -88,7 +88,7 @@ const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const FFMPEG: &str = "ffmpeg";
 
 /// The job: convert the default version of one page of one item. `device` is the one
-/// that committed the item, which the notice that it is ready names.
+/// that committed the item or added the page, which the notices name.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Convert {
     pub item: ItemId,
@@ -96,6 +96,9 @@ pub struct Convert {
     pub page: i64,
     #[serde(default)]
     pub device: Option<i64>,
+    /// The page again when it was added to an item that exists, and is pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
 }
 
 impl Job for Convert {
@@ -103,20 +106,20 @@ impl Job for Convert {
     // A conversion may use every core.
     const CONCURRENCY: usize = 1;
 
-    /// On failing for good, refuses its page if the item is still processing, as not
-    /// convertible, leaving the files to reconcile; once no `convert` of the item is queued
-    /// or running, every other page still unconverted too (its `convert` failed by the
-    /// runner itself). When that left the item no page, the item went with them.
-    /// Otherwise, once no `convert` is queued or running, enqueues its `thumbnails`; then
-    /// ends the job as one of those that make it ready.
+    /// On failing for good, refuses its page if the item is still processing, or the page
+    /// pending, as not convertible, leaving the files to reconcile; once no `convert` of the
+    /// item's own is queued or running, every other page of its own still unconverted too
+    /// (its `convert` failed by the runner itself). When that left the item no page, the item
+    /// went with them. Otherwise, once no `convert` is queued or running, enqueues the
+    /// `thumbnails`, the item's or the added page's; then settles the item.
     fn ended(
         &self,
         tx: &Transaction<'_>,
         outcome: Outcome,
     ) -> Result<Vec<Notice>, crate::db::Error> {
-        let converting = ready::converting(tx, self.item)?;
+        let converting = ready::converting(tx, self.item, self.added)?;
         // A page converted already is fine, however this run of its job ended.
-        let refused: Vec<_> = unconverted(tx, self.item)?
+        let refused: Vec<_> = unconverted(tx, self.item, self.added)?
             .into_iter()
             .filter(|&page| !converting || (outcome == Outcome::Failed && page == self.page))
             .map(|page| (page, RefusalReason::NotConvertible))
@@ -124,16 +127,17 @@ impl Job for Convert {
         let mut notices = refuse_pages(tx, self.item, &refused)?
             .map(|refused| refused.notices(self.item, self.device))
             .unwrap_or_default();
-        if !converting && ready::awaits_thumbnails(tx, self.item)? {
+        if !converting && ready::awaits_thumbnails(tx, self.item, self.added)? {
             jobs::enqueue(
                 tx,
                 &MakeThumbnails {
                     item: self.item,
                     device: self.device,
+                    added: self.added,
                 },
             )?;
         }
-        notices.extend(ready::end_job(tx, self.item, self.device)?.map(Notice::Items));
+        notices.extend(ready::settle(tx, self.item, self.device)?);
         Ok(notices)
     }
 
@@ -277,39 +281,52 @@ fn store_failed(error: crate::blobs::Error) -> Failure {
     Failure::retry(format!("could not store the conversion: {error}"))
 }
 
-/// Called in the write that ends `item`'s `probe`: enqueues a `convert` for each page
-/// whose default version is convertible, when the item is processing and has no
-/// `convert` queued or running. Answers whether the item awaits a conversion.
+/// Called in the write that ends `item`'s `probe`, or that of the page `added` to it:
+/// enqueues a `convert` for each page of [`unconverted`], when none of them is queued or
+/// running. Answers whether a conversion is awaited.
 pub fn enqueue_for(
     tx: &Transaction<'_>,
     item: ItemId,
     device: Option<i64>,
+    added: Option<i64>,
 ) -> Result<bool, crate::db::Error> {
-    if ready::converting(tx, item)? {
+    if ready::converting(tx, item, added)? {
         return Ok(true);
     }
-    let pages = unconverted(tx, item)?;
+    let pages = unconverted(tx, item, added)?;
     for &page in &pages {
-        jobs::enqueue(tx, &Convert { item, page, device })?;
+        jobs::enqueue(
+            tx,
+            &Convert {
+                item,
+                page,
+                device,
+                added,
+            },
+        )?;
     }
     Ok(!pages.is_empty())
 }
 
-/// The pages of the processing `item` whose default version is still convertible, in
-/// order.
+/// The pages of the processing `item` whose default version is still convertible, in order,
+/// the pending ones left out; or the page `added` to `item`, while it is pending and its
+/// default version still convertible.
 pub(crate) fn unconverted(
     tx: &Transaction<'_>,
     item: ItemId,
+    added: Option<i64>,
 ) -> Result<Vec<i64>, crate::db::Error> {
     tx.prepare_cached(
         "SELECT pages.id FROM pages \
          JOIN items ON items.id = pages.item_id \
          JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
-         WHERE pages.item_id = ?1 AND items.processing = 1 \
+         WHERE pages.item_id = ?1 \
+           AND CASE WHEN ?2 IS NULL THEN items.processing = 1 AND pages.pending = 0 \
+               ELSE pages.id = ?2 AND pages.pending = 1 END \
            AND versions.convertible = 1 AND versions.is_original = 0 \
          ORDER BY pages.position",
     )?
-    .query_map([item.as_bytes().as_slice()], |row| row.get(0))?
+    .query_map(params![item.as_bytes().as_slice(), added], |row| row.get(0))?
     .collect()
 }
 
@@ -322,7 +339,8 @@ struct Source {
     /// Its duration as the probe read it, the whole of a conversion's progress.
     duration_ms: Option<u64>,
     /// The durations of the item's pages converted already, and of those converted or to
-    /// convert: a conversion's progress counts them all.
+    /// convert: a conversion's progress counts them all, without the pending ones. That of a
+    /// pending page counts it alone.
     converted_ms: u64,
     total_ms: u64,
     /// Whether the item is sensitive, which hides its progress from those who do not see
@@ -330,8 +348,8 @@ struct Source {
     sensitive: bool,
 }
 
-/// The page's default version, when the item is processing, it is convertible and the
-/// page has no original yet.
+/// The page's default version, when the item is processing or the page pending, it is
+/// convertible and the page has no original yet.
 fn to_convert(
     connection: &rusqlite::Connection,
     item: ItemId,
@@ -343,17 +361,19 @@ fn to_convert(
                     items.sensitive, \
                     (SELECT coalesce(sum(v.duration_ms), 0) FROM pages AS p \
                      JOIN versions AS v ON v.page_id = p.id \
-                     WHERE p.item_id = ?2 AND v.is_original = 1), \
+                     WHERE p.item_id = ?2 AND (p.id = ?1 OR (p.pending = 0 AND pages.pending = 0)) \
+                       AND v.is_original = 1), \
                     (SELECT coalesce(sum(v.duration_ms), 0) FROM pages AS p \
                      JOIN versions AS v ON v.page_id = p.id \
-                     WHERE p.item_id = ?2 AND (v.is_original = 1 OR \
+                     WHERE p.item_id = ?2 AND (p.id = ?1 OR (p.pending = 0 AND pages.pending = 0)) \
+                       AND (v.is_original = 1 OR \
                            (v.is_default = 1 AND v.convertible = 1 AND NOT EXISTS \
                             (SELECT 1 FROM versions AS o \
                              WHERE o.page_id = p.id AND o.is_original = 1)))) \
              FROM pages \
              JOIN items ON items.id = pages.item_id \
              JOIN versions ON versions.page_id = pages.id AND versions.is_default = 1 \
-             WHERE pages.id = ?1 AND pages.item_id = ?2 AND items.processing = 1 \
+             WHERE pages.id = ?1 AND pages.item_id = ?2 AND (items.processing = 1 OR pages.pending = 1) \
                AND versions.convertible = 1 AND versions.is_original = 0 \
                AND NOT EXISTS (SELECT 1 FROM versions AS original \
                                WHERE original.page_id = pages.id AND original.is_original = 1)",
@@ -398,7 +418,7 @@ fn to_convert(
 
 /// The one write: adds the conversion as the page's default version and makes the
 /// version it was made from the page's original, unless the page has been converted
-/// since or the item is no longer processing, in which case it writes nothing.
+/// since or is no longer to convert, in which case it writes nothing.
 fn add(
     tx: &Transaction<'_>,
     item: ItemId,

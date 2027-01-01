@@ -15,13 +15,13 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hoard_api::{
-    ApiError, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
-    CollectionsDelete, CollectionsMove, CollectionsQuery, CommitRequest, DeviceChange, ErrorCode,
-    FieldChange, FieldId, FileItems, GridQuery, InviteRequest, ItemFieldsChange, ItemId,
-    ItemStateChange, ItemTagsChange, ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest,
-    Role, SearchQuery, SearchScope, Selection, SelectionChange, ServerEvent, SmartQuery, Sort,
-    SummaryRequest, TagChange, TagChoice, TagId, TagSuggestionsQuery, TagsDelete, TagsMerge,
-    TagsMove, TagsQuery, UnfileItems, UserChange,
+    AddPages, ApiError, CollectionChange, CollectionId, CollectionItemsChange,
+    CollectionItemsQuery, CollectionsDelete, CollectionsMove, CollectionsQuery, CommitRequest,
+    DeviceChange, ErrorCode, FieldChange, FieldId, FileItems, GridQuery, InviteRequest,
+    ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange, ItemsDeletion, NewCollection,
+    NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope, Selection, SelectionChange,
+    ServerEvent, SmartQuery, Sort, SummaryRequest, TagChange, TagChoice, TagId,
+    TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsQuery, UnfileItems, UserChange,
 };
 use hoard_core::api::{ApiClient, ClientError, GridPlace, REQUEST_TIMEOUT, ThumbnailSize};
 use hoard_core::events::{Connection, EventStream, Subscription, Update};
@@ -345,6 +345,22 @@ enum Command {
         collections: Vec<i64>,
         #[arg(long)]
         time_zone: Option<String>,
+    },
+    /// Uploads each file and adds them to an item that exists, as pages at its end in the
+    /// order given; prints the pages' IDs, and each upload's progress to stderr as `add`
+    /// does.
+    AddPages {
+        item: ItemId,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        time_zone: Option<String>,
+    },
+    /// What became of a page of an item: pending or joined; a refused one is an error with
+    /// the reason as its code.
+    PageState {
+        item: ItemId,
+        page: i64,
     },
     /// Adds N generated pictures, each different (512 × 384 BMPs), uploading and
     /// committing them one at a time as `add` does; prints its progress to stderr every
@@ -1003,6 +1019,19 @@ async fn call(command: Command, client: &ApiClient) -> Result<Value, Failure> {
             }
             Ok(Value::Null)
         }
+        Command::AddPages {
+            item,
+            files,
+            time_zone,
+        } => {
+            let mut uploads = Vec::new();
+            for file in files {
+                uploads.push(send_file(client, &file, None).await?.to_string());
+            }
+            let request = AddPages { uploads, time_zone };
+            value(&client.add_pages(item, request).await?)
+        }
+        Command::PageState { item, page } => value(&client.page_state(item, page).await?),
         Command::Fill { count, start } => {
             fill(client, count, start).await?;
             Ok(json!({"added": count}))
@@ -1924,6 +1953,37 @@ mod tests {
             _ => panic!("not an upload-cancel"),
         }
         assert!(parse(&["upload-cancel"]).is_err());
+    }
+
+    #[test]
+    fn the_page_commands_take_an_item() {
+        let id = ItemId::new_v7(1, [7; 10]);
+        let text = id.to_string();
+        let parse = |args: &[&str]| {
+            let args = ["hoard-dev"].iter().chain(args).copied();
+            Cli::try_parse_from(args).map(|cli| cli.command)
+        };
+        match parse(&["add-pages", &text, "a.jpg", "b.jpg", "--time-zone", "UTC"]).unwrap() {
+            Command::AddPages {
+                item,
+                files,
+                time_zone,
+            } => assert_eq!(
+                (item, files, time_zone),
+                (
+                    id,
+                    vec!["a.jpg".into(), "b.jpg".into()],
+                    Some("UTC".to_owned())
+                )
+            ),
+            _ => panic!("not add-pages"),
+        }
+        assert!(parse(&["add-pages", &text]).is_err());
+        match parse(&["page-state", &text, "12"]).unwrap() {
+            Command::PageState { item, page } => assert_eq!((item, page), (id, 12)),
+            _ => panic!("not page-state"),
+        }
+        assert!(parse(&["page-state", &text]).is_err());
     }
 
     #[test]

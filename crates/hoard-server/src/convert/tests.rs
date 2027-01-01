@@ -329,6 +329,7 @@ async fn a_convert_run_again_after_its_write_leaves_one_conversion() {
             item: library.item,
             page: library.page,
             device: None,
+            added: None,
         }
         .run(context)
         .await
@@ -386,6 +387,7 @@ async fn a_convert_of_an_item_no_longer_processing_writes_nothing() {
         item: library.item,
         page: library.page,
         device: None,
+        added: None,
     }
     .run(context)
     .await
@@ -903,6 +905,7 @@ async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_run
         item: library.item,
         page: library.page,
         device: None,
+        added: None,
     };
     let running = tokio::spawn(job.run(context));
 
@@ -962,6 +965,7 @@ async fn a_convert_stopped_mid_encode_kills_ffmpeg_leaves_nothing_staged_and_run
         item: library.item,
         page: library.page,
         device: None,
+        added: None,
     }
     .run(context)
     .await
@@ -1022,6 +1026,7 @@ async fn a_conversion_ffmpeg_fails_fails_for_good_and_its_ending_refuses_the_ite
         item: library.item,
         page: library.page,
         device: Some(3),
+        added: None,
     };
     let notice = library
         .database
@@ -1712,6 +1717,7 @@ async fn the_progress_of_an_item_of_several_pages_counts_them_all_and_never_goes
             item: library.item,
             page,
             device: None,
+            added: None,
         }
         .run(context)
         .await
@@ -1762,6 +1768,7 @@ async fn a_convert_whose_item_is_deleted_stops_its_ffmpeg_and_writes_nothing() {
         item: library.item,
         page: library.page,
         device: None,
+        added: None,
     };
     let running = tokio::spawn(job.run(context));
     tokio::time::timeout(Duration::from_secs(120), progress.recv())
@@ -1801,4 +1808,40 @@ fn nice_of(id: &str) -> i32 {
     // The 19th field, the 17th after the program's name in parentheses.
     let after = &stat[stat.rfind(')').unwrap() + 2..];
     after.split(' ').nth(16).unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn an_added_pages_progress_counts_it_alone_and_the_items_own_leaves_it_out() {
+    let library = library_with_a_tiff().await;
+    let (item, own) = (library.item, library.page);
+    let (own, added) = library
+        .database
+        .write(move |tx| {
+            let new = NewVersion {
+                blob: Stored {
+                    id: BlobId::of(b"added"),
+                    size: 5,
+                },
+                file_name: None,
+                media_type: None,
+                kind: Kind::Video,
+            };
+            let added = items::add_pending(tx, item, &[new], 1, Some(3)).unwrap()[0];
+            for (page, ms) in [(own, 100), (added, 7)] {
+                tx.execute(
+                    "UPDATE versions SET convertible = 1, duration_ms = ?2 WHERE page_id = ?1",
+                    [page, ms],
+                )?;
+            }
+            let read = |page| to_convert(tx, item, page).map(|source| source.unwrap().total_ms);
+            let totals = (read(own)?, read(added)?);
+            // Ready, only the added page is still to convert.
+            items::make_ready(tx, item)?;
+            assert!(to_convert(tx, item, own)?.is_none());
+            assert_eq!(read(added)?, 7);
+            Ok::<_, db::Error>(totals)
+        })
+        .await
+        .unwrap();
+    assert_eq!((own, added), (100, 7));
 }

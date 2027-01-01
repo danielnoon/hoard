@@ -6,7 +6,7 @@ use hoard_core::http::HttpError;
 use hoard_core::shell::Abilities;
 use hoard_core::viewer::{ViewerFile, ViewerItem, ViewerState, ViewerStatus};
 
-use crate::item_states::{Change, Run, StateActions};
+use crate::item_states::{self, Change, Run, Sight, StateActions};
 use crate::strings;
 
 /// Where the fetch and decoding of the picture's file has got to, or the playing of a
@@ -120,8 +120,14 @@ pub enum Page {
 
 /// Which of the header's buttons and the menu's entries there are: what the item read
 /// says it is, and none on a state page.
-/// Delete Permanently is there in the Trash alone, the `run` of its viewer.
-pub fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
+/// Delete Permanently is there in the Trash alone, the `run` of its viewer, and the marks
+/// of sensitivity nowhere in it; `sight` says which of them.
+pub fn state_actions(
+    state: &ViewerState,
+    abilities: Abilities,
+    sight: Sight,
+    run: Run,
+) -> StateActions {
     let item = state
         .item
         .as_ref()
@@ -136,7 +142,13 @@ pub fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> Sta
         trash: triage && trashed == Some(false),
         restore: triage && trashed == Some(true),
         delete: abilities.delete_for_good && run == Run::Trash && trashed == Some(true),
+        ..StateActions::default()
     }
+    .with_marks(
+        triage && run != Run::Trash && trashed == Some(false),
+        sight,
+        item_states::known(item.and_then(|item| item.sensitive)),
+    )
 }
 
 /// The change the Delete key asks for where `offered` is what the keys do.
@@ -168,9 +180,15 @@ pub fn key_actions(
             trash: abilities.triage && run != Run::Trash,
             restore: false,
             delete: abilities.delete_for_good && run == Run::Trash && !left,
+            ..StateActions::default()
         }
     } else {
-        state_actions(state, abilities, run)
+        // No key marks sensitive.
+        state_actions(state, abilities, Sight::NotGranted, run).with_marks(
+            false,
+            Sight::NotGranted,
+            item_states::known(None),
+        )
     }
 }
 
@@ -650,7 +668,51 @@ mod tests {
             trash,
             restore: false,
             delete: false,
+            ..StateActions::default()
         }
+    }
+
+    /// Without the marks of sensitivity, which have a test of their own.
+    fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
+        let mut actions = super::state_actions(state, abilities, Sight::NotGranted, run);
+        actions.hide_as_sensitive = false;
+        actions
+    }
+
+    #[test]
+    fn the_viewers_marks_are_by_run_role_sight_and_what_the_item_says() {
+        let marks = |state: &ViewerState, who, sight, run| {
+            let o = super::state_actions(state, who, sight, run);
+            (o.mark_sensitive, o.hide_as_sensitive, o.mark_not_sensitive)
+        };
+        let mut state = ready(ItemKind::Image);
+        let (may, may_not) = (triager(true), triager(false));
+        for (sensitive, seen) in [
+            (Some(false), (true, false, false)),
+            (Some(true), (false, false, true)),
+            (None, (true, false, true)),
+        ] {
+            state.item.as_mut().unwrap().sensitive = sensitive;
+            for run in [Run::Inbox, Run::Elsewhere] {
+                assert_eq!(marks(&state, may, Sight::Sees, run), seen);
+                for sight in [Sight::TurnedOff, Sight::NotGranted] {
+                    assert_eq!(marks(&state, may, sight, run), (false, true, false));
+                }
+                assert_eq!(
+                    marks(&state, may_not, Sight::Sees, run),
+                    (false, false, false)
+                );
+            }
+            assert_eq!(
+                marks(&state, may, Sight::Sees, Run::Trash),
+                (false, false, false)
+            );
+        }
+        state.item.as_mut().unwrap().trashed = Some(true);
+        assert_eq!(
+            marks(&state, may, Sight::Sees, Run::Elsewhere),
+            (false, false, false)
+        );
     }
 
     fn restore_alone() -> StateActions {

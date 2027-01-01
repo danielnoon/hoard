@@ -29,8 +29,8 @@ use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::item_actions::{ItemActions, Target, Verb};
 use crate::item_states::{
-    self, Change, Command, ItemStates, Leaving, Repeats, Selections, SentSelection, Stage, Subject,
-    Undone,
+    Change, Command, ItemStates, Leaving, Repeats, Selections, SentSelection, Sight, Stage,
+    Subject, Undone,
 };
 use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
@@ -194,6 +194,8 @@ struct Content {
     editing: RefCell<Option<(Arc<QueryEditor>, Rc<Toasts>)>>,
     /// What the user's role lets the app offer, as the shell last said.
     abilities: Cell<Abilities>,
+    /// Whether the person sees sensitive items here.
+    sight: Cell<Sight>,
     /// Whether the Trash is being emptied, as the shell last said.
     emptying: Cell<TrashEmptying>,
     grid: RefCell<Option<Rc<GridPage>>>,
@@ -393,19 +395,19 @@ impl Content {
                     }
                 }
             }),
-            ask_delete: Box::new({
+            ask_first: Box::new({
                 let weak = weak.clone();
-                move |subject| {
+                move |change, subject| {
                     if let Some(content) = weak.upgrade() {
-                        content.ask_delete(subject, Box::new(|| {}));
+                        content.ask_first(change, subject, Box::new(|| {}));
                     }
                 }
             }),
             empty_trash: Box::new({
                 let weak = weak.clone();
-                move || {
+                move |unseen| {
                     if let Some(content) = weak.upgrade() {
-                        content.ask_empty_trash();
+                        content.ask_empty_trash(unseen);
                     }
                 }
             }),
@@ -452,30 +454,36 @@ impl Content {
             events,
         );
         page.set_abilities(self.abilities.get());
+        page.set_sight(self.sight.get());
         page.set_emptying(self.emptying.get());
         page.set_covered(self.viewer.borrow().is_some());
         Some(page)
     }
 
-    /// Asks whether to delete `subject` for good, and on "Delete" deletes it, then
-    /// calls `then`.
-    fn ask_delete(self: &Rc<Self>, subject: Subject, then: Box<dyn FnOnce()>) {
+    /// Asks about `change` to `subject`, which takes it from view, and on yes does it,
+    /// then calls `then`: a delete for good or a mark that hides.
+    fn ask_first(self: &Rc<Self>, change: Change, subject: Subject, then: Box<dyn FnOnce()>) {
         let states = self.states.borrow().clone();
         let Some(states) = states else { return };
         let content = Rc::downgrade(self);
-        states.ask_delete(subject, move |subject| {
+        let yes = move |subject| {
             if let Some(content) = content.upgrade() {
-                content.act_on_state(Change::DeleteForGood, subject, None);
+                content.act_on_state(change, subject, None);
                 then();
             }
-        });
+        };
+        if change == Change::DeleteForGood {
+            states.ask_delete(subject, yes);
+        } else {
+            states.ask_hide(subject, self.sight.get(), yes);
+        }
     }
 
-    fn ask_empty_trash(self: &Rc<Self>) {
+    fn ask_empty_trash(self: &Rc<Self>, unseen: bool) {
         let states = self.states.borrow().clone();
         if let Some(states) = states {
             let content = Rc::downgrade(self);
-            states.ask_empty_trash(move || {
+            states.ask_empty_trash(unseen, move || {
                 let grid = content
                     .upgrade()
                     .and_then(|content| content.grid.borrow().clone());
@@ -491,7 +499,7 @@ impl Content {
         let actions = self.selection_actions.borrow().clone();
         let page = self.grid.borrow().clone();
         if let (Some(actions), Some(page)) = (actions, page) {
-            actions.act(asked, page.model());
+            actions.act(asked, page.model(), self.sight.get());
         }
     }
 
@@ -694,11 +702,11 @@ impl Content {
             self.set_viewer_details(true);
         }
         let events = ViewerEvents {
-            ask_delete: Box::new({
+            ask_first: Box::new({
                 let weak = Rc::downgrade(self);
-                move |subject, then| {
+                move |change, subject, then| {
                     if let Some(content) = weak.upgrade() {
-                        content.ask_delete(subject, then);
+                        content.ask_first(change, subject, then);
                     }
                 }
             }),
@@ -761,6 +769,7 @@ impl Content {
                 .clone()
                 .map(|(editor, toasts)| EditSetup { editor, toasts }),
             self.abilities.get(),
+            self.sight.get(),
             from,
         );
         self.navigation.push(page.widget());
@@ -1137,7 +1146,7 @@ impl Content {
             let unnamed = selection.everything && page.model().selected().is_none();
             ActionsShown {
                 count: if unnamed { 0 } else { selection.count },
-                offered: item_states::offered(page.run(), self.abilities.get()),
+                offered: page.offered(selection.sensitive),
             }
         });
         bar.show(shown);
@@ -2013,6 +2022,7 @@ impl Window {
             history: RefCell::new(History::default()),
             maker: RefCell::new(None),
             editing: RefCell::new(None),
+            sight: Cell::default(),
             abilities: Cell::new(Abilities {
                 add: false,
                 make_collection: false,
@@ -2975,6 +2985,8 @@ impl Window {
             self.content.update_actions();
         }
         self.content.abilities.set(state.abilities);
+        let sight = Sight::of(state);
+        self.content.sight.set(sight);
         self.content.emptying.set(state.emptying);
         let states = self.content.states.borrow().clone();
         if let Some(states) = states {
@@ -2982,10 +2994,12 @@ impl Window {
         }
         let viewer = self.content.viewer.borrow().clone();
         if let Some(viewer) = viewer {
+            viewer.set_sight(sight);
             viewer.set_abilities(state.abilities);
         }
         for page in [&self.content.grid, &self.content.waiting] {
             if let Some(page) = &*page.borrow() {
+                page.set_sight(sight);
                 page.set_abilities(state.abilities);
                 page.set_emptying(state.emptying);
             }

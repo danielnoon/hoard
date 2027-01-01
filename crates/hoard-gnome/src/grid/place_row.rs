@@ -35,8 +35,8 @@ pub enum End {
     Progress(String),
 }
 
-/// The end of the row above the Trash's grid, which is `empty` while it holds nothing
-/// or is not yet counted.
+/// The end of the row above the Trash's grid, which is `empty` while it is counted to
+/// hold nothing, hidden from the person or not, or is not yet counted.
 pub fn trash_end(emptying: &TrashEmptying, abilities: Abilities, empty: bool) -> End {
     match *emptying {
         TrashEmptying::Running { done, total } if abilities.see_trash => {

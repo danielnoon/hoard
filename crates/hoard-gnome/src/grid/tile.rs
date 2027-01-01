@@ -52,6 +52,8 @@ mod imp {
         pub folder_icon: gtk::Image,
         pub folder_name: gtk::Label,
         pub folder_count: gtk::Label,
+        /// The mark of a sensitive item, at the top end.
+        pub sensitive: gtk::Image,
         /// The selection's mark, at the top start: drawn while items are being selected.
         pub mark: gtk::Image,
         /// The list item the tile is in, which says whether it is selected.
@@ -126,6 +128,14 @@ mod imp {
             self.badge.append(&self.badge_label);
             self.badge.set_visible(false);
             self.well.add_overlay(&self.badge);
+
+            self.sensitive.set_icon_name(Some("view-conceal-symbolic"));
+            self.sensitive.add_css_class("hoard-tile-badge");
+            self.sensitive.add_css_class("hoard-tile-sensitive");
+            self.sensitive.set_halign(gtk::Align::End);
+            self.sensitive.set_valign(gtk::Align::Start);
+            self.sensitive.set_visible(false);
+            self.well.add_overlay(&self.sensitive);
 
             self.mark.set_icon_name(Some("object-select-symbolic"));
             self.mark.add_css_class("hoard-tile-mark");
@@ -204,8 +214,8 @@ impl TileWidget {
             .is_some_and(|(object, _)| matches!(object.tile(), Some(Tile::Child { .. })))
     }
 
-    /// Has the list item say whether the tile is selected, while items are being
-    /// selected; a folder's and a filler's say nothing.
+    /// Has the list item say whether the item is sensitive, and whether it is selected
+    /// while items are being selected; a folder's and a filler's say nothing.
     fn describe(&self) {
         let imp = self.imp();
         let Some(item) = imp.list_item.upgrade() else {
@@ -213,11 +223,18 @@ impl TileWidget {
         };
         let takes_part =
             imp.selecting.borrow().on.get() && self.core_position().is_some() && !self.is_folder();
-        item.set_accessible_description(match (takes_part, item.is_selected()) {
-            (false, _) => "",
-            (true, true) => strings::tile_selected(),
-            (true, false) => strings::tile_not_selected(),
-        });
+        item.set_accessible_description(&description(
+            self.is_sensitive(),
+            takes_part.then(|| item.is_selected()),
+        ));
+    }
+
+    /// Whether the tile bound is a sensitive item's.
+    fn is_sensitive(&self) -> bool {
+        let bound = self.imp().bound.borrow();
+        (bound.as_ref()).is_some_and(
+            |(object, _)| matches!(object.tile(), Some(Tile::Item { item }) if item.sensitive),
+        )
     }
 
     /// Follows `object` and shows its tile.
@@ -269,6 +286,7 @@ impl TileWidget {
             self.remove_css_class(LEAVING);
         }
         self.describe();
+        imp.sensitive.set_visible(self.is_sensitive());
         if object.is_filler() {
             self.clear_thumbnail(loader);
             self.show_folder(None);
@@ -401,6 +419,24 @@ impl TileWidget {
         imp.badge_label.set_visible(badge.text.is_some());
         imp.badge.set_visible(true);
     }
+}
+
+/// What a screen reader says of a tile beside its name: that it is `sensitive`, and
+/// while items are being selected whether it is `selected`.
+fn description(sensitive: bool, selected: Option<bool>) -> String {
+    let selected = selected.map(|selected| {
+        if selected {
+            strings::tile_selected()
+        } else {
+            strings::tile_not_selected()
+        }
+    });
+    let sensitive = sensitive.then(strings::sensitive);
+    sensitive
+        .into_iter()
+        .chain(selected)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// What selecting is in a grid now, which its tiles share.
@@ -644,6 +680,14 @@ pub fn position_of(widget: &gtk::Widget) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tile_says_that_it_is_sensitive_and_whether_it_is_selected() {
+        assert_eq!(description(false, None), "");
+        assert_eq!(description(true, None), "Sensitive");
+        assert_eq!(description(false, Some(true)), "Selected");
+        assert_eq!(description(true, Some(false)), "Sensitive, Not selected");
+    }
 
     /// What a click does with Ctrl and Shift each way, in the order: neither, Ctrl,
     /// Shift, both.

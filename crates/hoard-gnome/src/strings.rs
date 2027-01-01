@@ -3492,3 +3492,183 @@ pub fn shortcut_select_range() -> &'static str {
 pub fn shortcut_stop_selecting() -> &'static str {
     "Stop Selecting"
 }
+
+/// GNOME menu entry, and the button of the question before it: mark an item or a selection sensitive
+pub fn mark_as_sensitive() -> &'static str {
+    "Mark as Sensitive"
+}
+
+/// GNOME menu entry for someone who does not see sensitive items: it asks first
+pub fn mark_as_sensitive_asking() -> &'static str {
+    "Mark as Sensitive…"
+}
+
+/// GNOME menu entry, and a button: mark an item or a selection as not sensitive
+pub fn mark_as_not_sensitive() -> &'static str {
+    "Mark as Not Sensitive"
+}
+
+/// GNOME tooltip of the action bar's button that opens a menu of further actions
+pub fn more_actions() -> &'static str {
+    "More Actions"
+}
+
+/// GNOME name of the mark of a sensitive item: what a screen reader says of its tile, and the mark in the viewer's header and its tooltip
+pub fn sensitive() -> &'static str {
+    "Sensitive"
+}
+
+/// GNOME toast after an item was marked sensitive. The name is its title or file name
+pub fn marked_sensitive(name: &str) -> String {
+    format!("“{name}” marked as sensitive")
+}
+
+/// GNOME toast after an item with neither title nor file name was marked sensitive
+pub fn item_marked_sensitive() -> &'static str {
+    "Item marked as sensitive"
+}
+
+/// GNOME toast after an item was marked as not sensitive. The name is its title or file name
+pub fn marked_not_sensitive(name: &str) -> String {
+    format!("“{name}” marked as not sensitive")
+}
+
+/// GNOME toast after an item with neither title nor file name was marked as not sensitive
+pub fn item_marked_not_sensitive() -> &'static str {
+    "Item marked as not sensitive"
+}
+
+/// GNOME toast: marking an item sensitive did not work. The name is its title or file name
+pub fn could_not_mark_sensitive(name: &str) -> String {
+    format!("Couldn't mark “{name}” as sensitive")
+}
+
+/// GNOME toast: marking an item sensitive did not work, for an item with neither title nor file name
+pub fn could_not_mark_item_sensitive() -> &'static str {
+    "Couldn't mark the item as sensitive"
+}
+
+/// GNOME toast: marking an item as not sensitive did not work. The name is its title or file name
+pub fn could_not_mark_not_sensitive(name: &str) -> String {
+    format!("Couldn't mark “{name}” as not sensitive")
+}
+
+/// GNOME toast: marking an item as not sensitive did not work, for an item with neither title nor file name
+pub fn could_not_mark_item_not_sensitive() -> &'static str {
+    "Couldn't mark the item as not sensitive"
+}
+
+/// GNOME toast after a selection was marked sensitive: how many the library marked
+pub fn items_marked_sensitive(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item marked as sensitive")
+    } else {
+        format!("{count} items marked as sensitive")
+    }
+}
+
+/// GNOME toast after a selection was marked as not sensitive: how many the library marked
+pub fn items_marked_not_sensitive(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item marked as not sensitive")
+    } else {
+        format!("{count} items marked as not sensitive")
+    }
+}
+
+/// GNOME toast: marking a selection sensitive did not work
+pub fn could_not_mark_selected_sensitive() -> &'static str {
+    "Couldn't mark the selected items as sensitive"
+}
+
+/// GNOME toast: marking a selection as not sensitive did not work
+pub fn could_not_mark_selected_not_sensitive() -> &'static str {
+    "Couldn't mark the selected items as not sensitive"
+}
+
+/// GNOME dialog's heading before an item is marked sensitive by someone who will not see it. The name is its title or file name
+pub fn mark_sensitive_question(name: &str) -> String {
+    format!("Mark “{name}” as Sensitive?")
+}
+
+/// GNOME dialog's heading, as above, for an item with neither title nor file name
+pub fn mark_item_sensitive_question() -> &'static str {
+    "Mark This Item as Sensitive?"
+}
+
+/// GNOME dialog's heading before a selection is marked sensitive
+pub fn mark_items_sensitive_question(count: u64) -> String {
+    if count == 1 {
+        format!("Mark {count} Item as Sensitive?")
+    } else {
+        format!("Mark {count} Items as Sensitive?")
+    }
+}
+
+/// GNOME dialog's heading before more items than can be undone are marked as not sensitive
+pub fn mark_items_not_sensitive_question(count: u64) -> String {
+    if count == 1 {
+        format!("Mark {count} Item as Not Sensitive?")
+    } else {
+        format!("Mark {count} Items as Not Sensitive?")
+    }
+}
+
+/// GNOME dialog before marking sensitive, for someone who has sensitive items turned off on this computer
+pub fn sensitive_turned_off_body() -> &'static str {
+    "Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences."
+}
+
+/// GNOME dialog before marking sensitive, for someone who has not been granted sensitive items
+pub fn sensitive_not_granted_body() -> &'static str {
+    "Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again."
+}
+
+/// GNOME Preferences, the title of the group about sensitive items
+pub fn preferences_sensitive() -> &'static str {
+    "Sensitive Items"
+}
+
+/// GNOME Preferences, a switch
+pub fn show_sensitive_items() -> &'static str {
+    "Show Sensitive Items"
+}
+
+/// GNOME Preferences, under the switch Show Sensitive Items
+pub fn show_sensitive_items_subtitle() -> &'static str {
+    "On this computer"
+}
+
+/// GNOME Preferences, a toast: turning sensitive items on or off did not work
+pub fn could_not_change_sensitive() -> &'static str {
+    "Couldn't change whether sensitive items are shown"
+}
+
+/// GNOME count above the Trash's grid, for an admin, when it also holds items hidden from them
+pub fn count_items_and_hidden(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item, and hidden items")
+    } else {
+        format!("{count} items, and hidden items")
+    }
+}
+
+/// GNOME count above the Trash's grid, for an admin, when it holds only items hidden from them
+pub fn hidden_items() -> &'static str {
+    "Hidden items"
+}
+
+/// GNOME grid of the Trash, a status page's title when all it holds is hidden from this admin
+pub fn nothing_to_show() -> &'static str {
+    "Nothing to Show"
+}
+
+/// GNOME grid of the Trash, under "Nothing to Show"
+pub fn trash_holds_hidden() -> &'static str {
+    "The Trash holds only sensitive items, which are hidden"
+}
+
+/// GNOME dialog before the Trash is emptied, a second sentence when it holds items hidden from this admin
+pub fn empty_the_trash_hidden() -> &'static str {
+    "This includes sensitive items, which are hidden."
+}

@@ -1445,4 +1445,83 @@
     <string name="shortcut_select_range">Select a range</string>
     <!-- GNOME Keyboard Shortcuts dialog, what Escape does while items are being selected -->
     <string name="shortcut_stop_selecting">Stop selecting</string>
+    <!-- GNOME menu entry, and the button of the question before it: mark an item or a selection sensitive -->
+    <string name="mark_as_sensitive">Mark as sensitive</string>
+    <!-- GNOME menu entry for someone who does not see sensitive items: it asks first -->
+    <string name="mark_as_sensitive_asking">Mark as sensitive</string>
+    <!-- GNOME menu entry, and a button: mark an item or a selection as not sensitive -->
+    <string name="mark_as_not_sensitive">Mark as not sensitive</string>
+    <!-- GNOME tooltip of the action bar's button that opens a menu of further actions -->
+    <string name="more_actions">More actions</string>
+    <!-- GNOME name of the mark of a sensitive item: what a screen reader says of its tile, and the mark in the viewer's header and its tooltip -->
+    <string name="sensitive">Sensitive</string>
+    <!-- GNOME toast after an item was marked sensitive. The name is its title or file name -->
+    <string name="marked_sensitive">“%1$s” marked as sensitive</string>
+    <!-- GNOME toast after an item with neither title nor file name was marked sensitive -->
+    <string name="item_marked_sensitive">Item marked as sensitive</string>
+    <!-- GNOME toast after an item was marked as not sensitive. The name is its title or file name -->
+    <string name="marked_not_sensitive">“%1$s” marked as not sensitive</string>
+    <!-- GNOME toast after an item with neither title nor file name was marked as not sensitive -->
+    <string name="item_marked_not_sensitive">Item marked as not sensitive</string>
+    <!-- GNOME toast: marking an item sensitive did not work. The name is its title or file name -->
+    <string name="could_not_mark_sensitive">Couldn\'t mark “%1$s” as sensitive</string>
+    <!-- GNOME toast: marking an item sensitive did not work, for an item with neither title nor file name -->
+    <string name="could_not_mark_item_sensitive">Couldn\'t mark the item as sensitive</string>
+    <!-- GNOME toast: marking an item as not sensitive did not work. The name is its title or file name -->
+    <string name="could_not_mark_not_sensitive">Couldn\'t mark “%1$s” as not sensitive</string>
+    <!-- GNOME toast: marking an item as not sensitive did not work, for an item with neither title nor file name -->
+    <string name="could_not_mark_item_not_sensitive">Couldn\'t mark the item as not sensitive</string>
+    <!-- GNOME toast after a selection was marked sensitive: how many the library marked -->
+    <plurals name="items_marked_sensitive">
+        <item quantity="one">%1$d item marked as sensitive</item>
+        <item quantity="other">%1$d items marked as sensitive</item>
+    </plurals>
+    <!-- GNOME toast after a selection was marked as not sensitive: how many the library marked -->
+    <plurals name="items_marked_not_sensitive">
+        <item quantity="one">%1$d item marked as not sensitive</item>
+        <item quantity="other">%1$d items marked as not sensitive</item>
+    </plurals>
+    <!-- GNOME toast: marking a selection sensitive did not work -->
+    <string name="could_not_mark_selected_sensitive">Couldn\'t mark the selected items as sensitive</string>
+    <!-- GNOME toast: marking a selection as not sensitive did not work -->
+    <string name="could_not_mark_selected_not_sensitive">Couldn\'t mark the selected items as not sensitive</string>
+    <!-- GNOME dialog's heading before an item is marked sensitive by someone who will not see it. The name is its title or file name -->
+    <string name="mark_sensitive_question">Mark “%1$s” as sensitive?</string>
+    <!-- GNOME dialog's heading, as above, for an item with neither title nor file name -->
+    <string name="mark_item_sensitive_question">Mark this item as sensitive?</string>
+    <!-- GNOME dialog's heading before a selection is marked sensitive -->
+    <plurals name="mark_items_sensitive_question">
+        <item quantity="one">Mark %1$d item as sensitive?</item>
+        <item quantity="other">Mark %1$d items as sensitive?</item>
+    </plurals>
+    <!-- GNOME dialog's heading before more items than can be undone are marked as not sensitive -->
+    <plurals name="mark_items_not_sensitive_question">
+        <item quantity="one">Mark %1$d item as not sensitive?</item>
+        <item quantity="other">Mark %1$d items as not sensitive?</item>
+    </plurals>
+    <!-- GNOME dialog before marking sensitive, for someone who has sensitive items turned off on this computer -->
+    <string name="sensitive_turned_off_body">Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences.</string>
+    <!-- GNOME dialog before marking sensitive, for someone who has not been granted sensitive items -->
+    <string name="sensitive_not_granted_body">Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again.</string>
+    <!-- GNOME Preferences, the title of the group about sensitive items -->
+    <string name="preferences_sensitive">Sensitive items</string>
+    <!-- GNOME Preferences, a switch -->
+    <string name="show_sensitive_items">Show sensitive items</string>
+    <!-- GNOME Preferences, under the switch Show Sensitive Items -->
+    <string name="show_sensitive_items_subtitle">On this computer</string>
+    <!-- GNOME Preferences, a toast: turning sensitive items on or off did not work -->
+    <string name="could_not_change_sensitive">Couldn\'t change whether sensitive items are shown</string>
+    <!-- GNOME count above the Trash's grid, for an admin, when it also holds items hidden from them -->
+    <plurals name="count_items_and_hidden">
+        <item quantity="one">%1$d item, and hidden items</item>
+        <item quantity="other">%1$d items, and hidden items</item>
+    </plurals>
+    <!-- GNOME count above the Trash's grid, for an admin, when it holds only items hidden from them -->
+    <string name="hidden_items">Hidden items</string>
+    <!-- GNOME grid of the Trash, a status page's title when all it holds is hidden from this admin -->
+    <string name="nothing_to_show">Nothing to show</string>
+    <!-- GNOME grid of the Trash, under "Nothing to Show" -->
+    <string name="trash_holds_hidden">The Trash holds only sensitive items, which are hidden</string>
+    <!-- GNOME dialog before the Trash is emptied, a second sentence when it holds items hidden from this admin -->
+    <string name="empty_the_trash_hidden">This includes sensitive items, which are hidden.</string>
 </resources>

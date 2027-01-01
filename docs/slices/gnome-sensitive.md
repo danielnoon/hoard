@@ -132,8 +132,10 @@ None yet.
 Approved by the owner, 2027-01-01. The owner also agreed to be shown the development copy after the slice, by the
 orchestrator and not the implementer.
 
-main (d6aa4676) is merged in; this track's decision 0212 is now 0213. Nothing is built yet.
+main (d6aa4676) is merged in; this track's decision 0212 is now 0213.
+
+Steps 1 to 7 and 9 are built, with their unit tests; `cargo test -p hoard-gnome` (709) and clippy are clean.
 
 ## Next step
 
-Step 1.
+Step 8 (seeing it in the running app), then step 10 (the design documents).

@@ -94,6 +94,12 @@ gridview.hoard-grid.selecting .hoard-tile-folder {
   font-feature-settings: "tnum";
 }
 
+/* A sensitive item's mark, at the top end: round. */
+.hoard-tile-sensitive {
+  padding: 4px;
+  border-radius: 999px;
+}
+
 /* An empty position that ends a row of folder tiles: nothing is drawn. */
 .hoard-tile-filler {
   background: none;

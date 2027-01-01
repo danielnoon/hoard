@@ -661,6 +661,24 @@ impl App {
         });
     }
 
+    /// Show Sensitive Items was turned on or off in Preferences.
+    fn show_sensitive_changed(self: &Rc<Self>, show: bool) {
+        let shell = self.core.borrow().as_ref().map(|core| core.shell());
+        let Some(shell) = shell else { return };
+        let guard = crate::pending::app().begin();
+        let app = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = shell.show_sensitive(show).await;
+            drop(guard);
+            if result.is_err()
+                && let Some(app) = app.upgrade()
+                && let Some(preferences) = &*app.preferences.borrow()
+            {
+                preferences.show_sensitive_failed();
+            }
+        });
+    }
+
     /// Opens Preferences over the window.
     fn show_preferences(self: &Rc<Self>) {
         if self.preferences.borrow().is_some() {
@@ -716,8 +734,20 @@ impl App {
                     }
                 }
             },
+            {
+                let app = weak.clone();
+                move |show| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_sensitive_changed(show);
+                    }
+                }
+            },
             &self.paths.library,
         ));
+        if let Some(core) = &*self.core.borrow() {
+            let state = core.shell().state();
+            preferences.show_sensitive(state.sensitive_granted, state.shows_sensitive);
+        }
         preferences.draw(self.supervisor.borrow().state());
         preferences.show_share_row(self.share_enabled());
         {
@@ -1094,6 +1124,9 @@ impl App {
                 let Some(app) = app.upgrade() else { return };
                 if let Some(window) = &*app.window.borrow() {
                     window.shell_changed(&state);
+                }
+                if let Some(preferences) = &*app.preferences.borrow() {
+                    preferences.show_sensitive(state.sensitive_granted, state.shows_sensitive);
                 }
                 app.administer.set(state.abilities.administer);
                 app.edit.set(state.abilities.edit);

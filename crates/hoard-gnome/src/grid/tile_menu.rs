@@ -20,8 +20,9 @@ pub fn menu_item(label: &str, action: &str, accel: Option<&str>) -> gio::MenuIte
     item
 }
 
-/// Mark as Triaged, Move to Trash, Restore and Delete Permanently of the group `group`. With `offered`, those
-/// it offers; without, all, each there only while its action is enabled.
+/// Mark as Triaged, the marks of sensitivity, Move to Trash, Restore and Delete
+/// Permanently of the group `group`. With `offered`, those it offers; without, all, each
+/// there only while its action is enabled.
 pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     let section = gio::Menu::new();
     for (label, action, accel, there) in [
@@ -30,6 +31,24 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
             "triage",
             Some("<Control>m"),
             offered.is_none_or(|offered| offered.triage),
+        ),
+        (
+            strings::mark_as_sensitive(),
+            "mark-sensitive",
+            None,
+            offered.is_none_or(|offered| offered.mark_sensitive),
+        ),
+        (
+            strings::mark_as_sensitive_asking(),
+            "hide-as-sensitive",
+            None,
+            offered.is_none_or(|offered| offered.hide_as_sensitive),
+        ),
+        (
+            strings::mark_as_not_sensitive(),
+            "mark-not-sensitive",
+            None,
+            offered.is_none_or(|offered| offered.mark_not_sensitive),
         ),
         (
             strings::move_to_trash(),
@@ -233,6 +252,7 @@ mod tests {
                     trash,
                     restore: false,
                     delete: false,
+                    ..StateActions::default()
                 },
                 false,
                 false,
@@ -270,7 +290,8 @@ mod tests {
     fn a_selected_tiles_menu_holds_the_selections_actions_alone_for_each_run_and_role() {
         use hoard_core::shell::Abilities;
 
-        use crate::item_states::{Run, offered};
+        use crate::item_states::{Run, Sight, offered};
+        use hoard_core::grid::SelectedSensitive;
 
         let role = |triage, delete| Abilities {
             add: false,
@@ -294,9 +315,34 @@ mod tests {
             (Run::Elsewhere, viewer, &[]),
             (Run::Trash, viewer, &[]),
         ] {
-            let menu = selection(offered(run, who));
+            // Without the marks, which have a test of their own.
+            let mut offered = offered(run, who, Sight::Sees, SelectedSensitive::None);
+            offered.mark_sensitive = false;
+            let menu = selection(offered);
             assert_eq!(actions(&menu).concat(), expected, "{run:?} {who:?}");
         }
+    }
+
+    #[test]
+    fn the_marks_stand_between_mark_as_triaged_and_move_to_trash() {
+        let all = StateActions {
+            triage: true,
+            trash: true,
+            mark_sensitive: true,
+            hide_as_sensitive: true,
+            mark_not_sensitive: true,
+            ..StateActions::default()
+        };
+        assert_eq!(
+            actions(&selection(all)).concat(),
+            [
+                "tile.triage",
+                "tile.mark-sensitive",
+                "tile.hide-as-sensitive",
+                "tile.mark-not-sensitive",
+                "tile.trash"
+            ]
+        );
     }
 
     #[test]

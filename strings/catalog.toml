@@ -3223,3 +3223,161 @@ label = true
 note = "GNOME Keyboard Shortcuts dialog, what Escape does while items are being selected"
 text = "Stop selecting"
 label = true
+
+# Marking sensitive (GNOME; docs/design/gnome-screens.md, Marking sensitive, Preferences and The Trash).
+
+[mark_as_sensitive]
+note = "GNOME menu entry, and the button of the question before it: mark an item or a selection sensitive"
+text = "Mark as sensitive"
+label = true
+
+[mark_as_sensitive_asking]
+note = "GNOME menu entry for someone who does not see sensitive items: it asks first"
+text = "Mark as sensitive"
+label = true
+dialog = true
+
+[mark_as_not_sensitive]
+note = "GNOME menu entry, and a button: mark an item or a selection as not sensitive"
+text = "Mark as not sensitive"
+label = true
+
+[more_actions]
+note = "GNOME tooltip of the action bar's button that opens a menu of further actions"
+text = "More actions"
+label = true
+
+[sensitive]
+note = "GNOME name of the mark of a sensitive item: what a screen reader says of its tile, and the mark in the viewer's header and its tooltip"
+text = "Sensitive"
+label = true
+
+[marked_sensitive]
+note = "GNOME toast after an item was marked sensitive. The name is its title or file name"
+args = { name = "text" }
+text = "“{name}” marked as sensitive"
+
+[item_marked_sensitive]
+note = "GNOME toast after an item with neither title nor file name was marked sensitive"
+text = "Item marked as sensitive"
+
+[marked_not_sensitive]
+note = "GNOME toast after an item was marked as not sensitive. The name is its title or file name"
+args = { name = "text" }
+text = "“{name}” marked as not sensitive"
+
+[item_marked_not_sensitive]
+note = "GNOME toast after an item with neither title nor file name was marked as not sensitive"
+text = "Item marked as not sensitive"
+
+[could_not_mark_sensitive]
+note = "GNOME toast: marking an item sensitive did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't mark “{name}” as sensitive"
+
+[could_not_mark_item_sensitive]
+note = "GNOME toast: marking an item sensitive did not work, for an item with neither title nor file name"
+text = "Couldn't mark the item as sensitive"
+
+[could_not_mark_not_sensitive]
+note = "GNOME toast: marking an item as not sensitive did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't mark “{name}” as not sensitive"
+
+[could_not_mark_item_not_sensitive]
+note = "GNOME toast: marking an item as not sensitive did not work, for an item with neither title nor file name"
+text = "Couldn't mark the item as not sensitive"
+
+[items_marked_sensitive]
+note = "GNOME toast after a selection was marked sensitive: how many the library marked"
+args = { count = "number" }
+one = "{count} item marked as sensitive"
+other = "{count} items marked as sensitive"
+
+[items_marked_not_sensitive]
+note = "GNOME toast after a selection was marked as not sensitive: how many the library marked"
+args = { count = "number" }
+one = "{count} item marked as not sensitive"
+other = "{count} items marked as not sensitive"
+
+[could_not_mark_selected_sensitive]
+note = "GNOME toast: marking a selection sensitive did not work"
+text = "Couldn't mark the selected items as sensitive"
+
+[could_not_mark_selected_not_sensitive]
+note = "GNOME toast: marking a selection as not sensitive did not work"
+text = "Couldn't mark the selected items as not sensitive"
+
+[mark_sensitive_question]
+note = "GNOME dialog's heading before an item is marked sensitive by someone who will not see it. The name is its title or file name"
+args = { name = "text" }
+text = "Mark “{name}” as sensitive?"
+label = true
+
+[mark_item_sensitive_question]
+note = "GNOME dialog's heading, as above, for an item with neither title nor file name"
+text = "Mark this item as sensitive?"
+label = true
+
+[mark_items_sensitive_question]
+note = "GNOME dialog's heading before a selection is marked sensitive"
+args = { count = "number" }
+one = "Mark {count} item as sensitive?"
+other = "Mark {count} items as sensitive?"
+label = true
+
+[mark_items_not_sensitive_question]
+note = "GNOME dialog's heading before more items than can be undone are marked as not sensitive"
+args = { count = "number" }
+one = "Mark {count} item as not sensitive?"
+other = "Mark {count} items as not sensitive?"
+label = true
+
+[sensitive_turned_off_body]
+note = "GNOME dialog before marking sensitive, for someone who has sensitive items turned off on this computer"
+text = "Sensitive items are not shown on this computer, so these will disappear from view. To see them again, turn on Show Sensitive Items in Preferences."
+
+[sensitive_not_granted_body]
+note = "GNOME dialog before marking sensitive, for someone who has not been granted sensitive items"
+text = "Sensitive items are not shown to you, so these will disappear from view. Someone who sees sensitive items can show them again."
+
+[preferences_sensitive]
+note = "GNOME Preferences, the title of the group about sensitive items"
+text = "Sensitive items"
+label = true
+
+[show_sensitive_items]
+note = "GNOME Preferences, a switch"
+text = "Show sensitive items"
+label = true
+
+[show_sensitive_items_subtitle]
+note = "GNOME Preferences, under the switch Show Sensitive Items"
+text = "On this computer"
+
+[could_not_change_sensitive]
+note = "GNOME Preferences, a toast: turning sensitive items on or off did not work"
+text = "Couldn't change whether sensitive items are shown"
+
+[count_items_and_hidden]
+note = "GNOME count above the Trash's grid, for an admin, when it also holds items hidden from them"
+args = { count = "number" }
+one = "{count} item, and hidden items"
+other = "{count} items, and hidden items"
+
+[hidden_items]
+note = "GNOME count above the Trash's grid, for an admin, when it holds only items hidden from them"
+text = "Hidden items"
+
+[nothing_to_show]
+note = "GNOME grid of the Trash, a status page's title when all it holds is hidden from this admin"
+text = "Nothing to show"
+label = true
+
+[trash_holds_hidden]
+note = "GNOME grid of the Trash, under \"Nothing to Show\""
+text = "The Trash holds only sensitive items, which are hidden"
+
+[empty_the_trash_hidden]
+note = "GNOME dialog before the Trash is emptied, a second sentence when it holds items hidden from this admin"
+text = "This includes sensitive items, which are hidden."

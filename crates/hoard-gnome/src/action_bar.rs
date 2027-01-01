@@ -1,10 +1,13 @@
 //! The bar under the grid while items are being selected (docs/design/gnome-screens.md,
 //! The action bar).
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gtk::gio;
 
+use crate::grid::tile_menu::state_section;
 use crate::item_states::StateActions;
 use crate::search::Width;
 use crate::selection_actions::StateChangeAsked;
@@ -23,13 +26,38 @@ pub struct ActionBar {
     trash: gtk::Button,
     restore: gtk::Button,
     delete: gtk::Button,
+    /// More Actions, whose menu holds the marks of sensitivity.
+    more: gtk::MenuButton,
+    /// The marks the menu was made for.
+    marks: Cell<StateActions>,
 }
+
+/// The group of the actions of More Actions' menu.
+const GROUP: &str = "bar";
 
 impl ActionBar {
     /// The bar, not revealed; `on_action` is called by its buttons.
     pub fn new(on_action: impl Fn(StateChangeAsked) + 'static) -> ActionBar {
         let bar = gtk::ActionBar::builder().revealed(false).build();
         let on_action = Rc::new(on_action);
+        let more = gtk::MenuButton::builder()
+            .direction(gtk::ArrowType::Up)
+            .icon_name("view-more-symbolic")
+            .tooltip_text(strings::more_actions())
+            .visible(false)
+            .build();
+        let group = gio::SimpleActionGroup::new();
+        for (name, asked) in [
+            ("mark-sensitive", StateChangeAsked::MarkSensitive),
+            ("hide-as-sensitive", StateChangeAsked::HideAsSensitive),
+            ("mark-not-sensitive", StateChangeAsked::MarkNotSensitive),
+        ] {
+            let action = gio::SimpleAction::new(name, None);
+            let on_action = on_action.clone();
+            action.connect_activate(move |_, _| on_action(asked));
+            group.add_action(&action);
+        }
+        more.insert_action_group(GROUP, Some(&group));
         let button = |asked| {
             let button = gtk::Button::new();
             button.set_visible(false);
@@ -46,6 +74,8 @@ impl ActionBar {
         delete.add_css_class("destructive-action");
         bar.pack_start(&triage);
         bar.pack_start(&restore);
+        // Packed first at the end, so that it is the very last.
+        bar.pack_end(&more);
         bar.pack_end(&delete);
         bar.pack_end(&trash);
         let bar = ActionBar {
@@ -54,6 +84,8 @@ impl ActionBar {
             trash,
             restore,
             delete,
+            more,
+            marks: Cell::default(),
         };
         bar.set_width(Width::Wide);
         bar
@@ -96,6 +128,13 @@ impl ActionBar {
                 button.set_visible(there);
                 button.set_sensitive(count > 0);
             }
+            let marks = offered.marks_alone();
+            if self.marks.replace(marks) != marks {
+                let menu = state_section(GROUP, Some(marks));
+                self.more.set_menu_model(Some(&menu));
+            }
+            self.more.set_visible(offered.marks());
+            self.more.set_sensitive(count > 0);
         }
         self.bar.set_revealed(shown.is_some());
     }

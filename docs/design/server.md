@@ -2027,6 +2027,14 @@ built, that such files are refused together):
   itself**: it is deleted from the processing item with its blobs, as a refused
   item's are, and the others close up. The item is refused, as now, only when no
   page is left.
+- The same goes for a page whose file `ffprobe` keeps failing on, at the probe's last
+  attempt and when another page is fine, and for one whose `convert` the runner failed
+  by itself after a crash.
+- The item's fields and cover come from the first page the probe did not refuse. When
+  that page is refused later, its conversion having failed, the item keeps them (owner's
+  choice, 2027-01-01, over filling them once every conversion has ended).
+- An item whose every file is refused is announced by `item_refused` alone; each page's
+  own reason is kept and read from its state.
 - A refused page is announced by `page_refused`, a new event: `item`, `page`,
   `reason` (`not_media` or `not_convertible`) and `device`, to the streams
   `item_refused` reaches. It is kept as a refused item is, for 30 days: `GET

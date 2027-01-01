@@ -94,8 +94,8 @@ new `tests/select_collections.rs`, against a real `hoard-server`.
 
 ## State
 
-Planned.
+Approved by the owner, 2027-01-01. Not begun.
 
 ## Next step
 
-The owner approves the plan.
+The implementer begins with step 1 of the plan.

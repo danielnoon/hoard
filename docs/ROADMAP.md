@@ -219,7 +219,7 @@ Built from `design-gnome-selection`
 - [x] `gnome-selection-actions` (medium; after `gnome-selection-mode`): the action bar,
   the menu of a selected tile, the toasts with Undo and Ctrl+Z, failures, and a selection
   in the Trash with its question and its progress.
-- [ ] `gnome-sensitive` (medium; after `gnome-selection-actions`): marking one item and a
+- [x] `gnome-sensitive` (medium; after `gnome-selection-actions`): marking one item and a
   selection sensitive, for someone who sees sensitive items, the badge on a tile and in
   the viewer, Show Sensitive Items in Preferences, and the Trash that holds
   what its admin does not see. Takes issue #316.

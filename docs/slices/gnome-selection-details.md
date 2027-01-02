@@ -42,7 +42,7 @@ Seen in the real app over a scratch library, under a nested compositor, each wit
 - [ ] At 900, 620 and 360 sp: the sheet over the grid and above the action bar, at most 45% of the content's height;
       tiles above it are selected and the sheet follows; the grid's last row scrolls clear; F9, the button and a drag
       close it. A window made narrower and wider moves the pane between the two with its typed text.
-- [ ] Escape closes the suggestions, then leaves the mode. Ctrl+T shows the details and focuses the tag entry. Delete,
+- [ ] Escape closes the suggestions, then empties a tag entry with text in it, then leaves the mode. Ctrl+T shows the details and focuses the tag entry. Delete,
       Ctrl+M and Ctrl+A with the focus in the pane do nothing to the selection.
 - [ ] With the server stopped: "Couldn't load the details" and Try Again; a failed edit, its chip back, and Try Again
       sending to the items it was made for after the selection has changed.
@@ -130,8 +130,29 @@ test). #442 measured and written in core.md: three series gave
 input to the visibility function, since the mode begins only as the pointer is released.
 
 The orchestrator joined main, ran `cargo test -p hoard-gnome` on the result (722 passed), and compared the screenshots
-and the documents with the checks: they match. The independent review was started on 2027-01-02.
+and the documents with the checks: they match. The independent review ran once, on 2027-01-02, with no high finding; what came of it is in "Next step".
 
 ## Next step
 
-The review's findings, CI, the owner's look at the development copy with the question on #442, then the close-out.
+One round for the implementer, all in `crates/hoard-gnome`, each point with its test, seen to fail before the fix where it is logic:
+
+1. **A chip stays hidden** after its tag is removed and added again while the removal is on its way: an add of a tag ends its hiding.
+2. **Hidden chips are keyed by more than the version**: each grid counts versions from 0. Key them by the grid too, forget them when the
+   mode ends, have Try Again hide a chip only in the pane of the selection it is for, and have a late failure bring back only its own.
+3. **Enter in "Remove a tag" before the suggestions have answered** does nothing. It waits for the lookup under way, then removes the tag called
+   so, or leaves the text when none is. When the lookup fails the text stays and the toast is "Couldn't remove “ink” from the selected
+   items", with no button. Typing on, or the mode's end, forgets the Enter.
+4. **Escape** with text in either tag entry empties it before it leaves the mode, as for one item (`EscapeStep::EmptyTagText`), by a function
+   with a test; gnome-screens.md's sentence says so.
+5. **The mode's end empties both entries**: a part of a name must never become a tag by itself. A change of the selection still keeps it.
+6. **The spinner's wait** starts again when the pane went while a summary was being read.
+7. **An edit that cannot be named** (Select All in a collection whose kind is not read yet) leaves the text in the entry and sends nothing.
+8. **The focus when the pane turns to a page with nothing to focus** (every item of a tag's own place loses that tag; `TooMany`; a failure
+   without Try Again): see whether Escape still works in the app; if the window is left with no focus, the grid takes it.
+9. **Tests missing**: text typed stays and chips go through the pane's own state and not `Target` alone; a failed removal tells the
+   pane to bring the chip back; when F9 and Ctrl+T are on (`sidebar_keys`) as a pure function.
+10. **See again**, with the scripts in the scratch directory: 1 (the server held by SIGSTOP), 3, 4, 5, 8, and not seen yet: a viewer's account (no
+    Details, F9 and Ctrl+T as out of the mode), marking a selection sensitive with Undo, the sheet closed by a drag at 360 sp, and the sheet
+    at most 45% of a window of the least height (`MIN_HEIGHT`) with each of its pages.
+
+Then the orchestrator's: CI, the owner's look at the development copy with the question on #442, the close-out.

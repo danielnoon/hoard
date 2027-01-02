@@ -460,17 +460,27 @@ async fn a_page_is_pending_then_joined_and_only_for_who_sees_its_item() {
     let as_viewer = server.device(&viewer).get(&path(ready, 2)).await;
     assert_eq!(as_viewer.json(), json!({"state": "joined"}));
     // Another item's page, one no item had, one of an item not seen and of none.
-    for (item, page) in [(ready, 1), (ready, 99), (hidden, 3)] {
-        assert_error(&server.get(&path(item, page)).await, 404, "not_found");
-    }
     let never = ItemId::new_v7(1, [3; 10]);
-    assert_error(&server.get(&path(never, 1)).await, 404, "not_found");
+    for (item, page, message) in [
+        (ready, 1, "no such page"),
+        (ready, 99, "no such page"),
+        (hidden, 3, "no such item"),
+        (hidden, 99, "no such item"),
+        (never, 1, "no such item"),
+    ] {
+        let reply = server.get(&path(item, page)).await;
+        assert_error(&reply, 404, "not_found");
+        assert_eq!(reply.json()["message"], message, "{page}");
+    }
     assert_eq!(
         server.get(&path(trashed, 4)).await.json(),
         json!({"state": "joined"})
     );
-    let as_viewer = server.device(&viewer).get(&path(trashed, 4)).await;
-    assert_error(&as_viewer, 404, "not_found");
+    for page in [4, 99] {
+        let as_viewer = server.device(&viewer).get(&path(trashed, page)).await;
+        assert_error(&as_viewer, 404, "not_found");
+        assert_eq!(as_viewer.json()["message"], "no such item");
+    }
     let as_nobody = server.network(None).get(&path(ready, 2)).await;
     assert_error(&as_nobody, 401, "unauthenticated");
     let no_page = server

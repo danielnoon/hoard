@@ -316,10 +316,16 @@ async fn unless_gone(
     added: Option<i64>,
     failure: Failure,
 ) -> Result<(), Failure> {
-    match pages_of(context, item, added).await? {
-        None => Ok(()),
-        Some(_) => Err(failure),
-    }
+    let there = context
+        .database()
+        .read(move |connection| match added {
+            Some(page) => connection
+                .prepare_cached("SELECT 1 FROM pages WHERE id = ?1 AND item_id = ?2")?
+                .exists((page, item.as_bytes().as_slice())),
+            None => Ok(items::state(connection, item, SEES_ALL)?.is_some()),
+        })
+        .await?;
+    if there { Err(failure) } else { Ok(()) }
 }
 
 #[cfg(test)]
@@ -627,6 +633,23 @@ mod tests {
             .await
             .unwrap();
         unless_gone(&context, item, None, failure()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failure_on_an_added_page_refused_meanwhile_is_success() {
+        let (_scratch, database, item, context) = item_without_its_file().await;
+        let failure = || Failure::permanent("the blob is not stored");
+        let page = database
+            .read(|connection| connection.query_row("SELECT id FROM pages", [], |row| row.get(0)))
+            .await
+            .unwrap();
+        unless_gone(&context, item, Some(page), failure())
+            .await
+            .unwrap_err();
+        // The item is there, without the page.
+        unless_gone(&context, item, Some(page + 1), failure())
+            .await
+            .unwrap();
     }
 
     #[test]

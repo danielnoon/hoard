@@ -1497,6 +1497,20 @@ async fn add_pages(client: &Client, item: &str, body: Value) -> Reply {
     client.json(Method::POST, &path, body).await
 }
 
+/// Gives the item of one page, the only one neither in the Trash nor sensitive, pages until
+/// one more fits, the last of them pending.
+async fn fill_but_one(server: &TestServer) {
+    server
+        .sql(
+            "INSERT INTO pages (item_id, position, pending) \
+             WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?1) \
+             SELECT (SELECT id FROM items WHERE trashed_at IS NULL AND NOT sensitive), \
+                    at, at = ?1 FROM n",
+            vec![(ITEM_PAGES as i64 - 2).into()],
+        )
+        .await;
+}
+
 #[tokio::test]
 async fn adding_pages_is_refused_without_consuming_anything() {
     let server = TestServer::sharing().await;
@@ -1553,16 +1567,7 @@ async fn adding_pages_is_refused_without_consuming_anything() {
         error(&add_pages(&owner, &item, body).await, status, code);
     }
 
-    // Two short of the most pages, one of them pending: two more fit and a third does not.
-    server
-        .sql(
-            "INSERT INTO pages (item_id, position, pending) \
-             WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?1) \
-             SELECT (SELECT id FROM items WHERE trashed_at IS NULL AND NOT sensitive), \
-                    at, at = ?1 FROM n",
-            vec![(ITEM_PAGES as i64 - 2).into()],
-        )
-        .await;
+    fill_but_one(&server).await;
     let both = json!({"uploads": [upload, other]});
     let reply = add_pages(&owner, &item, both.clone()).await;
     error(&reply, 409, "too_many_pages");
@@ -1576,4 +1581,45 @@ async fn adding_pages_is_refused_without_consuming_anything() {
     error(&reply, 409, "too_many_pages");
     assert_eq!(owner.head(&other).await.status, 200);
     assert_eq!(owner.head(&upload).await.status, 404);
+}
+
+#[tokio::test]
+async fn of_two_requests_at_once_that_together_add_too_many_pages_one_is_refused() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let item = server.add_item(support::ItemSpec::default()).await;
+    let item = item.to_string();
+    fill_but_one(&server).await;
+    let uploads = [
+        owner.upload(&media(b"one"), &[]).await,
+        owner.upload(&media(b"other"), &[]).await,
+    ];
+    // Both are held at their claims, past the first look at the item, where one more fits.
+    let mut holds = Vec::new();
+    for upload in &uploads {
+        let id = hoard_server::uploads::UploadId::parse(upload).expect("an upload's id");
+        holds.push(server.state().uploads.claim(&id).await);
+    }
+    let mut waiting = server.state().uploads.claim_waiters();
+    let add = |upload: &String| {
+        let (owner, item, body) = (owner.clone(), item.clone(), json!({"uploads": [upload]}));
+        tokio::spawn(async move { add_pages(&owner, &item, body).await })
+    };
+    let requests = [add(&uploads[0]), add(&uploads[1])];
+    tokio::time::timeout(support::HANG, waiting.wait_for(|waiting| *waiting == 2))
+        .await
+        .expect("both requests wait for their claims")
+        .unwrap();
+    drop(holds);
+
+    let [one, other] = requests;
+    let replies = [one.await.unwrap(), other.await.unwrap()];
+    let refused = usize::from(replies[1].status != 201);
+    assert_eq!(replies[1 - refused].status, 201, "{replies:?}");
+    error(&replies[refused], 409, "too_many_pages");
+    assert_eq!(owner.head(&uploads[refused]).await.status, 200);
+    assert_eq!(owner.head(&uploads[1 - refused]).await.status, 404);
+    let page = &replies[1 - refused].json()["pages"][0];
+    let state = owner.get(&format!("/api/items/{item}/pages/{page}")).await;
+    assert_eq!(state.status, 200, "{state:?}");
 }

@@ -229,8 +229,8 @@ pub async fn get(
 }
 
 /// What became of one page of an item: `pending` while the item is processing, or until a
-/// page added to an item that exists has joined it; `joined` after that. A page refused in the last 30 days, by itself or with its item, is
-/// gone (410), with the reason as the code, `not_media` or `not_convertible`. A page the
+/// page added to an item that exists has joined it; `joined` after that. A page refused in
+/// the last 30 days, by itself or with its item, is gone (410), with the reason as the code, `not_media` or `not_convertible`. A page the
 /// item never had is not found, and so is any page of an item the caller may not see, or
 /// could not have seen, by the rules of `/items/{id}`.
 #[utoipa::path(
@@ -255,11 +255,21 @@ pub async fn page_state(
 ) -> Result<Json<PageState>, ApiFailure> {
     let actor = Actor::from(&principal);
     let triages = principal.can(Capability::Triage);
-    state
+    let (found, item) = state
         .database
-        .read(move |connection| items::refuse::page_state(connection, id, page, actor, triages))
-        .await?
-        .ok_or(Error::NotFound)?
+        .read(move |connection| {
+            let found = items::refuse::page_state(connection, id, page, actor, triages)?;
+            let item = items::state(connection, id, actor)?;
+            Ok::<_, rusqlite::Error>((found, item))
+        })
+        .await?;
+    found
+        .ok_or_else(|| match item {
+            Some(item) if item.trashed_at.is_none() || triages => {
+                ApiFailure::new(ErrorCode::NotFound, "no such page")
+            }
+            _ => Error::NotFound.into(),
+        })?
         .map(Json)
         .map_err(|reason| gone("page", reason))
 }

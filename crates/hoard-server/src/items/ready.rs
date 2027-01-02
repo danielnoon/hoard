@@ -106,8 +106,8 @@ pub fn converting(
 ///
 /// A processing item with no job of those kinds left, a pending page's included, takes its
 /// pending pages and is made ready, announced once with `device`, that of the job that
-/// ended. A ready item takes its pending pages in order, up to the first that still has a
-/// job, which is announced once for each device that added one of them.
+/// ended; that is no edit, and its changed date stays. A ready item takes its pending pages in order, up to the first that still has a
+/// job, which changes it, by who added the last of them, and is announced once for each device that added one of them.
 pub fn settle(
     tx: &Transaction<'_>,
     item: ItemId,
@@ -137,7 +137,13 @@ pub fn settle(
         }
         devices
     };
-    join(tx, item, &joining)?;
+    join(tx, &joining)?;
+    if let Some(last) = joining.last().filter(|_| !state.processing) {
+        tx.execute(
+            "UPDATE items SET changed_at = ?2, changed_by = ?3 WHERE id = ?1",
+            params![item.as_bytes().as_slice(), now(), last.by],
+        )?;
+    }
     Ok(devices
         .into_iter()
         .map(|device| {
@@ -173,22 +179,14 @@ fn pending_pages(connection: &Connection, item: ItemId) -> Result<Vec<PendingPag
         .collect()
 }
 
-/// Makes `pages` pages of `item`, in the places they have, changed now by who added the last
-/// of them. Nothing when there is none.
-fn join(tx: &Transaction<'_>, item: ItemId, pages: &[PendingPage]) -> Result<(), db::Error> {
-    let Some(last) = pages.last() else {
-        return Ok(());
-    };
+/// Makes `pages` pages of their item, in the places they have.
+fn join(tx: &Transaction<'_>, pages: &[PendingPage]) -> Result<(), db::Error> {
     let mut joined = tx.prepare_cached(
         "UPDATE pages SET pending = 0, pending_by = NULL, pending_device = NULL WHERE id = ?1",
     )?;
     for page in pages {
         joined.execute([page.id])?;
     }
-    tx.execute(
-        "UPDATE items SET changed_at = ?2, changed_by = ?3 WHERE id = ?1",
-        params![item.as_bytes().as_slice(), now(), last.by],
-    )?;
     Ok(())
 }
 
@@ -1294,6 +1292,7 @@ mod tests {
             let item = committed(&mut connection, 1);
             let first = own(&connection, item)[0];
             let ids = added(&mut connection, item, &[2, 3], 6);
+            age(&connection, item);
             let finish = |connection: &mut Connection| {
                 let mut notices = end(connection, Probe::KIND, item, false);
                 notices.extend(end(connection, MakeThumbnails::KIND, item, false));
@@ -1317,6 +1316,8 @@ mod tests {
             assert_eq!(notices, [joined(item, Some(last))]);
             assert!(!processing(&connection, item));
             assert_eq!(own(&connection, item), [first, ids[0], ids[1]]);
+            // Becoming ready is not an edit.
+            assert_eq!(changed(&connection, item), (5, None));
         }
     }
 

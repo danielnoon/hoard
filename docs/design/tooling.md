@@ -1128,7 +1128,8 @@ publish.
 
 A change triggers the `windows` job when it touches `windows/`, `hoard-pipe`,
 `hoard-server`, `hoard-core`, `hoard-api`, `hoard-query`, `hoard-supervisor`,
-`hoard-windows`, `strings/`, the root Cargo files, `VERSION`, the toolchain pin, `clippy.toml`, `.cargo/`, `.gitattributes` or `.github/`.
+`hoard-windows`, `strings/`, the root Cargo files, `VERSION`, the toolchain pin,
+`clippy.toml`, `.cargo/`, `.gitattributes` or `.github/`.
 
 A new optional job gets a new output in `changed-areas.sh`, a matching output on the
 `changes` job, an `if:` on the new job that skips it only when the output is `false`,

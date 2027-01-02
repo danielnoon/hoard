@@ -6,8 +6,8 @@ on x64. It runs its own library, as the GNOME app does, and pairs with other lib
 
 **Nothing of the app that a person sees is built.** What runs on Windows today, in CI, is
 [the server](#the-server-on-windows), over [its pipe](#the-local-pipe), the core, and the
-app's [watching of its server](#starting-and-watching-the-server). A throwaway program tried the player ([Video and audio](#video-and-audio)). The rest of
-this file was written on 2026-12-23 from documentation, release pages and a reading of
+app's [watching of its server](#starting-and-watching-the-server). A throwaway program
+tried the player ([Video and audio](#video-and-audio)). The rest of this file was written on 2026-12-23 from documentation, release pages and a reading of
 Hoard's code, and none of it has run on Windows. Each
 section says what the owner chose, what is **Proposed** (a starting point the owner has
 not confirmed) and what a spike must find. The slices that build each part replace this

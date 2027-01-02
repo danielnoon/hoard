@@ -17,16 +17,16 @@
 #
 #   gnome=true     the change can affect the GNOME app or its Flatpak: the app, the
 #                  crates it bundles or compiles (the server, the supervisor's rules
-#                  and what the core depends on), the Flatpak's files, the strings catalog, xtask (the
-#                  jobs run its commands), the workspace manifests, the VERSION file, the
-#                  toolchain pin, or CI itself.
+#                  and what the core depends on), the Flatpak's files, the strings
+#                  catalog, xtask (the jobs run its commands), the workspace manifests, the
+#                  VERSION file, the toolchain pin, or CI itself.
 #
 #   windows=true   the change can affect the server, the core or the app's own Rust on
 #                  Windows: the crates the Windows job tests (the server, the core, the
 #                  local pipe, the API and query crates they build on, the supervisor's
-#                  rules and the Windows app's crate), the strings catalog the app will share, the
-#                  app's folder once it is there, the workspace manifests, the VERSION file,
-#                  the toolchain pin, the lints' settings (clippy.toml), the line endings
+#                  rules and the Windows app's crate), the strings catalog the app will
+#                  share, the app's folder once it is there, the workspace manifests, the
+#                  VERSION file, the toolchain pin, the lints' settings (clippy.toml), the line endings
 #                  git writes (.gitattributes), or CI itself.
 #
 # Try it:  printf 'crates/hoard-server/src/main.rs\n' | .github/scripts/changed-areas.sh

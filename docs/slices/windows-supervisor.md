@@ -130,9 +130,10 @@ Owner, 2027-01-02, in windows.md, "Starting and watching the server":
 
 Approved by the owner, 2027-01-02.
 
-Every step is written: `hoard-supervisor`, `hoard-windows` with its tests, CI and the
-documents. Linux tests and the mingw type-check pass. The Windows tests have not run yet.
+Every step is built. Linux tests and the mingw type-check pass, and every test of
+`hoard-supervisor` and `hoard-windows` passed in the Windows virtual machine (2027-01-02),
+which is not evidence: CI's `windows` job is still to show them.
 
 ## Next step
 
-Run `hoard-windows`' tests in the Windows virtual machine or in CI's `windows` job.
+Push, read the `windows` and `check` jobs, and review.

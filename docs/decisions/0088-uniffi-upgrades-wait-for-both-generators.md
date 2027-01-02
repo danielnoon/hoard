@@ -1,7 +1,7 @@
 # 0088: UniFFI's version moves only when the Kotlin and C# generators both support it
 
 - Date: 2026-12-23
-- Status: Accepted
+- Status: Accepted; what the Windows spikes may generate from is changed by 0215
 
 ## Context
 

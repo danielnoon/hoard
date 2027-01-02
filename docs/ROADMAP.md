@@ -42,8 +42,8 @@ The order of work. This is the only place "what's next" lives.
 The current milestone, in two parts run side by side. They meet in the server and the
 core, which both change. It was cut on 2026-12-25 as far as it can be: a screen's build
 slices are cut when its design is approved
-([decision 0016](decisions/0016-app-design-before-app-code.md)), and most of Windows' when
-its spikes have reported.
+([decision 0016](decisions/0016-app-design-before-app-code.md)), and the Windows app's
+screens when its spikes have reported.
 
 ### Tracks
 
@@ -111,7 +111,10 @@ in its own session; how many run at once is the owner's call.
 | `server-export` | `export`, `import`, `wtag-import` | `backlog-server` |
 | `spike-windows-package` | `spike-windows-package` | `server-on-windows` |
 | `spike-windows-playback` | `spike-windows-playback` | nothing |
-| `spike-windows-core` | `spike-windows-bindings`, `spike-windows-grid` | `server-on-windows`, and the release its line names |
+| `spike-windows-bindings` | `spike-windows-bindings` | `server-on-windows` |
+| `spike-windows-grid` | `spike-windows-grid` | `spike-windows-bindings`, `windows-pictures` |
+| `windows-library` | `windows-supervisor`, `windows-token-store` | `server-on-windows` |
+| `windows-pictures` | `windows-pictures` | `server-on-windows` |
 | `backlog-server` | `server-jobs-and-store`, `server-tests`, `probe-gaps`, `convert-gaps`, `names-and-queries` | `server-on-windows` |
 | `backlog-core` | `core-streams`, `core-grid-and-viewer`, `core-tests`, `core-small-points` | `server-on-windows` |
 | `backlog-gnome` | `gnome-viewer-points`, `gnome-grid-points`, `gnome-uploads-points` | `backlog-core` |
@@ -790,15 +793,18 @@ screens' design, was approved on 2026-12-24.
 - [x] `spike-windows-playback` (medium): one file of every video and audio format in the
   set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
   it fails. It needs no bindings and no Hoard server.
-- [ ] `spike-windows-bindings` (large; after `core-on-windows`, and after a release of
-  `uniffi-bindgen-cs` supports the pinned UniFFI,
-  [decision 0088](decisions/0088-uniffi-upgrades-wait-for-both-generators.md)): C#
+- [ ] `spike-windows-bindings` (large; after `core-on-windows`): C#
   bindings generated on CI's Windows runner and driven from a console program against
-  the server. Its first question is how the core is made from C#
+  the server. It generates from `uniffi-bindgen-cs`'s unreleased upgrade to the pinned
+  UniFFI, at the commit
+  [decision 0215](decisions/0215-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)
+  names. Its first question is how the core is made from C#
   ([windows.md](design/windows.md#building-the-core-in)).
-- [ ] `spike-windows-grid` (large; after `spike-windows-bindings`): 100,000 tiles in
-  `ItemsView` with pictures decoded in Rust, measured on the owner's Windows machine, with
-  what [opening many connections at once](design/windows.md#grid) costs over the pipe.
+- [ ] `spike-windows-grid` (large; after `spike-windows-bindings` and `windows-pictures`):
+  100,000 tiles in `ItemsView` with pictures decoded by `windows-pictures`' decoder,
+  measured on the owner's Windows machine, with
+  what [opening many connections at once](design/windows.md#grid) costs over the pipe. It
+  generates as `spike-windows-bindings` does.
 - [x] `windows-vm` (medium): `cargo xtask windows-vm` and the script that provisions
   [the Windows virtual machine](design/tooling.md#the-windows-virtual-machine), tried
   against a machine the owner installs at the slice's start, to the steps the slice
@@ -808,10 +814,42 @@ screens' design, was approved on 2026-12-24.
 A spike's programs are thrown away; the CI job, the cargo-deny target and what each
 spike writes into [windows.md](design/windows.md) are kept.
 
-Then the Rust the app needs beside the core (proposed as a crate, `hoard-windows`: the
-HTTP client, the server's supervision, picture decoding, the secret store), and the
-app's screens, built to the approved design. Those are cut into slices and tracks when
-the spikes are in.
+The Rust the app needs beside the core is a crate, `hoard-windows`
+([windows.md](design/windows.md#the-parts)). What it does is built now, as plain Rust
+that CI's `windows` job tests, and needs no C#; what it exports through UniFFI is cut
+with the screens
+([decision 0216](decisions/0216-the-windows-apps-rust-is-built-before-its-bindings.md)).
+The first of these slices to start makes the crate and adds its tests to the `windows`
+job. Each asks the owner about the dependencies it adds.
+
+- [ ] `windows-supervisor` (large): `hoard-windows` starts `hoard-server.exe` as its
+  child and watches it, as
+  [windows.md](design/windows.md#starting-and-watching-the-server) says: a hidden
+  console, ready when the pipe answers, the restart limit, the exit codes, the last
+  lines of its output, stopped by closing its standard input. It makes the core's
+  client of [the pipe](design/windows.md#the-local-pipe) with the child's handle, and a
+  new one for a server it starts again. Its tests run the real server in the `windows`
+  job. Its plan settles what it shares with the GNOME app's `supervisor.rs`. Large for
+  a process's lifetime under concurrency and the check of whose pipe was reached.
+- [ ] `windows-token-store` (large; after `windows-supervisor`): the core's
+  `SecretStore` over Windows Credential Manager, one generic credential per paired
+  library, kept on that PC only
+  ([windows.md](design/windows.md#tokens),
+  [decision 0089](decisions/0089-windows-device-tokens-are-kept-in-credential-manager.md)),
+  with tests that write, read and delete on CI's runner. Large because it holds the
+  tokens. It comes back to the owner if the runner has no Credential Manager to test
+  against.
+- [ ] `windows-pictures` (large): `hoard-windows` decodes AVIF, WebP, animated WebP and
+  GIF to BGRA off the caller's thread, with a decode that can be cancelled
+  ([windows.md](design/windows.md#images)), and the `windows` job builds dav1d for
+  MSVC, pinned. Large because that build is untried and decides whether the decoder
+  chosen holds; it comes back to the owner if it does not.
+
+Then the app's screens, built to the approved design, with what `hoard-windows` exports
+to them, the two picture caches and the stream the player reads through. Those are cut
+into slices and tracks when the spikes are in. The first slice that generates C# for the
+app waits for a release of `uniffi-bindgen-cs` that supports the pinned UniFFI
+([decision 0088](decisions/0088-uniffi-upgrades-wait-for-both-generators.md)).
 
 ### Backlog
 

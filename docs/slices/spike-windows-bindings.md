@@ -141,8 +141,17 @@ package is used.
 
 Approved by the owner, 2027-01-02.
 
-Nothing is built.
+Written in `spike/windows-bindings/`: the crate (`native/`), `generate.ps1`, the program
+(`program/`), `build.ps1`, `run.ps1`, `iterate.ps1` (all of them, for the virtual machine)
+and the workflow. The program has not been compiled yet.
+
+Seen in the virtual machine, 2027-01-02, with the generator at 87f91dd4:
+
+- The generator installed from its commit and wrote C# for both crates from the one
+  release library (`hoard_core.cs`, 952 KB, and `hoard_windows_spike.cs`, 107 KB), with
+  nothing excluded or renamed, and without `hoard_core::uniffi_reexport_scaffolding!()`.
 
 ## Next step
 
-The implementer builds step 1.
+Run `cargo xtask windows-vm run --limit 30 -- powershell -ExecutionPolicy Bypass -File
+spike/windows-bindings/iterate.ps1` and fix what does not compile or pass.

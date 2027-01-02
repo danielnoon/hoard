@@ -1,0 +1,7 @@
+# The generator's settings. Here and not in hoard-core's own uniffi.toml, which the spike
+# leaves alone.
+[crates.hoard_core.bindings.csharp]
+namespace = "Hoard.Core"
+
+[crates.hoard_windows_spike.bindings.csharp]
+namespace = "Hoard.Spike"

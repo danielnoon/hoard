@@ -75,7 +75,7 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 |---|---|
 | What of the GNOME screens nobody has seen with the real widgets, and the grid measurements of issue #204 | Not scheduled ([gnome-screens.md](gnome-screens.md#not-confirmed)) |
 | A tailnet subnet router in front of a LAN address, and Android 16, observed on a phone | Not scheduled ([not observed](android.md#observed-on-the-owners-phone), issue #14) |
-| Whether the C# bindings, a grid of 100k items and the Store's certification hold on Windows | The three Windows spikes left, M3 ([windows.md](windows.md#open)) |
+| Whether a grid of 100k items and the Store's certification hold on Windows | The two Windows spikes left, M3 ([windows.md](windows.md#open)) |
 | Which networks the Windows firewall rules cover | `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |
 | How many tags that only some selected items carry the library names, and how one beyond that is taken off | `summary-some-tags` and `gnome-selection-tags`, M3 ([server.md](server.md#many-items-at-once), [gnome-screens.md](gnome-screens.md#the-details-of-a-selection)) |

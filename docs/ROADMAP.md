@@ -807,7 +807,7 @@ screens' design, was approved on 2026-12-24.
 - [x] `spike-windows-playback` (medium): one file of every video and audio format in the
   set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
   it fails. It needs no bindings and no Hoard server.
-- [ ] `spike-windows-bindings` (large; after `core-on-windows`): C#
+- [x] `spike-windows-bindings` (large; after `core-on-windows`): C#
   bindings generated on CI's Windows runner and driven from a console program against
   the server. It generates from `uniffi-bindgen-cs`'s unreleased upgrade to the pinned
   UniFFI, at the commit
@@ -818,7 +818,8 @@ screens' design, was approved on 2026-12-24.
   100,000 tiles in `ItemsView` with pictures decoded by `windows-pictures`' decoder,
   measured on the owner's Windows machine, with
   what [opening many connections at once](design/windows.md#grid) costs over the pipe. It
-  generates as `spike-windows-bindings` does.
+  generates as `spike-windows-bindings` did; its scripts and workflow are in the
+  repository's history at 858d758c, in `spike/windows-bindings/`.
 - [x] `windows-vm` (medium): `cargo xtask windows-vm` and the script that provisions
   [the Windows virtual machine](design/tooling.md#the-windows-virtual-machine), tried
   against a machine the owner installs at the slice's start, to the steps the slice

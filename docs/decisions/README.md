@@ -129,7 +129,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0085](0085-the-windows-client-is-winui-3-in-c-sharp.md) | The Windows client is WinUI 3 in C#, over generated bindings, built only in CI | Accepted; a virtual machine for iterating is added by 0107 |
 | [0086](0086-the-windows-app-comes-from-the-microsoft-store.md) | The Windows app is an MSIX from the Microsoft Store, stays in the tray, and ships an LGPL ffmpeg | Accepted |
 | [0087](0087-how-the-windows-app-shows-media.md) | The Windows app decodes pictures in Rust and plays through FFmpegInteropX | Accepted |
-| [0088](0088-uniffi-upgrades-wait-for-both-generators.md) | UniFFI's version moves only when the Kotlin and C# generators both support it | Accepted |
+| [0088](0088-uniffi-upgrades-wait-for-both-generators.md) | UniFFI's version moves only when the Kotlin and C# generators both support it | Accepted; what the Windows spikes may generate from is changed by 0218 |
 | [0089](0089-windows-device-tokens-are-kept-in-credential-manager.md) | The Windows app keeps device tokens in Credential Manager | Accepted |
 | [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |
 | [0091](0091-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |
@@ -255,3 +255,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0211](0211-the-library-fetches-private-addresses-only-for-an-admin.md) | The library fetches private addresses only for an admin | Accepted |
 | [0212](0212-items-picked-by-hand-are-filed-though-their-grid-changed.md) | Items picked by hand are filed though their grid changed | Accepted |
 | [0214](0214-back-is-kept-by-the-app-not-the-core.md) | Back is kept by the app, not the core | Accepted |
+| [0218](0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md) | The Windows spikes generate C# from the generator's unreleased upgrade | Accepted |
+| [0219](0219-the-windows-apps-rust-is-built-before-its-bindings.md) | The Windows app's Rust is built before its bindings | Accepted |

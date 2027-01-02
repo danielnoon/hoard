@@ -837,7 +837,7 @@ Each track's first slice makes the crate if `main` has none, and adds its tests 
 `windows` job; the crate builds on Linux too, empty there if need be. Each slice asks
 the owner about the dependencies it adds.
 
-- [ ] `windows-supervisor` (large; after `core-on-windows`): `hoard-windows` starts `hoard-server.exe` as its
+- [x] `windows-supervisor` (large; after `core-on-windows`): `hoard-windows` starts `hoard-server.exe` as its
   child and watches it, as
   [windows.md](design/windows.md#starting-and-watching-the-server) says: a hidden
   console, ready when the pipe answers, the restart limit, the exit codes, the last

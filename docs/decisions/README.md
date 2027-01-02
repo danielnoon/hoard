@@ -129,7 +129,7 @@ What this makes easy, what it makes hard, what must be watched.
 | [0085](0085-the-windows-client-is-winui-3-in-c-sharp.md) | The Windows client is WinUI 3 in C#, over generated bindings, built only in CI | Accepted; a virtual machine for iterating is added by 0107 |
 | [0086](0086-the-windows-app-comes-from-the-microsoft-store.md) | The Windows app is an MSIX from the Microsoft Store, stays in the tray, and ships an LGPL ffmpeg | Accepted |
 | [0087](0087-how-the-windows-app-shows-media.md) | The Windows app decodes pictures in Rust and plays through FFmpegInteropX | Accepted |
-| [0088](0088-uniffi-upgrades-wait-for-both-generators.md) | UniFFI's version moves only when the Kotlin and C# generators both support it | Accepted |
+| [0088](0088-uniffi-upgrades-wait-for-both-generators.md) | UniFFI's version moves only when the Kotlin and C# generators both support it | Accepted; what the Windows spikes may generate from is changed by 0218 |
 | [0089](0089-windows-device-tokens-are-kept-in-credential-manager.md) | The Windows app keeps device tokens in Credential Manager | Accepted |
 | [0090](0090-the-windows-apps-library-is-removed-with-the-app.md) | The Windows app's library is removed with the app, as the GNOME app's is | Accepted |
 | [0091](0091-a-reload-under-a-viewer-keeps-the-departed.md) | A reload under an open viewer keeps the items this device took out at their places | Accepted |
@@ -259,3 +259,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0215](0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md) | Marking sensitive is offered only where sensitive items show; the library still accepts it from anyone who may triage | Accepted |
 | [0216](0216-the-details-of-a-selection-shrink-the-grid-and-move-no-tile.md) | The details of a selection shrink the grid and move no tile | Accepted |
 | [0217](0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md) | The details of a selection name the tags only some items carry | Accepted |
+| [0218](0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md) | The Windows spikes generate C# from the generator's unreleased upgrade | Accepted |
+| [0219](0219-the-windows-apps-rust-is-built-before-its-bindings.md) | The Windows app's Rust is built before its bindings | Accepted |

@@ -134,6 +134,11 @@ Every step is built. Linux tests and the mingw type-check pass, and every test o
 `hoard-supervisor` and `hoard-windows` passed in the Windows virtual machine (2027-01-02),
 which is not evidence: CI's `windows` job is still to show them.
 
+`finish-slice`: pushed as 3e30d6c4, run 53270169762 pending; scope held against the plan, every
+file accounted for (dependencies.md's users of windows-sys is the one addition, kept); decision
+0220 written; the review (Fable) is running on 3e30d6c4. For "Not verified": no console window
+shows; the five-minute deadline and the upgrade's pause on Windows.
+
 ## Next step
 
-Push, read the `windows` and `check` jobs, and review.
+The review's findings and the run's result.

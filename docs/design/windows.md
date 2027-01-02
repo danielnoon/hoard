@@ -248,8 +248,9 @@ off.
 
 ### Starting and watching the server
 
-**Proposed**, following [gnome.md](gnome.md#starting-and-watching-the-server) point for
-point. The restart limit, the readiness deadline, the exit codes and the last lines of
+Follows [gnome.md](gnome.md#starting-and-watching-the-server) point for point, by the same
+code: the rules and the keeping of the server's lines are a crate both apps use,
+`hoard-supervisor` (owner, 2027-01-02). The restart limit, the readiness deadline, the exit codes and the last lines of
 the server's output kept for Copy details are the same. What differs on Windows:
 
 | On GNOME | On Windows |
@@ -257,7 +258,7 @@ the server's output kept for Copy details are the same. What differs on Windows:
 | A Unix socket in the library, mode 0600 | A named pipe ([below](#the-local-pipe)) |
 | The socket's peer is checked to be the child (`SO_PEERCRED`) | The pipe's server process is checked to be the child |
 | SIGTERM to stop, a kill after 15 seconds | Windows has no SIGTERM for a child with no window. The server, started with `--stop-when-stdin-closes`, stops and drains when its standard input closes (owner, 2026-12-28); the app closes it to stop the server, and a crashed app closes it too |
-| `PR_SET_PDEATHSIG`, so a crashed app leaves no server | The same closed input. A job object that kills the server with the app would cut the drain short; whether one backs it up, after a delay, is the slice's |
+| `PR_SET_PDEATHSIG`, so a crashed app leaves no server | The same closed input, and no job object, which would cut the drain short (owner, 2027-01-02). A server that hangs just then keeps the library, and the next start says it is in use; a button that restarts it is issue #473 |
 | `ffmpeg` from the runtime, on the `PATH` | The bundled programs, beside `hoard-server.exe` ([below](#ffmpeg)) |
 
 The server is started with a hidden console, not detached from one: detached, each

@@ -35,6 +35,7 @@
 - Ending an `ffmpeg` left behind when a server that will not stop is killed: it ends by itself, as on GNOME.
 - The GNOME app's issue #311 (its core can reach another server after a restart). Here the client's check at every connection answers it.
 - A change to any rule of the state machine.
+- A job object, and ending another server that holds the library (issue #473).
 
 ## Plan
 
@@ -120,12 +121,17 @@ On Linux, `cargo check --target x86_64-pc-windows-gnu -p hoard-windows --tests` 
 
 ## Decisions made here
 
-None yet; the questions are put to the owner with this plan.
+Owner, 2027-01-02, in windows.md, "Starting and watching the server":
+
+- The rules are shared with the GNOME app through a crate, `hoard-supervisor`, over a copy.
+- No job object kills the server with the app. The owner would rather have a button that restarts a library that is in use, for the rare server that hangs as its app crashes: issue #473, since it needs its screen designed.
 
 ## State
 
-Planned, not approved.
+Approved by the owner, 2027-01-02.
+
+Nothing is built yet.
 
 ## Next step
 
-The owner's answers on what is shared, on a job object, and on this plan.
+Step 1 of the plan: `crates/hoard-supervisor`.

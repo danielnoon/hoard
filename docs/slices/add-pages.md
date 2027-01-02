@@ -17,31 +17,31 @@ is read, converted and thumbnailed, and then joins at the item's end.
 
 ## Acceptance checks
 
-- [ ] Pages added to a ready item are answered 201 with their IDs in the order of the
+- [x] Pages added to a ready item are answered 201 with their IDs in the order of the
   uploads. Until they join, `GET /api/items/{id}`, a grid's page count and the search's
   `pages` key leave them out, their state is `pending`, and their files and thumbnails are
   served to whoever may see the item.
-- [ ] A page joins at the item's end once its last job has ended, and never before a page
+- [x] A page joins at the item's end once its last job has ended, and never before a page
   given earlier that is still being judged: of a slow first and a quick second, neither
   joins until the first has, and both are then in the order given.
-- [ ] The joining sets the item's changed date and changed by (who added the page) and
+- [x] The joining sets the item's changed date and changed by (who added the page) and
   publishes `items_changed` with the device that added it. The page fills none of the
   item's fields, tags or cover.
-- [ ] A refused pending page is gone with its files, announced by `page_refused` with the
+- [x] A refused pending page is gone with its files, announced by `page_refused` with the
   device that added it, read as 410 from its state, and leaves the item and its changed
   date as they were; the pages after it still join.
-- [ ] A page added to a processing item is the item's when it becomes ready, which waits
+- [x] A page added to a processing item is the item's when it becomes ready, which waits
   for it; the item's own files being all refused, the item is made of the added page; no
   file fine at all, the item is refused once.
-- [ ] The request needs `edit_items` and `reshape`; an item in the Trash is
+- [x] The request needs `edit_items` and `reshape`; an item in the Trash is
   `invalid_request`, one the caller may not see or that is gone is 404, and one that
   would pass `ITEM_PAGES`, pending pages counted, is `too_many_pages`. Every refusal
   leaves the uploads to be used again.
-- [ ] An item deleted for good takes its pending pages and their blobs with it.
-- [ ] A stop or a crash in the middle loses no page: at the next start each goes on, and a
+- [x] An item deleted for good takes its pending pages and their blobs with it.
+- [x] A stop or a crash in the middle loses no page: at the next start each goes on, and a
   page whose `probe` or `convert` the runner failed is refused, and one whose
   `thumbnails` it failed joins.
-- [ ] The core has a call for `page_state` and for `add_pages`, and the developer client a
+- [x] The core has a call for `page_state` and for `add_pages`, and the developer client a
   command for each.
 - [ ] CI passes on the pushed head.
 
@@ -127,9 +127,10 @@ is read, converted and thumbnailed, and then joins at the item's end.
 
 ## State
 
-Steps 1 to 9 are built, with their tests: the server, the core's calls and the developer
-client's commands.
+Steps 1 to 10 are built, tested and described. `reshape` is checked in the handler, since
+an operation declares one capability or alternatives: its security is `edit_items`, and
+its row in auth.md says it needs `reshape` as well.
 
 ## Next step
 
-Step 10, the documents; then the lints and the last run of the tests touched.
+The review, then CI on the pushed head.

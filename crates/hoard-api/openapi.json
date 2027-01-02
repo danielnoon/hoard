@@ -5148,6 +5148,13 @@
             "description": "The position of the first of `items`.",
             "minimum": 0
           },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A smart collection's query, by which its items were read; left out everywhere else."
+          },
           "sort": {
             "type": "string",
             "description": "The sort the items are in, as a `Sort` writes it, its key as the library spells\nit."

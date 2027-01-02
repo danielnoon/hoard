@@ -271,7 +271,10 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   Apps, saying so. A later launch builds the window over the running library.
 - **Preferences** (`preferences.rs`). An `AdwPreferencesDialog` the app keeps while it
   is open, so that the library's state (`Action::Draw`) and the portal's answers redraw
-  it. Opening it asks the portal, so that a permission changed in Settings shows. Flipping Run in Background stores it (turning it off also turns Start at Login
+  it. Opening it asks the portal, so that a permission changed in Settings shows. Show
+  Sensitive Items is the core's (`ShellModel::show_sensitive`) and is drawn from its
+  state, unavailable from a press until a state says the value asked for; the app holds
+  that, not the dialog. Flipping Run in Background stores it (turning it off also turns Start at Login
   off) and asks the portal again; flipping Start at Login stores it and asks, and turns it
   off again if the answer to that latest flip does not grant `autostart` and it is still
   on; an answer to an earlier flip changes nothing.
@@ -491,7 +494,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 | `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
-| `selection` | `details` | Designed by `design-gnome-selection-edits`, not built: whether the details of a selection are shown while items are selected, as the pane or the sheet; off in a new install |
+| `selection` | `details` | Whether the details of a selection are shown while items are selected, as the pane or the sheet: off in a new install; written at each change (the action bar's Details button, F9, Ctrl+T, the sheet dragged down), read when the app starts |
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
@@ -846,21 +849,46 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   `GridModel::show(first, count)` whenever that range changes, with the core's
   positions (fillers left out), so the core reads their pages first; the thumbnails'
   loader is given the same range.
-- **Selection.** M2 has none: the view is given a `gtk::NoSelection`, rubber-band
-  selection is off, and the grid's CSS draws nothing under the pointer. M3 puts in its
-  own `GtkSelectionModel`, which never asks the model for items and holds no selection
-  itself: it answers GTK from the selection the core's grid holds
-  ([decision 0109](../decisions/0109-the-cores-grid-holds-the-selection.md)), with
-  rubber-band selection on. Not `GtkMultiSelection`, which fetches and keeps every item
-  whose selection changes
-  ([decision 0015](../decisions/0015-grid-own-selection-model.md)).
+- **Selection** (`grid/selection.rs`). The view's model is `GridSelection`, a
+  `GtkSelectionModel` of the app's own over the `GridListModel`, which never asks it for
+  items and holds no selection itself: it answers GTK from the selection the core's grid
+  holds ([decision 0109](../decisions/0109-the-cores-grid-holds-the-selection.md)),
+  positions mapped by `Spaced`. Not `GtkMultiSelection`, which fetches and keeps every
+  item whose selection changes
+  ([decision 0015](../decisions/0015-grid-own-selection-model.md)). GTK changes the
+  selection through it by the rubber band alone, which adds whatever the
+  modifier: every `GtkListItem` has `selectable` off, and the tile's clicks
+  (`tile::click`) and the page's key handler (`view::selection_key`) call the core's
+  grid themselves. `GridPage::follow_selection` is the one place that shows a change: at
+  each state of the grid, and at once after a call of the page's own. It says
+  `selection-changed` when the selection's version or, while selecting, the tiles' has
+  changed, and sets the class `selecting` on the view, by which the CSS shows the marks.
+  The rubber band (`enable-rubberband`) is on only for someone who may select, where
+  there can be items; a `GtkGestureDrag` on each tile claims a pointer's drag begun on it, so that
+  none begins there. What GTK swept is narrowed by `selection::takes`, a function of the
+  band's rectangle, one tile's place and a position, to the tiles the band covers a fifth
+  of on each axis ([gnome-screens.md](gnome-screens.md#pointer-and-keys-while-selecting)).
+  The same function tints them as the band goes, in a tick callback that runs from
+  the pointer's first movement with the button down until the band is gone. The window's `Content::refresh_selecting` swaps the content header
+  for `selection_header.rs`'s.
 - **Columns.** `max-columns` is kept at what fits, recomputed on resize: the fewest
   columns that keep a tile at or under the chosen size
   ([gnome-screens.md](gnome-screens.md#tiles), `grid/layout.rs`), and `min-columns` is 1.
   The width is read in an idle after the horizontal adjustment's page size changes, so
-  the property is not set during an allocation. The grid's margin is CSS padding on the
-  grid view (its margin less the 6 px each tile has around it), 6 px under a 500 px
-  wide content and 12 px otherwise, so the gaps are 12 px everywhere; the breakpoint
+  the property is not set during an allocation. Beside the details of a selection the
+  columns and the margin are those of the width without them, the details'
+  `AdwOverlaySplitView`'s, and only the tiles' side is of the width that is left
+  (`layout::fit`, [decision
+  0216](../decisions/0216-the-details-of-a-selection-shrink-the-grid-and-move-no-tile.md)).
+  While the page is shown a handler after the frame clock's `layout` phase lays it out
+  again in the same frame when the grid's width changed, and when only the details did
+  that it sets the scroll so that the row at the top stays by the same part of it
+  (`keep_anchor`), or so that a
+  tile the focus was put on meanwhile is in view, and it stops a fling as the details
+  begin to slide. The grid's margin is CSS padding on the
+  grid view, 12 px under a 500 px wide content and 18 px otherwise, and the gaps are its
+  `border-spacing`, 12 px everywhere. They are not a margin of the tiles', which a rubber
+  band begun in a gap would touch; the breakpoint
   is 500 × the text scale (`gtk-xft-dpi` / 98304, as libadwaita reads it; the page
   lays out again when it changes: `layout::margin`, `view::text_scale`); the vertical
   adjustment does not count it. GTK keeps
@@ -872,7 +900,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   the app's own that asks height-for-width and is as high as the column is wide, so
   every tile is square. Setup builds the tile once: an overlay in a well (CSS
   `hoard-tile-well`, 9 px corners) holding a `GtkPicture` that fits the thumbnail whole,
-  the kind's icon, and the badge. Bind follows the `TileObject`, shows a cached texture
+  the kind's icon, the badge, and at the top end the mark of a sensitive item, which the
+  viewer's header repeats (an image after Back). Bind follows the `TileObject`, shows a cached texture
   if there is one, otherwise the empty well, and asks for the thumbnail with the tile's
   position; unbind drops the texture from the tile and withdraws the request. A bound
   tile asks again only for another URL (its item's thumbnail changed, or the size did)
@@ -912,7 +941,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   with `gnome-grid`, over the glycin crate and an in-process dav1d).
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
   larger than 256 device pixels (extra large tiles, or HiDPI), chosen from the tile's
-  side as laid out and the widget's scale. When a resize or a change of scale changes
+  side without the details of a selection beside it and the widget's scale, so that
+  opening them asks for no thumbnail. When a resize or a change of scale changes
   the choice, the bound tiles are filled again and ask for the other size.
 - **Cache.** Decoded textures are kept by URL in a cache bounded by bytes of decoded
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently
@@ -996,7 +1026,43 @@ names the same items to the library whatever the result has become
 ([search-and-viewing.md](search-and-viewing.md#selection-and-bulk-operations),
 decisions [0108](../decisions/0108-a-selection-is-made-of-items.md) and
 [0109](../decisions/0109-the-cores-grid-holds-the-selection.md); owner, 2026-12-28).
-Designed and not built.
+What selects is built (`gnome-selection-mode`), and marking as triaged, moving to the
+Trash, restoring and deleting for good (`gnome-selection-actions`;
+[gnome-screens.md](gnome-screens.md#selecting)), and so are the details of a selection,
+with its tags (`gnome-selection-details`;
+[gnome-screens.md](gnome-screens.md#the-details-of-a-selection)):
+
+- **Toasts** (`toasts.rs`). The window has one `Toasts`, which every toast over it goes
+  through (a dialog's own overlay does not). A toast that stays (no timeout) is taken
+  down when any other comes, and Ctrl+Z presses the button of the toast that shows where
+  that is an Undo or an Undo's Try Again. The key is the window's own controller, after
+  whatever is nearer the focus, and does nothing in a text entry or under a dialog
+  (`toasts::undoes`). A delete for good takes down the toast of the last move to the
+  Trash, or of its failed Undo. The toast of a file being fetched does not
+  stay in this sense (`add_progress`), so that another toast does not take its Cancel.
+- **The details** (`selection_details.rs`) are one widget with two places. At 1000 sp
+  and wider it is the sidebar, at the end, of an `AdwOverlaySplitView` around the
+  content; under that it is the sheet of an `AdwBottomSheet`, not modal, over the
+  content above the action bar, no taller than 45% of it, with the grid given a bottom
+  margin as tall. The window moves it between them at its third breakpoint, keeping the
+  focus and what is typed. It is there while items are being selected, for someone who
+  may edit items, out of the Trash, with the setting on, and the window asks the core
+  for the summary (`summarise_selection`) exactly then. F9 shows and hides it wherever
+  it is offered, in place of the sidebar, and Ctrl+T (`win.selection-tags`) shows it and
+  focuses the tag entry. Its edits are sent by `selection_edits.rs`.
+- **The bar** (`action_bar.rs`) is the content's bottom bar, shown by
+  `Content::refresh_selecting` with what `item_states::offered` gives the run, the role,
+  whether sensitive items show here and what is known of the items,
+  which the tile's menu and the keys use too. Its More Actions is a `GtkMenuButton`
+  that opens upwards.
+- **Sending** (`selection_actions.rs`). `SelectionActions` takes the `Selected` from the
+  grid when the action is taken, ends the mode, dims, sends (`ShellModel`'s
+  `change_selected`, `delete_selected_for_good`, `undo`) and says what happened.
+- **Dimming** (`item_states.rs`, `Selections`). A tile is dimmed while a selection on its
+  way holds its item and the change takes it out of the run. An answered selection picked
+  by hand is forgotten once no tile shown is held by it; "everything" less some at the
+  grid's next `tiles_version`, since it holds items added later too, and it dims only in
+  grids that show what it was taken from: the same place, and the same search or none.
 
 ### Grid: measured on the owner's desktop
 

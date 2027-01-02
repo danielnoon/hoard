@@ -147,6 +147,30 @@ pub struct Spaced {
     pub items: u32,
 }
 
+/// Where a key takes the keyboard's focus in a grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Movement {
+    /// Along the list by this many positions: Left and Right, turned round in a
+    /// right-to-left layout.
+    Along(i64),
+    /// Down, or up, by this many rows: the other arrows, Page Up and Page Down.
+    Rows(i64),
+    /// Home and End.
+    First,
+    Last,
+}
+
+impl Movement {
+    /// How far it goes in a grid of `columns`; none for Home and End, which go to an end.
+    pub fn step(self, columns: u32) -> Option<i64> {
+        match self {
+            Movement::Along(by) => Some(by),
+            Movement::Rows(by) => Some(by * i64::from(columns)),
+            Movement::First | Movement::Last => None,
+        }
+    }
+}
+
 impl Spaced {
     /// `children` and `items` in a grid of `columns`: the pad is `(k - C mod k) mod k`,
     /// none with no children, and none with no items, which there is nothing to begin
@@ -234,6 +258,43 @@ impl Spaced {
         } else {
             self.children.checked_sub(1)
         }
+    }
+
+    /// Where `movement` takes the focus from the list's `from`, as GTK clamps it at the
+    /// grid's ends, and over the fillers as [`Spaced::across_filler`] has it: `from`
+    /// itself where there is nowhere to go.
+    pub fn moved(self, from: u32, movement: Movement, columns: u32) -> u32 {
+        let columns = i64::from(columns.max(1));
+        let last = i64::from(self.n_items()) - 1;
+        let at = i64::from(from);
+        if last < 0 {
+            return from;
+        }
+        let to = match movement {
+            Movement::First => 0,
+            Movement::Last => last,
+            Movement::Along(by) => (at + by).clamp(0, last),
+            // To the same column of the row it lands in, the first or the last at most,
+            // or the last tile where that row has none there.
+            Movement::Rows(by) => {
+                let row = (at / columns + by).clamp(0, last / columns);
+                let to = (row * columns + at % columns).min(last);
+                // GTK goes on along a last row that is full, to its end.
+                if by > 0 && to == at && (last + 1) % columns == 0 {
+                    last
+                } else {
+                    to
+                }
+            }
+        };
+        let to = to as u32;
+        if self.slot(to) == Slot::Filler {
+            let step = i64::from(to) - at;
+            return self
+                .across_filler(from, step, columns as u32)
+                .unwrap_or(from);
+        }
+        to
     }
 
     /// The core's positions `(first, count)` the list's `count` positions from `first`
@@ -567,6 +628,13 @@ impl GridListModel {
             .any(|(_, object)| matches!(object.tile(), Some(Tile::Item { item }) if item.id == id))
     }
 
+    /// Whether a tile GTK holds shows an item `is` holds for.
+    pub fn shows_any(&self, is: impl Fn(&str) -> bool) -> bool {
+        let live = self.imp().positions.borrow().table().live();
+        live.iter()
+            .any(|(_, object)| matches!(object.tile(), Some(Tile::Item { item }) if is(&item.id)))
+    }
+
     /// Says which tiles are on screen, `count` from the core's position `first`, when
     /// that has changed.
     pub fn show(&self, first: u64, count: u64) {
@@ -607,6 +675,58 @@ mod tests {
     use hoard_core::shell::Place;
 
     use super::*;
+
+    #[test]
+    fn a_key_moves_the_focus_as_far_as_the_grids_ends() {
+        use Movement::{Along, First, Last, Rows};
+        // Rows of five: 0 to 4, 5 to 9, 10 to 11.
+        let grid = Spaced::new(0, 12, 5);
+        let moved = |from, movement| grid.moved(from, movement, 5);
+        assert_eq!(moved(3, Along(1)), 4);
+        assert_eq!(moved(5, Along(-1)), 4);
+        assert_eq!(moved(1, Rows(1)), 6);
+        assert_eq!(moved(6, Rows(-1)), 1);
+        assert_eq!(moved(7, First), 0);
+        assert_eq!(moved(7, Last), 11);
+        // At the ends.
+        assert_eq!(moved(0, Along(-1)), 0);
+        assert_eq!(moved(11, Along(1)), 11);
+        assert_eq!(moved(2, Rows(-1)), 2);
+        assert_eq!(moved(10, Rows(1)), 10);
+        assert_eq!(moved(0, First), 0);
+        assert_eq!(moved(11, Last), 11);
+        // Down where the last row has no tile beneath goes to the last tile.
+        assert_eq!(moved(8, Rows(1)), 11);
+        // A page past an end stops in the end's row, in its column.
+        assert_eq!(moved(1, Rows(3)), 11);
+        assert_eq!(moved(0, Rows(3)), 10);
+        assert_eq!(moved(11, Rows(-3)), 1);
+        // Down in a last row that is full goes to its end, as GTK has it.
+        assert_eq!(Spaced::new(0, 10, 5).moved(6, Rows(1), 5), 9);
+        assert_eq!(Spaced::default().moved(0, Last, 5), 0);
+    }
+
+    #[test]
+    fn a_key_goes_over_the_fillers() {
+        use Movement::{Along, First, Last, Rows};
+        // Two folders, three fillers, then items at 5 to 11, in rows of five.
+        let grid = Spaced::new(2, 7, 5);
+        let moved = |from, movement| grid.moved(from, movement, 5);
+        assert_eq!(moved(1, Along(1)), 5);
+        assert_eq!(moved(5, Along(-1)), 1);
+        // Up onto a filler goes to the last folder, a page past the top too.
+        assert_eq!(moved(8, Rows(-1)), 1);
+        assert_eq!(moved(8, Rows(-4)), 1);
+        assert_eq!(moved(6, Rows(-1)), 1);
+        assert_eq!(moved(5, Rows(-1)), 0);
+        assert_eq!(moved(1, Rows(1)), 6);
+        assert_eq!(moved(8, First), 0);
+        assert_eq!(moved(0, Last), 11);
+        // Seven folders in two rows: down from the first onto a filler, and past it.
+        let grid = Spaced::new(7, 10, 5);
+        assert_eq!(grid.moved(3, Rows(1), 5), 13);
+        assert_eq!(grid.moved(13, Rows(-1), 5), 3);
+    }
 
     impl Upgrade for Weak<u32> {
         type Strong = Rc<u32>;

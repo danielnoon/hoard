@@ -180,6 +180,7 @@ fn found(job: &SearchJob, total: u64) -> SearchOutcome {
             tiles: vec![],
             orders: Some(("added:desc".into(), "added:desc".into())),
             unseen: None,
+            query: None,
         },
     )
 }

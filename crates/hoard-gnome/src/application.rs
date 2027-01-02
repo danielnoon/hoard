@@ -26,11 +26,12 @@ use hoard_core::upload_queue::{BatchSummary, UploadListState, UploadListener};
 
 use crate::background::{self, Close};
 use crate::dialogs;
+use crate::grid::selection::may_select;
 use crate::item_states::guard_focus;
 use crate::originals;
 use crate::paths::Paths;
 use crate::portal::{self, System};
-use crate::preferences::Preferences;
+use crate::preferences::{Preferences, SensitiveSwitch};
 use crate::profile::Profile;
 use crate::progress;
 use crate::server_process::{ServerProcess, answers_as};
@@ -130,6 +131,8 @@ pub struct App {
     /// How many times Start at Login was flipped: an answer to an earlier request does
     /// not change the setting.
     login_requests: Cell<u64>,
+    /// Preferences' Show Sensitive Items, kept while no dialog is open.
+    sensitive_switch: Rc<RefCell<SensitiveSwitch>>,
     /// The open Preferences.
     preferences: RefCell<Option<Rc<Preferences>>>,
     /// The open Share With Other Devices.
@@ -147,6 +150,8 @@ pub struct App {
     edit: Cell<bool>,
     /// Whether the shell says the user may triage.
     triage: Cell<bool>,
+    /// Whether what the shell says of the user lets them select items.
+    may_select: Cell<bool>,
     /// Whether the shell says the user may delete for good.
     delete_for_good: Cell<bool>,
     /// Set once the app is quitting, while the edits on their way are waited for.
@@ -186,6 +191,7 @@ impl App {
             shown: Cell::new(0),
             background_hold: RefCell::new(None),
             login_requests: Cell::new(0),
+            sensitive_switch: Rc::default(),
             preferences: RefCell::new(None),
             share: RefCell::new(None),
             shortcuts_open: Cell::new(false),
@@ -194,6 +200,7 @@ impl App {
             administer: Cell::new(false),
             edit: Cell::new(false),
             triage: Cell::new(false),
+            may_select: Cell::new(false),
             delete_for_good: Cell::new(false),
             quitting: Cell::new(false),
             hold: RefCell::new(None),
@@ -209,7 +216,7 @@ impl App {
 
     /// Gives the application its `quit`, `preferences`, `shortcuts` and `about` actions
     /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9,
-    /// Ctrl+W, and F5 and Ctrl+R.
+    /// Ctrl+T, Ctrl+W, and F5 and Ctrl+R.
     pub fn install_actions(self: &Rc<Self>) {
         // Only the first launch gets here, not a second one that hands over to it: what
         // a crash left of the last run's originals goes.
@@ -318,6 +325,7 @@ impl App {
             ("app.shortcuts", &["<Control>question"]),
             ("win.main-menu", &["F10"]),
             ("win.toggle-sidebar", &["F9"]),
+            ("win.selection-tags", &["<Control>t"]),
             ("win.close", &["<Control>w"]),
             ("win.reload", &["F5", "<Control>r"]),
             ("win.add-files", &["<Control>o"]),
@@ -446,6 +454,17 @@ impl App {
                 }
             }
         };
+        let selection_details = self.settings.borrow().selection_details();
+        let on_selection_details = {
+            let app = Rc::downgrade(self);
+            move |on| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_selection_details(on)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let viewer_repeat = self.settings.borrow().playback_repeat();
         let on_viewer_repeat = {
             let app = Rc::downgrade(self);
@@ -468,6 +487,8 @@ impl App {
             on_tile_size,
             viewer_details,
             on_viewer_details,
+            selection_details,
+            on_selection_details,
             viewer_repeat,
             on_viewer_repeat,
             self.scroll_wheel.clone(),
@@ -657,6 +678,34 @@ impl App {
         });
     }
 
+    /// Show Sensitive Items was turned on or off in Preferences.
+    fn show_sensitive_changed(self: &Rc<Self>, show: bool) {
+        let shell = self.core.borrow().as_ref().map(|core| core.shell());
+        let Some(shell) = shell else {
+            self.show_sensitive_failed();
+            return;
+        };
+        let guard = crate::pending::app().begin();
+        let app = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = shell.show_sensitive(show).await;
+            drop(guard);
+            if result.is_err()
+                && let Some(app) = app.upgrade()
+            {
+                app.show_sensitive_failed();
+            }
+        });
+    }
+
+    /// Show Sensitive Items could not be changed.
+    fn show_sensitive_failed(&self) {
+        self.sensitive_switch.borrow_mut().failed();
+        if let Some(preferences) = &*self.preferences.borrow() {
+            preferences.show_sensitive_failed();
+        }
+    }
+
     /// Opens Preferences over the window.
     fn show_preferences(self: &Rc<Self>) {
         if self.preferences.borrow().is_some() {
@@ -709,6 +758,15 @@ impl App {
                         if let Err(error) = app.settings.borrow_mut().set_scroll_wheel(mode) {
                             eprintln!("hoard-gnome: could not keep the settings: {error}");
                         }
+                    }
+                }
+            },
+            self.sensitive_switch.clone(),
+            {
+                let app = weak.clone();
+                move |show| {
+                    if let Some(app) = app.upgrade() {
+                        app.show_sensitive_changed(show);
                     }
                 }
             },
@@ -1091,9 +1149,16 @@ impl App {
                 if let Some(window) = &*app.window.borrow() {
                     window.shell_changed(&state);
                 }
+                app.sensitive_switch
+                    .borrow_mut()
+                    .said(state.sensitive_granted, state.shows_sensitive);
+                if let Some(preferences) = &*app.preferences.borrow() {
+                    preferences.draw_sensitive();
+                }
                 app.administer.set(state.abilities.administer);
                 app.edit.set(state.abilities.edit);
                 app.triage.set(state.abilities.triage);
+                app.may_select.set(may_select(state.abilities));
                 app.delete_for_good.set(state.abilities.delete_for_good);
                 app.update_share_enabled();
             }
@@ -1317,6 +1382,7 @@ impl App {
             self.edit.get(),
             self.triage.get(),
             self.delete_for_good.get(),
+            self.may_select.get(),
         );
         dialog.connect_closed({
             let app = Rc::downgrade(self);

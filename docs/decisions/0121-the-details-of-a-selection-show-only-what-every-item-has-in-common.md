@@ -1,7 +1,7 @@
 # 0121: The details of a selection show only what every selected item has in common
 
 - Date: 2026-12-28
-- Status: Accepted
+- Status: Superseded by 0217
 
 ## Context
 

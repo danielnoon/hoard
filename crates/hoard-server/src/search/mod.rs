@@ -327,6 +327,7 @@ pub fn search(
         until,
         items: vec![],
         unseen: None,
+        query: None,
     };
     // No snapshot: nothing matches.
     let Some(until) = until else {

@@ -249,15 +249,21 @@ pub fn count_text(
     place: Place,
     children: Option<u64>,
     items: Option<u64>,
+    unseen: bool,
     narrow: bool,
 ) -> Option<String> {
     let children = children.filter(|count| *count > 0);
     let items = items.filter(|count| *count > 0);
-    let items = items.map(strings::count_items);
     match place {
-        Place::Trash => items,
+        // With what is hidden from the person said, however narrow.
+        Place::Trash if unseen => Some(items.map_or_else(
+            || strings::hidden_items().to_owned(),
+            strings::count_items_and_hidden,
+        )),
+        Place::Trash => items.map(strings::count_items),
         Place::Tags => children.map(strings::count_tags),
         Place::Collection { .. } | Place::Tag { .. } => {
+            let items = items.map(strings::count_items);
             let children = if narrow {
                 None
             } else if matches!(place, Place::Tag { .. }) {
@@ -711,8 +717,27 @@ mod tests {
     }
 
     #[test]
+    fn the_trashs_count_says_what_is_hidden_from_the_admin() {
+        for narrow in [false, true] {
+            let text = |items, unseen| count_text(Place::Trash, None, items, unseen, narrow);
+            assert_eq!(text(Some(0), false), None);
+            assert_eq!(text(Some(214), false).as_deref(), Some("214 items"));
+            assert_eq!(text(Some(0), true).as_deref(), Some("Hidden items"));
+            assert_eq!(
+                text(Some(214), true).as_deref(),
+                Some("214 items, and hidden items")
+            );
+            assert_eq!(
+                text(Some(1), true).as_deref(),
+                Some("1 item, and hidden items")
+            );
+        }
+    }
+
+    #[test]
     fn the_count_says_what_is_inside() {
-        let text = |place, children, items, narrow| count_text(place, children, items, narrow);
+        let text =
+            |place, children, items, narrow| count_text(place, children, items, false, narrow);
         // The Trash has no child places, and the items at any width.
         for narrow in [false, true] {
             assert_eq!(

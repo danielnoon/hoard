@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
-use hoard_core::grid::{ChildKind, GridChild, GridModel, GridSearch, GridState, GridStatus, Tile};
+use hoard_core::grid::{
+    ChildKind, GridChild, GridModel, GridSearch, GridState, GridStatus, SelectionState, Tile,
+};
 use hoard_core::libraries::HoardCore;
 use hoard_core::query::TextUnits;
 use hoard_core::query::{QueryEditor, QueryState};
@@ -16,16 +18,20 @@ use hoard_core::shell::{self, Abilities, ShellState, TrashEmptying};
 use hoard_core::upload_queue::UploadListState;
 use hoard_core::viewer::ItemViewer;
 
+use crate::action_bar::{ActionBar, Shown as ActionsShown};
 use crate::adding::{self, Adding};
 use crate::grid::frames;
 use crate::grid::layout::TileSize;
 use crate::grid::order::{self, DirectionRow};
 use crate::grid::place_row::detach;
 use crate::grid::thumbnails::Thumbnails;
-use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
+use crate::grid::view::{GridPage, Kept, PageEvents, Widths, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::item_actions::{ItemActions, Target, Verb};
-use crate::item_states::{Change, Command, ItemStates, Leaving, Repeats, Stage, Subject, Undone};
+use crate::item_states::{
+    self, Change, Command, ItemStates, Leaving, Repeats, Selections, SentSelection, Stage, Subject,
+    Undone,
+};
 use crate::navigation::{
     self, History, Location, Reopen, Restored, child_location, follows_unprompted, parent,
     path_parts, position_to_keep, restored_by, top_of, up_location,
@@ -37,10 +43,16 @@ use crate::profile::Profile;
 use crate::progress_widgets::Progress;
 use crate::search::{self, TextChange, Width};
 use crate::search_suggestions::{Completion, SearchSuggestions};
+use crate::selection_actions::{SelectionActions, StateChangeAsked};
+use crate::selection_details::{self, PaneEvents, SelectionDetails};
+use crate::selection_edits::{SelectionEdits, TagEdit};
+use crate::selection_header::SelectionHeader;
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
+use crate::toasts::{self, Toasts};
+use crate::viewer::editing::EscapeStep;
 use crate::viewer::wheel::ScrollWheel;
 use crate::viewer::{EditSetup, ViewerEvents, ViewerPage};
 use hoard_api::serve::ServeFailure;
@@ -142,8 +154,18 @@ fn can_add(state: &ShellState) -> Option<bool> {
 /// keeps what it had read, and where the view was.
 type Visit = navigation::Visit<Arc<GridModel>, Kept>;
 
-/// Turns the window's own library actions on or off.
-type LibraryActions = Box<dyn Fn(bool)>;
+/// Turns the window's own library actions on or off: whether the library is in front, and
+/// whether items are being selected in it.
+type LibraryActions = Box<dyn Fn(bool, bool)>;
+
+/// The class of the window's toasts while the action bar is revealed.
+const OVER_ACTION_BAR: &str = "hoard-over-action-bar";
+
+/// The width under which the details of a selection are a sheet over the grid.
+const DETAILS_SHEET: &str = "max-width: 1000sp";
+
+/// The most of the content's height the sheet of a selection's details takes.
+const DETAILS_SHARE: f64 = 0.45;
 
 /// The content beside the sidebar: the page of the library's state, or the grid of the
 /// place shown.
@@ -167,12 +189,45 @@ struct Content {
     states: RefCell<Option<Rc<ItemStates>>>,
     /// The commands sent and not yet answered, which a page made meanwhile starts with.
     on_the_way: RefCell<Leaving>,
+    /// The same of the actions on a selection.
+    selections_on_the_way: RefCell<Selections>,
+    /// The actions on a selection, once the core is made.
+    selection_actions: RefCell<Option<Rc<SelectionActions>>>,
+    /// The bar under the grid while items are being selected, once the window is made.
+    action_bar: OnceCell<ActionBar>,
+    /// The details of the selection, once the core is made.
+    details: OnceCell<Rc<SelectionDetails>>,
+    /// The edits of the selection's tags, once the core is made.
+    selection_edits: RefCell<Option<Rc<SelectionEdits>>>,
+    /// Where the details are beside the grid, and where they are a sheet over it; one of
+    /// the two has the pane at a time.
+    details_split: OnceCell<adw::OverlaySplitView>,
+    details_sheet: OnceCell<adw::BottomSheet>,
+    /// Draws nothing: its size is that of what the sheet lies over.
+    details_ruler: OnceCell<gtk::DrawingArea>,
+    /// Whether the window is narrow enough for the sheet.
+    details_narrow: Cell<bool>,
+    /// Whether the details are left shown while items are being selected.
+    details_on: Cell<bool>,
+    /// Called with each change of that, to keep it.
+    on_details: Box<dyn Fn(bool)>,
+    /// Whether the details are there now.
+    details_shown: Cell<bool>,
+    /// Set while the app opens or closes the sheet, which is not the person's doing.
+    details_placing: Cell<bool>,
+    /// F9, and Ctrl+T.
+    sidebar_key: OnceCell<(gio::SimpleAction, adw::OverlaySplitView)>,
+    tags_key: gio::SimpleAction,
+    /// The window's toasts, once the window is made.
+    toasts: OnceCell<Rc<Toasts>>,
     /// Whether the key being pressed repeats.
     repeats: Rc<Repeats>,
     /// What editing the viewer's details needs, once the core is made.
-    editing: RefCell<Option<(Arc<QueryEditor>, adw::ToastOverlay)>>,
+    editing: RefCell<Option<(Arc<QueryEditor>, Rc<Toasts>)>>,
     /// What the user's role lets the app offer, as the shell last said.
     abilities: Cell<Abilities>,
+    /// Whether sensitive items show here, as the shell last said.
+    shows_sensitive: Cell<bool>,
     /// Whether the Trash is being emptied, as the shell last said.
     emptying: Cell<TrashEmptying>,
     grid: RefCell<Option<Rc<GridPage>>>,
@@ -240,6 +295,14 @@ struct Content {
     header: adw::HeaderBar,
     /// The header's title widget over 500 sp.
     search_box: gtk::Box,
+    /// The header shown in its place while items are being selected, once the window is
+    /// made.
+    selection_header: OnceCell<SelectionHeader>,
+    /// Whether items are being selected in the grid shown.
+    selecting: Cell<bool>,
+    /// The header's button that begins selecting, and its action.
+    select_button: gtk::Button,
+    select_items: gio::SimpleAction,
     /// Holds the switch at the header's start over 700 sp, and fades it in.
     scope_reveal: gtk::Revealer,
     search_bar: gtk::SearchBar,
@@ -260,6 +323,19 @@ struct Content {
     size_action: gio::SimpleAction,
     larger: gio::SimpleAction,
     smaller: gio::SimpleAction,
+}
+
+/// Gives the focus back to the widget that had it, a text keeping its cursor and
+/// selection: focusing it anew would select all of it, and the next key replace it.
+fn refocus(focus: &gtk::Widget) {
+    match focus.downcast_ref::<gtk::Text>() {
+        Some(text) => {
+            text.grab_focus_without_selecting();
+        }
+        None => {
+            focus.grab_focus();
+        }
+    }
 }
 
 impl Content {
@@ -300,7 +376,7 @@ impl Content {
         self: &Rc<Self>,
         model: Arc<GridModel>,
         kept: Option<Kept>,
-        width: i32,
+        width: Widths,
     ) -> Option<Rc<GridPage>> {
         let (_, loader) = self.maker.borrow().clone()?;
         let weak = Rc::downgrade(self);
@@ -374,9 +450,27 @@ impl Content {
             }),
             empty_trash: Box::new({
                 let weak = weak.clone();
-                move || {
+                move |unseen| {
                     if let Some(content) = weak.upgrade() {
-                        content.ask_empty_trash();
+                        content.ask_empty_trash(unseen);
+                    }
+                }
+            }),
+            range_lost: Box::new({
+                let weak = weak.clone();
+                move || {
+                    if let Some(content) = weak.upgrade()
+                        && let Some(toasts) = content.toasts.get()
+                    {
+                        toasts.add(adw::Toast::new(strings::selection_range_lost()));
+                    }
+                }
+            }),
+            selection_action: Box::new({
+                let weak = weak.clone();
+                move |asked| {
+                    if let Some(content) = weak.upgrade() {
+                        content.act_on_selection(asked);
                     }
                 }
             }),
@@ -401,9 +495,11 @@ impl Content {
             self.width.get(),
             width,
             self.on_the_way.borrow().clone(),
+            self.selections_on_the_way.borrow().clone(),
             events,
         );
         page.set_abilities(self.abilities.get());
+        page.set_shows_sensitive(self.shows_sensitive.get());
         page.set_emptying(self.emptying.get());
         page.set_covered(self.viewer.borrow().is_some());
         Some(page)
@@ -423,11 +519,11 @@ impl Content {
         });
     }
 
-    fn ask_empty_trash(self: &Rc<Self>) {
+    fn ask_empty_trash(self: &Rc<Self>, unseen: bool) {
         let states = self.states.borrow().clone();
         if let Some(states) = states {
             let content = Rc::downgrade(self);
-            states.ask_empty_trash(move || {
+            states.ask_empty_trash(unseen, move || {
                 let grid = content
                     .upgrade()
                     .and_then(|content| content.grid.borrow().clone());
@@ -435,6 +531,39 @@ impl Content {
                     grid.empty_question_closed();
                 }
             });
+        }
+    }
+
+    /// Does what is asked to the selection in the grid shown.
+    fn act_on_selection(self: &Rc<Self>, asked: StateChangeAsked) {
+        let actions = self.selection_actions.borrow().clone();
+        let page = self.grid.borrow().clone();
+        if let (Some(actions), Some(page)) = (actions, page) {
+            actions.act(asked, page.model());
+        }
+    }
+
+    /// Ends the mode over `grid`, if it is the one shown, and puts the focus in it.
+    fn end_mode(&self, grid: &Arc<GridModel>) {
+        let page = self.grid.borrow().clone();
+        if let Some(page) = page.filter(|page| Arc::ptr_eq(&page.model(), grid)) {
+            page.end_selecting();
+            page.focus();
+            self.refresh_selecting();
+        }
+    }
+
+    /// A selection's action got to `stage`: the grid and that of a search just begun are
+    /// told.
+    fn selection_stage(&self, sent: &SentSelection, stage: Stage) {
+        self.selections_on_the_way
+            .borrow_mut()
+            .on_the_way(sent, stage);
+        for page in [&self.grid, &self.waiting] {
+            let page = page.borrow().clone();
+            if let Some(page) = page {
+                page.selection_stage(sent, stage);
+            }
         }
     }
 
@@ -474,8 +603,8 @@ impl Content {
         self.title.set_title(&Self::title_of(&location));
         self.cancel_delay();
         self.waiting.borrow_mut().take();
-        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
-        self.grid.borrow_mut().take();
+        let width = (self.grid.borrow().as_ref()).map_or_else(Widths::default, |page| page.width());
+        self.drop_page();
         self.grid_bin.set_child(None::<&gtk::Widget>);
         let place = location.place;
         // Before the entry is hidden, which loses it.
@@ -502,6 +631,7 @@ impl Content {
         self.draw();
         self.place_scope();
         self.sync_search();
+        self.refresh_selecting();
         // Under 500 sp the bar closes with the search, unless the cursor is in the entry
         // (the clear button keeps it open), and in a place with no search.
         if self.width.get() == Width::Narrow
@@ -514,6 +644,15 @@ impl Content {
         // Once the grid is the stack's visible child, which it can then take focus in.
         if focus && let Some(grid) = &*self.grid.borrow() {
             grid.focus();
+        }
+    }
+
+    /// Lets go of the page shown, for another to take its place. Its selection ends, so
+    /// that coming back finds none.
+    fn drop_page(&self) {
+        let page = self.grid.borrow_mut().take();
+        if let Some(page) = page {
+            page.end_selecting();
         }
     }
 
@@ -670,6 +809,7 @@ impl Content {
                 .clone()
                 .map(|(editor, toasts)| EditSetup { editor, toasts }),
             self.abilities.get(),
+            self.shows_sensitive.get(),
             from,
         );
         self.navigation.push(page.widget());
@@ -878,6 +1018,7 @@ impl Content {
         self.update_actions();
         self.refresh_view_options(false);
         self.refresh_search_ui();
+        self.refresh_selecting();
     }
 
     /// The state of the grid shown, none with no grid or before it has one.
@@ -980,9 +1121,372 @@ impl Content {
             .set_enabled(library && self.tile_size.get().smaller().is_some());
         self.size_action.set_enabled(library);
         self.update_new_collection();
+        // A viewer covers the action bar.
+        self.keep_toast_clear();
         if let Some(set) = &*self.window_actions.borrow() {
-            set(library);
+            set(library, self.selecting.get());
         }
+        self.sidebar_keys();
+    }
+
+    /// Shows whether items are being selected in the grid shown: the header of selecting
+    /// with how many are, in place of the content header and the search; the scope
+    /// switch; and which actions are on. And whether selecting can begin.
+    fn refresh_selecting(&self) {
+        let page = self.grid.borrow().clone();
+        let selection = page.as_ref().and_then(|page| page.selection());
+        let may_select = page.as_ref().is_some_and(|page| page.may_select());
+        self.select_button
+            .set_visible(may_select && self.width.get() != Width::Narrow);
+        self.select_items
+            .set_enabled(may_select && page.as_ref().is_some_and(|page| page.has_items()));
+        let Some(header) = self.selection_header.get() else {
+            return;
+        };
+        let selecting = selection.is_some();
+        let changed = self.selecting.replace(selecting) != selecting;
+        // A header that goes takes the focus with it: the grid has it then.
+        let lost: &gtk::Widget = if selecting {
+            self.header.upcast_ref()
+        } else {
+            header.widget().upcast_ref()
+        };
+        let bar = self.action_bar.get().map(|bar| bar.widget());
+        let refocus = changed
+            && (self.header.root())
+                .and_then(|root| gtk::prelude::RootExt::focus(&root))
+                .is_some_and(|focus| {
+                    focus.is_ancestor(lost)
+                        || selecting && focus.is_ancestor(&self.search_bar)
+                        || !selecting && bar.is_some_and(|bar| focus.is_ancestor(bar))
+                });
+        header.show(selection.as_ref().map(|selection| selection.count));
+        self.show_action_bar(page.as_ref(), selection.as_ref());
+        self.header.set_visible(!selecting);
+        self.search_bar.set_visible(!selecting);
+        self.refresh_details(page.as_ref());
+        if !changed {
+            return;
+        }
+        self.close_suggestions();
+        self.library_actions();
+        self.refresh_search_ui();
+        if refocus && let Some(page) = page {
+            page.focus();
+        }
+    }
+
+    /// Reveals the action bar with what the place and the role offer for `selection`, or
+    /// hides it with none, and keeps a toast above it.
+    fn show_action_bar(&self, page: Option<&Rc<GridPage>>, selection: Option<&SelectionState>) {
+        let Some(bar) = self.action_bar.get() else {
+            return;
+        };
+        let shown = page.zip(selection).map(|(page, selection)| {
+            // Everything in a collection whose kind is not read yet cannot be named: the
+            // state that follows the read brings the buttons back.
+            let unnamed = selection.everything && page.model().selected().is_none();
+            ActionsShown {
+                count: if unnamed { 0 } else { selection.count },
+                offered: page.offered(selection.sensitive),
+                details: selection_details::offered(true, self.abilities.get().edit, page.run())
+                    .then(|| self.details_on.get()),
+            }
+        });
+        bar.show(shown);
+        self.keep_toast_clear();
+    }
+
+    /// Whether there are details of the selection in the grid shown to show.
+    fn details_offered(&self) -> bool {
+        self.grid.borrow().as_ref().is_some_and(|page| {
+            let selecting = page.selection().is_some();
+            selection_details::offered(selecting, self.abilities.get().edit, page.run())
+        })
+    }
+
+    /// Has the details be there or not, as the mode, the role, the place and the setting
+    /// say, and shows what the selection is. The core reads what the items have in common
+    /// exactly while they are there.
+    fn refresh_details(&self, page: Option<&Rc<GridPage>>) {
+        let Some(pane) = self.details.get() else {
+            return;
+        };
+        let shows = page.is_some_and(|page| {
+            let selecting = page.selection().is_some();
+            selection_details::shows(
+                selecting,
+                self.abilities.get().edit,
+                page.run(),
+                self.details_on.get(),
+            )
+        });
+        if page.is_none_or(|page| page.selection().is_none()) {
+            pane.end();
+        }
+        if !shows {
+            pane.went();
+        }
+        if let Some(page) = page {
+            page.model().summarise_selection(shows);
+            if shows && let Some(selection) = page.selection() {
+                pane.show(
+                    selection_details::Of::new(&page.model(), selection.version),
+                    &selection,
+                );
+            }
+        }
+        let gone = !shows && pane.has_focus();
+        if self.details_shown.replace(shows) != shows {
+            if !shows {
+                pane.close_suggestions();
+            }
+            self.place_details();
+        }
+        if gone && let Some(page) = page {
+            page.focus();
+        }
+        self.sidebar_keys();
+    }
+
+    /// Puts the details beside the grid or in the sheet over it, and the window controls
+    /// in the header that is at the window's end.
+    fn place_details(&self) {
+        let (Some(pane), Some(split), Some(sheet)) = (
+            self.details.get(),
+            self.details_split.get(),
+            self.details_sheet.get(),
+        ) else {
+            return;
+        };
+        let shown = self.details_shown.get();
+        let narrow = self.details_narrow.get();
+        let beside = shown && !narrow;
+        // The sheet would take the focus from the grid, whose keys go on.
+        let focus = (pane.widget().root()).and_then(|root| root.focus());
+        self.details_placing.set(true);
+        split.set_show_sidebar(beside);
+        sheet.set_open(shown && narrow);
+        self.details_placing.set(false);
+        if let Some(focus) = focus.filter(|focus| !focus.is_ancestor(pane.widget())) {
+            refocus(&focus);
+        }
+        self.header.set_show_end_title_buttons(!beside);
+        if let Some(header) = self.selection_header.get() {
+            header.set_show_end_title_buttons(!beside);
+        }
+        pane.header().set_show_end_title_buttons(beside);
+        // The sheet has no header.
+        pane.header().set_visible(!narrow);
+        self.size_details_sheet();
+        self.fit_grid();
+    }
+
+    /// The window became narrow or wide for the details: they move between the pane and
+    /// the sheet, with what is typed in them.
+    fn set_details_narrow(&self, narrow: bool) {
+        if self.details_narrow.replace(narrow) == narrow {
+            return;
+        }
+        let (Some(pane), Some(split), Some(sheet)) = (
+            self.details.get(),
+            self.details_split.get(),
+            self.details_sheet.get(),
+        ) else {
+            return;
+        };
+        let focus = (pane.widget().root())
+            .and_then(|root| root.focus())
+            .filter(|focus| focus.is_ancestor(pane.widget()));
+        pane.close_suggestions();
+        self.details_placing.set(true);
+        if narrow {
+            split.set_sidebar(None::<&gtk::Widget>);
+            sheet.set_sheet(Some(pane.widget()));
+        } else {
+            sheet.set_sheet(None::<&gtk::Widget>);
+            split.set_sidebar(Some(pane.widget()));
+        }
+        self.details_placing.set(false);
+        self.place_details();
+        if let Some(focus) = focus {
+            // Once the widget has its new place.
+            glib::idle_add_local_once(move || refocus(&focus));
+        }
+    }
+
+    /// Limits the sheet to its share of the content's height.
+    fn size_details_sheet(&self) {
+        if let (Some(pane), Some(ruler)) = (self.details.get(), self.details_ruler.get()) {
+            pane.set_max_height(
+                self.details_narrow
+                    .get()
+                    .then(|| (f64::from(ruler.height()) * DETAILS_SHARE) as i32),
+            );
+        }
+    }
+
+    /// Makes room for the sheet under the grid, which a bottom sheet lies over, so that
+    /// its last rows scroll clear of it.
+    fn fit_grid(&self) {
+        let Some(sheet) = self.details_sheet.get() else {
+            return;
+        };
+        let under = self.details_narrow.get() && self.details_shown.get();
+        self.stack
+            .set_margin_bottom(if under { sheet.sheet_height() } else { 0 });
+    }
+
+    /// Keeps whether the details are shown while items are being selected.
+    fn set_details_on(&self, on: bool) {
+        if self.details_on.replace(on) != on {
+            (self.on_details)(on);
+        }
+        self.refresh_selecting();
+    }
+
+    /// Has F9 and Ctrl+T be on as they have something to do: F9 for the details while
+    /// those can show, and else for the sidebar while it is over the content.
+    fn sidebar_keys(&self) {
+        let library = self.viewer.borrow().is_none();
+        let collapsed = (self.sidebar_key.get()).is_some_and(|(_, split)| split.is_collapsed());
+        let (f9, tags) = selection_details::keys(library, self.details_offered(), collapsed);
+        if let Some((toggle, _)) = self.sidebar_key.get() {
+            toggle.set_enabled(f9);
+        }
+        self.tags_key.set_enabled(tags);
+    }
+
+    /// Edits the tags of what is selected in the grid shown.
+    fn edit_selection(&self, edit: TagEdit) {
+        let edits = self.selection_edits.borrow().clone();
+        let page = self.grid.borrow().clone();
+        if let (Some(edits), Some(page)) = (edits, page) {
+            edits.edit(edit, page.model());
+        }
+    }
+
+    /// Makes the details of the selection, which need the core to suggest tags.
+    fn make_details(self: &Rc<Self>, editor: Arc<QueryEditor>) {
+        let events = PaneEvents {
+            add: Box::new({
+                let content = Rc::downgrade(self);
+                move |tag, name, suggested| {
+                    if let Some(content) = content.upgrade() {
+                        content.edit_selection(TagEdit::Add {
+                            tag,
+                            name,
+                            suggested,
+                        });
+                    }
+                }
+            }),
+            remove: Box::new({
+                let content = Rc::downgrade(self);
+                move |id, name| {
+                    if let Some(content) = content.upgrade() {
+                        content.edit_selection(TagEdit::Remove { id, name });
+                    }
+                }
+            }),
+            named: Box::new({
+                let content = Rc::downgrade(self);
+                move || {
+                    content.upgrade().is_some_and(|content| {
+                        let page = content.grid.borrow().clone();
+                        page.is_some_and(|page| page.model().selected().is_some())
+                    })
+                }
+            }),
+            unknown: Box::new({
+                let content = Rc::downgrade(self);
+                move |name| {
+                    if let Some(content) = content.upgrade() {
+                        let edits = content.selection_edits.borrow().clone();
+                        if let Some(edits) = edits {
+                            edits.say_unknown(&name);
+                        }
+                    }
+                }
+            }),
+            retry: Box::new({
+                let content = Rc::downgrade(self);
+                move || {
+                    if let Some(content) = content.upgrade() {
+                        let page = content.grid.borrow().clone();
+                        if let Some(page) = page {
+                            page.model().retry_summary();
+                        }
+                    }
+                }
+            }),
+            go_to: Box::new({
+                let content = Rc::downgrade(self);
+                move |place, name, path| {
+                    if let Some(content) = content.upgrade() {
+                        content.go_to(Location::new(place, Some(name), path));
+                    }
+                }
+            }),
+        };
+        let pane = SelectionDetails::new(events, editor, self.abilities.get().make_tags);
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed({
+            let content = Rc::downgrade(self);
+            move |_, key, _, _| Content::escape(&content, key)
+        });
+        pane.widget().add_controller(keys);
+        let pane = self.details.get_or_init(|| pane);
+        if self.details_narrow.get() {
+            if let Some(sheet) = self.details_sheet.get() {
+                sheet.set_sheet(Some(pane.widget()));
+            }
+        } else if let Some(split) = self.details_split.get() {
+            split.set_sidebar(Some(pane.widget()));
+        }
+        self.place_details();
+    }
+
+    /// Escape leaves the mode, wherever nothing nearer took it.
+    fn escape(content: &std::rc::Weak<Content>, key: gtk::gdk::Key) -> glib::Propagation {
+        match content.upgrade() {
+            Some(content) if key == gtk::gdk::Key::Escape && content.selecting.get() => {
+                let typed = content.details.get().and_then(|pane| pane.typed_entry());
+                match selection_details::escape_step(typed.is_some()) {
+                    EscapeStep::EmptyTagText => {
+                        if let Some(entry) = typed {
+                            entry.empty_text();
+                        }
+                    }
+                    _ => content.stop_selecting(),
+                }
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    }
+
+    /// Keeps a toast above the action bar while the bar is on the screen: revealed, and
+    /// with no viewer over it.
+    fn keep_toast_clear(&self) {
+        let (Some(bar), Some(toasts)) = (self.action_bar.get(), self.toasts.get()) else {
+            return;
+        };
+        if bar.widget().is_revealed() && self.viewer.borrow().is_none() {
+            toasts.overlay().add_css_class(OVER_ACTION_BAR);
+        } else {
+            toasts.overlay().remove_css_class(OVER_ACTION_BAR);
+        }
+    }
+
+    /// Stops selecting, asked by Cancel or Escape: the keyboard is in the grid after it.
+    fn stop_selecting(&self) {
+        let page = self.grid.borrow().clone();
+        if let Some(page) = page {
+            page.end_selecting();
+            page.focus();
+        }
+        self.refresh_selecting();
     }
 
     /// Turns New Collection on while the role can make a collection and the viewer is not
@@ -1001,6 +1505,12 @@ impl Content {
         }
         if let Some(progress) = &*self.progress.borrow() {
             progress.set_width(width);
+        }
+        if let Some(header) = self.selection_header.get() {
+            header.set_width(width);
+        }
+        if let Some(bar) = self.action_bar.get() {
+            bar.set_width(width);
         }
         let focused = self.entry_focused();
         let position = self.entry.position();
@@ -1026,6 +1536,7 @@ impl Content {
         }
         self.place_scope();
         self.refresh_search_ui();
+        self.refresh_selecting();
     }
 
     /// Puts the entry and the switch where the width has them: over 700 sp both in the
@@ -1342,7 +1853,7 @@ impl Content {
             eprintln!("hoard-gnome: could not set the search: {error}");
             return;
         }
-        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
+        let width = (self.grid.borrow().as_ref()).map_or_else(Widths::default, |page| page.width());
         let Some(page) = self.make_page(model, None, width) else {
             return;
         };
@@ -1375,7 +1886,7 @@ impl Content {
         if let Some(visit) = self.leaving() {
             self.history.borrow_mut().visit(visit);
         }
-        self.grid.borrow_mut().take();
+        self.drop_page();
         self.grid_bin.set_child(Some(page.widget()));
         *self.grid.borrow_mut() = Some(page);
         self.update_actions();
@@ -1383,6 +1894,7 @@ impl Content {
         self.draw();
         self.place_scope();
         self.sync_search();
+        self.refresh_selecting();
         if focused && let Some(grid) = &*self.grid.borrow() {
             grid.focus();
         }
@@ -1444,7 +1956,8 @@ impl Content {
             };
             grid.set_waiting(dim, line);
         }
-        let visible = has_search && front.as_ref().is_some_and(search::scope_shown);
+        let visible =
+            has_search && !self.selecting.get() && front.as_ref().is_some_and(search::scope_shown);
         // Over 700 sp the switch fades in at the header's start, and the entry stays where
         // it is (owner, 2026-12-12).
         if self.width.get() == Width::Wide {
@@ -1627,7 +2140,7 @@ pub struct Window {
     window: adw::ApplicationWindow,
     add_button: adw::SplitButton,
     sidebar: Rc<Sidebar>,
-    toasts: adw::ToastOverlay,
+    toasts: Rc<Toasts>,
     content: Rc<Content>,
     progress: Rc<Progress>,
 }
@@ -1651,6 +2164,8 @@ impl Window {
         on_tile_size: impl Fn(TileSize) + 'static,
         viewer_details: bool,
         on_viewer_details: impl Fn(bool) + 'static,
+        selection_details: bool,
+        on_selection_details: impl Fn(bool) + 'static,
         viewer_repeat: bool,
         on_viewer_repeat: impl Fn(bool) + 'static,
         scroll_wheel: Rc<Cell<ScrollWheel>>,
@@ -1790,6 +2305,13 @@ impl Window {
         content_header.pack_start(&scope_reveal);
         let view_options = Rc::new(ViewOptions::new());
         content_header.pack_end(view_options.button());
+        let select_button = gtk::Button::builder()
+            .icon_name("selection-mode-symbolic")
+            .tooltip_text(strings::select_items())
+            .action_name("win.select-items")
+            .visible(false)
+            .build();
+        content_header.pack_end(&select_button);
         let search_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         search_slot.append(&search_button);
         content_header.pack_end(&search_slot);
@@ -1801,7 +2323,29 @@ impl Window {
         content_view.add_top_bar(&content_header);
         content_view.add_top_bar(&search_bar);
         content_view.add_top_bar(&banner);
-        content_view.set_content(Some(&stack));
+        // The sheet of a selection's details lies over what is under the top bars, above
+        // the action bar.
+        // The grid's margin under the sheet must not count towards the window's least
+        // height: a window made shorter at once would be sized by the old sheet, and the
+        // sheet by that size. A scrolled window asks for none of its child's height.
+        let fitted = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::External)
+            .child(&stack)
+            .build();
+        let details_sheet = adw::BottomSheet::builder()
+            .modal(false)
+            .show_drag_handle(true)
+            .content(&fitted)
+            .build();
+        let details_ruler = gtk::DrawingArea::builder()
+            .can_target(false)
+            .can_focus(false)
+            .build();
+        let under = gtk::Overlay::new();
+        under.set_child(Some(&details_sheet));
+        under.add_overlay(&details_ruler);
+        content_view.set_content(Some(&under));
 
         let content = Rc::new(Content {
             stack,
@@ -1815,6 +2359,7 @@ impl Window {
             history: RefCell::new(History::default()),
             maker: RefCell::new(None),
             editing: RefCell::new(None),
+            shows_sensitive: Cell::default(),
             abilities: Cell::new(Abilities {
                 add: false,
                 make_collection: false,
@@ -1831,6 +2376,22 @@ impl Window {
             actions: RefCell::new(None),
             states: RefCell::new(None),
             on_the_way: RefCell::default(),
+            selections_on_the_way: RefCell::default(),
+            selection_actions: RefCell::new(None),
+            action_bar: OnceCell::new(),
+            details: OnceCell::new(),
+            selection_edits: RefCell::new(None),
+            details_split: OnceCell::new(),
+            details_sheet: OnceCell::new(),
+            details_ruler: OnceCell::new(),
+            details_narrow: Cell::new(false),
+            details_on: Cell::new(selection_details),
+            on_details: Box::new(on_selection_details),
+            details_shown: Cell::new(false),
+            details_placing: Cell::new(false),
+            sidebar_key: OnceCell::new(),
+            tags_key: gio::SimpleAction::new("selection-tags", None),
+            toasts: OnceCell::new(),
             repeats: Rc::default(),
             grid: RefCell::new(None),
             navigation: adw::NavigationView::new(),
@@ -1864,6 +2425,10 @@ impl Window {
             scope: scope.clone(),
             scope_label,
             header: content_header.clone(),
+            selection_header: OnceCell::new(),
+            selecting: Cell::new(false),
+            select_button,
+            select_items: gio::SimpleAction::new("select-items", None),
             search_box,
             scope_reveal,
             search_bar: search_bar.clone(),
@@ -1907,9 +2472,110 @@ impl Window {
         view_options.set_size(tile_size);
         content.refresh_view_options(false);
 
-        let split = adw::OverlaySplitView::builder()
+        // The details of a selection, beside the content where the window is wide enough.
+        let details_split = adw::OverlaySplitView::builder()
+            .sidebar_position(gtk::PackType::End)
+            .collapsed(false)
+            .show_sidebar(false)
+            .min_sidebar_width(320.0)
+            .max_sidebar_width(320.0)
+            .enable_show_gesture(false)
+            .enable_hide_gesture(false)
             .content(&content_view)
             .build();
+        let split = adw::OverlaySplitView::builder()
+            .content(&details_split)
+            .build();
+        let stack_of_content: &gtk::Widget = content.stack.upcast_ref();
+        // The header of selecting, in the content header's place while items are being
+        // selected.
+        let selection_header = SelectionHeader::new(
+            &split,
+            {
+                let content = Rc::downgrade(&content);
+                move || {
+                    if let Some(content) = content.upgrade() {
+                        let page = content.grid.borrow().clone();
+                        if let Some(page) = page {
+                            page.select_all();
+                        }
+                    }
+                }
+            },
+            {
+                let content = Rc::downgrade(&content);
+                move || {
+                    if let Some(content) = content.upgrade() {
+                        content.stop_selecting();
+                    }
+                }
+            },
+        );
+        content_view.add_top_bar(selection_header.widget());
+        content.selection_header.get_or_init(|| selection_header);
+        let action_bar = ActionBar::new(
+            {
+                let content = Rc::downgrade(&content);
+                move |asked| {
+                    if let Some(content) = content.upgrade() {
+                        content.act_on_selection(asked);
+                    }
+                }
+            },
+            {
+                let content = Rc::downgrade(&content);
+                move || {
+                    if let Some(content) = content.upgrade() {
+                        content.set_details_on(!content.details_on.get());
+                    }
+                }
+            },
+        );
+        content_view.add_bottom_bar(action_bar.widget());
+        content.action_bar.get_or_init(|| action_bar);
+        // Escape, where nothing in the content took it for itself: an open menu, say. Under
+        // the sheet too, which would close itself of it.
+        for under_escape in [content_view.upcast_ref::<gtk::Widget>(), stack_of_content] {
+            let escape = gtk::EventControllerKey::new();
+            escape.connect_key_pressed({
+                let content = Rc::downgrade(&content);
+                move |_, key, _, _| Content::escape(&content, key)
+            });
+            under_escape.add_controller(escape);
+        }
+        // The sheet dragged down, or the window's size changed under it.
+        details_sheet.connect_open_notify({
+            let content = Rc::downgrade(&content);
+            move |sheet| {
+                if let Some(content) = content.upgrade()
+                    && !content.details_placing.get()
+                    && content.details_narrow.get()
+                    && content.details_shown.get()
+                    && !sheet.is_open()
+                {
+                    content.set_details_on(false);
+                }
+            }
+        });
+        details_sheet.connect_sheet_height_notify({
+            let content = Rc::downgrade(&content);
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.fit_grid();
+                }
+            }
+        });
+        details_ruler.connect_resize({
+            let content = Rc::downgrade(&content);
+            move |_, _, _| {
+                if let Some(content) = content.upgrade() {
+                    content.size_details_sheet();
+                }
+            }
+        });
+        content.details_split.get_or_init(|| details_split);
+        content.details_sheet.get_or_init(|| details_sheet);
+        content.details_ruler.get_or_init(|| details_ruler);
         let sidebar = Sidebar::new(menu, {
             let (content, split) = (Rc::downgrade(&content), split.clone());
             move |place, chosen| {
@@ -1951,8 +2617,10 @@ impl Window {
                 }
             }
         });
-        let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&navigation));
+        let overlay = adw::ToastOverlay::new();
+        overlay.set_child(Some(&navigation));
+        let toasts = Toasts::new(overlay.clone());
+        content.toasts.get_or_init(|| toasts.clone());
 
         let window = adw::ApplicationWindow::builder()
             .application(application)
@@ -1962,7 +2630,7 @@ impl Window {
             .maximized(size.maximized)
             .width_request(MIN_WIDTH)
             .height_request(MIN_HEIGHT)
-            .content(&toasts)
+            .content(&overlay)
             .build();
         if Profile::current() == Profile::Devel {
             window.add_css_class("devel");
@@ -2004,6 +2672,12 @@ impl Window {
         sidebar.widget().add_bottom_bar(progress.foot());
         *content.progress.borrow_mut() = Some(progress.clone());
 
+        // Under 1000 sp the details of a selection are a sheet. It sets nothing else, and
+        // is added first: one breakpoint applies at a time, the last that matches.
+        let details_sheet_width = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(DETAILS_SHEET)
+                .expect("the breakpoint condition parses"),
+        );
         // Under 700 sp the sidebar slides over the content, from a button in the header.
         let breakpoint = adw::Breakpoint::new(
             adw::BreakpointCondition::parse(NARROW).expect("the breakpoint condition parses"),
@@ -2031,6 +2705,7 @@ impl Window {
                     return;
                 };
                 let current = window.current_breakpoint();
+                content.set_details_narrow(current.is_some());
                 content.set_width(if current.as_ref() == Some(&narrowest) {
                     Width::Narrow
                 } else if current.as_ref() == Some(&medium) {
@@ -2040,6 +2715,7 @@ impl Window {
                 });
             }
         });
+        window.add_breakpoint(details_sheet_width);
         window.add_breakpoint(breakpoint);
         window.add_breakpoint(narrowest);
 
@@ -2065,12 +2741,14 @@ impl Window {
                         || focus.is::<gtk::TextView>()
                         || focus.ancestor(gtk::Popover::static_type()).is_some()
                 });
-                if !search::typing_starts(
-                    grid_shown,
-                    content.viewer.borrow().is_some(),
-                    window.visible_dialog().is_some(),
-                    focus_takes_text,
-                ) {
+                if content.selecting.get()
+                    || !search::typing_starts(
+                        grid_shown,
+                        content.viewer.borrow().is_some(),
+                        window.visible_dialog().is_some(),
+                        focus_takes_text,
+                    )
+                {
                     return glib::Propagation::Proceed;
                 }
                 content.typed(typed);
@@ -2103,6 +2781,32 @@ impl Window {
             }
         });
 
+        // Ctrl+Z undoes what the toast says was done. Here, where nothing nearer took it:
+        // an action may have emptied the grid, and an empty page have no focus at all.
+        let undo = gtk::EventControllerKey::new();
+        undo.connect_key_pressed({
+            let (content, window) = (Rc::downgrade(&content), window.downgrade());
+            move |_, key, _, state| {
+                let (Some(content), Some(window)) = (content.upgrade(), window.upgrade()) else {
+                    return glib::Propagation::Proceed;
+                };
+                let in_text = gtk::prelude::RootExt::focus(&window)
+                    .is_some_and(|focus| focus.is::<gtk::Text>() || focus.is::<gtk::TextView>());
+                let dialog_open = window.visible_dialog().is_some();
+                let Some(toasts) = content.toasts.get() else {
+                    return glib::Propagation::Proceed;
+                };
+                if !toasts::undoes(key, state, in_text, dialog_open) {
+                    return glib::Propagation::Proceed;
+                }
+                if !content.repeats.is_repeat() {
+                    toasts.press_undo();
+                }
+                glib::Propagation::Stop
+            }
+        });
+        window.add_controller(undo);
+
         // Ctrl+F and Shift+Ctrl+F: the cursor goes to the search entry.
         for (name, everywhere) in [("search", false), ("search-everywhere", true)] {
             let action = gio::SimpleAction::new(name, None);
@@ -2116,6 +2820,21 @@ impl Window {
             });
             window.add_action(&action);
         }
+        // Select Items: the header's button.
+        content.select_items.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                if let Some(content) = content.upgrade() {
+                    let page = content.grid.borrow().clone();
+                    if let Some(page) = page {
+                        page.begin_selecting();
+                        page.focus();
+                    }
+                    content.refresh_selecting();
+                }
+            }
+        });
+        window.add_action(&content.select_items);
         // New Collection: Shift+Ctrl+N, the add menu and the sidebar's plus.
         for (action, top) in [
             (&content.new_collection, false),
@@ -2233,24 +2952,57 @@ impl Window {
             }
         });
 
-        // F9 flips the sidebar, only while it is over the content.
+        // F9 shows and hides the details of the selection while they can show, and else
+        // flips the sidebar, only while it is over the content.
         let toggle = gio::SimpleAction::new("toggle-sidebar", None);
         toggle.set_enabled(split.is_collapsed());
         toggle.connect_activate({
             let split = split.clone();
-            move |_, _| split.set_show_sidebar(!split.shows_sidebar())
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                if content.details_offered() {
+                    content.set_details_on(!content.details_on.get());
+                } else {
+                    split.set_show_sidebar(!split.shows_sidebar());
+                }
+            }
         });
         split.connect_collapsed_notify({
-            let toggle = toggle.clone();
             let content = Rc::downgrade(&content);
-            move |split| {
-                let library = content
-                    .upgrade()
-                    .is_none_or(|content| content.viewer.borrow().is_none());
-                toggle.set_enabled(library && split.is_collapsed());
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.sidebar_keys();
+                }
             }
         });
         window.add_action(&toggle);
+        content
+            .sidebar_key
+            .get_or_init(|| (toggle.clone(), split.clone()));
+        // Ctrl+T: the tag entry of the details, which are shown first.
+        content.tags_key.set_enabled(false);
+        content.tags_key.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                content.set_details_on(true);
+                // Once the pane has its place.
+                let content = Rc::downgrade(&content);
+                glib::idle_add_local_once(move || {
+                    if let Some(content) = content.upgrade()
+                        && let Some(pane) = content.details.get()
+                    {
+                        pane.focus_tags();
+                    }
+                });
+            }
+        });
+        window.add_action(&content.tags_key);
 
         // F10: the main menu, from the sidebar's button, which is shown first when the
         // sidebar is over the content.
@@ -2461,27 +3213,27 @@ impl Window {
         });
         split.add_controller(buttons);
 
-        // What the library's windows actions do while the viewer is open: nothing.
+        // What the library's window actions do while the viewer is open: nothing. A search
+        // and the view options are away while items are being selected, too.
         {
-            let actions: Vec<gio::SimpleAction> = [
-                "search",
-                "search-everywhere",
-                "reload",
-                "go-to-path",
-                "show-view-options",
-            ]
-            .into_iter()
-            .filter_map(|name| {
-                window
-                    .lookup_action(name)
-                    .and_downcast::<gio::SimpleAction>()
-            })
-            .collect();
-            let (toggle, split) = (toggle.clone(), split.clone());
-            *content.window_actions.borrow_mut() = Some(Box::new(move |on| {
-                toggle.set_enabled(on && split.is_collapsed());
-                for action in &actions {
-                    action.set_enabled(on);
+            let action = |name: &str| {
+                let action = window.lookup_action(name);
+                action.and_downcast::<gio::SimpleAction>()
+            };
+            let kept: Vec<_> = ["reload", "go-to-path"]
+                .into_iter()
+                .filter_map(action)
+                .collect();
+            let away: Vec<_> = ["search", "search-everywhere", "show-view-options"]
+                .into_iter()
+                .filter_map(action)
+                .collect();
+            *content.window_actions.borrow_mut() = Some(Box::new(move |library, selecting| {
+                for action in &kept {
+                    action.set_enabled(library);
+                }
+                for action in &away {
+                    action.set_enabled(library && !selecting);
                 }
             }));
         }
@@ -2557,12 +3309,60 @@ impl Window {
             let repeats = self.content.repeats.clone();
             Box::new(move || repeats.clear())
         };
-        *self.content.states.borrow_mut() = Some(ItemStates::new(
+        let states = ItemStates::new(
             core.shell(),
             self.toasts.clone(),
             on_stage,
             on_question_closed,
+        );
+        states.shows_sensitive_changed(self.content.shows_sensitive.get());
+        *self.content.selection_actions.borrow_mut() = Some(SelectionActions::new(
+            core.shell(),
+            states.clone(),
+            Box::new({
+                let content = Rc::downgrade(&self.content);
+                move |sent, stage| {
+                    if let Some(content) = content.upgrade() {
+                        content.selection_stage(sent, stage);
+                    }
+                }
+            }),
+            Box::new({
+                let content = Rc::downgrade(&self.content);
+                move |grid| {
+                    if let Some(content) = content.upgrade() {
+                        content.end_mode(grid);
+                    }
+                }
+            }),
         ));
+        let may_make = {
+            let content = Rc::downgrade(&self.content);
+            move || {
+                content
+                    .upgrade()
+                    .is_some_and(|content| content.abilities.get().make_tags)
+            }
+        };
+        let on_chip = {
+            let content = Rc::downgrade(&self.content);
+            Box::new(move |version, id, hidden| {
+                if let Some(content) = content.upgrade()
+                    && let Some(pane) = content.details.get()
+                {
+                    pane.set_chip_hidden(version, id, hidden);
+                }
+            })
+        };
+        *self.content.selection_edits.borrow_mut() = Some(SelectionEdits::new(
+            core.shell(),
+            states.clone(),
+            may_make,
+            on_chip,
+        ));
+        *self.content.states.borrow_mut() = Some(states);
+        self.content
+            .make_details(core.query_editor(TextUnits::Chars));
         *self.content.editing.borrow_mut() =
             Some((core.query_editor(TextUnits::Chars), self.toasts.clone()));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
@@ -2654,17 +3454,25 @@ impl Window {
             self.content.update_actions();
         }
         self.content.abilities.set(state.abilities);
+        let shows = item_states::shows_sensitive(state);
+        self.content.shows_sensitive.set(shows);
         self.content.emptying.set(state.emptying);
+        if let Some(pane) = self.content.details.get() {
+            pane.set_may_make(state.abilities.make_tags);
+        }
         let states = self.content.states.borrow().clone();
         if let Some(states) = states {
             states.emptying_changed(state.emptying, state.abilities);
+            states.shows_sensitive_changed(shows);
         }
         let viewer = self.content.viewer.borrow().clone();
         if let Some(viewer) = viewer {
+            viewer.set_shows_sensitive(shows);
             viewer.set_abilities(state.abilities);
         }
         for page in [&self.content.grid, &self.content.waiting] {
             if let Some(page) = &*page.borrow() {
+                page.set_shows_sensitive(shows);
                 page.set_abilities(state.abilities);
                 page.set_emptying(state.emptying);
             }
@@ -2682,6 +3490,7 @@ impl Window {
         if let Some(grid) = &*self.content.grid.borrow() {
             grid.set_can_add(can_add);
         }
+        self.content.refresh_selecting();
     }
 
     /// Shows the upload list's state: the foot, the header's button and the list.
@@ -2706,7 +3515,7 @@ impl Window {
 
     /// Says `text` in a toast whose button Show goes to the Inbox.
     pub fn toast_with_show(&self, text: &str) {
-        self.toasts.add_toast(
+        self.toasts.add(
             adw::Toast::builder()
                 .title(text)
                 .button_label(strings::show())
@@ -2717,7 +3526,7 @@ impl Window {
 
     /// A toast with no button.
     pub fn toast(&self, text: &str) {
-        self.toasts.add_toast(adw::Toast::new(text));
+        self.toasts.add(adw::Toast::new(text));
     }
 
     /// Hides the window, which stops what the viewer plays: the app may run on in the
@@ -2740,8 +3549,7 @@ impl Window {
     /// Puts `details` on the clipboard and says so.
     pub fn copy(&self, details: &str) {
         self.window.clipboard().set_text(details);
-        self.toasts
-            .add_toast(adw::Toast::new(strings::details_copied()));
+        self.toasts.add(adw::Toast::new(strings::details_copied()));
     }
 }
 

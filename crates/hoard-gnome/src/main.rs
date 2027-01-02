@@ -40,6 +40,9 @@ mod add_dialog;
 mod new_collection;
 mod new_collection_dialog;
 
+/// The header while items are being selected.
+mod selection_header;
+
 /// The words of the progress of adding, without GTK.
 mod progress;
 
@@ -51,6 +54,21 @@ mod item_actions;
 
 // Moving an item to the Trash and marking one triaged.
 mod item_states;
+
+/// The same for a selection.
+mod selection_actions;
+
+/// Editing the tags of a selection (docs/design/gnome-screens.md).
+mod selection_edits;
+
+/// The pane of the details of a selection.
+mod selection_details;
+
+/// The bar under the grid while items are selected.
+mod action_bar;
+
+/// The window's toasts.
+mod toasts;
 
 /// An item's original, fetched into the app's cache.
 mod originals;

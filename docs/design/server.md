@@ -1836,7 +1836,8 @@ resolves it), is one of:
   takes it, and its default when absent. It orders nothing here: it says what `until`
   bounds, which in a collection's own order is a position and anywhere else a date
   ([Grids](#grids), "The snapshot").
-- A smart collection is named with the query its grid was read by, and with the
+- A smart collection is named with the query its grid was read by, which its range
+  says (`GridRange.query`, [Collections](#collections)), and with the
   `utc_offset` its dates were read at, 0 when left out, since another would name other
   items than the grid showed; without `query` it is `invalid_request`. When the
   collection's query is another by the time of the request,
@@ -2002,8 +2003,11 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
   `same` with `value`, or `mixed`.
 
 It names no item and no tag that only some carry, so its size does not grow with the
-selection ([decision
-0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
+selection. **Designed, not built** (`summary-some-tags`; [decision
+0217](../decisions/0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md)):
+it also names the tags only some carry, each with how many items do, those most carry
+first and no more than a limit, and says how many there are in all. The limit and the
+cost over 100,000 items are that slice's to settle, within the budget below.
 `selection::summarise` reads it in one read transaction: the built-in fields and the count
 in one pass over the items, then the custom fields' values, then, of the tags one of the
 items carries, those that as many pairs name as there are items. A field is `same` when
@@ -2732,7 +2736,7 @@ levels of a path in a query's `in:`; a smart collection has no children
 | `GET /api/collections/{id}` | `view` | The `Collection`: name, kind, parent, path from the top level (ancestors, nearest last), item count, the number of collections beneath it at every depth (`collection_count`), and a smart one's query and sort |
 | `PATCH /api/collections/{id}` | `arrange_collections` | Renames (`name`), moves (`parent`: an ID, or null for the top level), reorders (`before`: a sibling's ID, or null for the end) and changes a smart one's `query` and `sort` (null: the default), all or none; the `Collection`. A moved collection goes to the end of its new siblings unless `before` is given; the same parent, or none given, leaves it where it is. Smart collections' queries follow a new name and a move. A parent that is the collection itself, beneath it, smart or no collection, a `before` that is not a sibling after the move (itself included), a `sort` refused as when made, and a `query` or `sort` for a regular collection are `invalid_request`; a name a sibling has, in the parent it ends up in, is `name_taken` |
 | `DELETE /api/collections/{id}` | `arrange_collections` | 204; the collection and every collection beneath it are deleted (explicitly, deepest first, as a cascade would nest past SQLite's trigger depth in a deep tree), with their pairs; the items stay, and so do their changed dates |
-| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange` (with `only=ids`, [`GridIds`](#many-items-at-once)): of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
+| `GET /api/collections/{id}/items` | `view` | A grid as `GridRange` (with `only=ids`, [`GridIds`](#many-items-at-once)): of a regular collection, the untrashed, ready items in it itself, not the collections beneath it, in `collection` (default), any field sort or random; of a smart one, its stored query's matches as [a search](#search) with the scope `all` answers them, in any field sort or random, by default its saved sort, or `added:desc` when it has none or its key no longer names a field, its dates read at the request's `utc_offset` (minutes, default 0, read only for a smart one). A smart one's `GridRange` also says `query`, the stored query its items were read by, read in the same transaction, on the empty answer too; no other range has it, and `GridIds` never does. The snapshot and the sensitive filter as in [Grids](#grids). `not_found` for no such collection; `invalid_query` for a smart one whose query has mistakes now (a tag it names was deleted, say) |
 | `PATCH /api/collections/{id}/items` | `edit_items` | 200 with what it did, a `CollectionItemsChanged` ([below](#arranging-and-filing-many)). `remove`, then `add` (at the end, in the order given), then `move` (`items`, in the order given, before the item `before`, or at the end when it is null; or [with `keep`](#arranging-and-filing-many) in the order they have), all or none. Adding an item that is there and removing one that is not change nothing; IDs repeated count once; an item the caller does not see (a trashed one without `triage`), or that is no item, is `invalid_request`, as is an item to move or a `before` that is not in the collection, a `before` that is among the items moved, and a smart collection. `not_found` for no such collection |
 
 - **The order.** Positions are integers with gaps (`collections::GAP`, 1024), kept in

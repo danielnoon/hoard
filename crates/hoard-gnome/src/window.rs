@@ -324,6 +324,19 @@ struct Content {
     smaller: gio::SimpleAction,
 }
 
+/// Gives the focus back to the widget that had it, a text keeping its cursor and
+/// selection: focusing it anew would select all of it, and the next key replace it.
+fn refocus(focus: &gtk::Widget) {
+    match focus.downcast_ref::<gtk::Text>() {
+        Some(text) => {
+            text.grab_focus_without_selecting();
+        }
+        None => {
+            focus.grab_focus();
+        }
+    }
+}
+
 impl Content {
     /// Stops the fetches of originals under way.
     fn stop_fetches(&self) {
@@ -1246,7 +1259,7 @@ impl Content {
         sheet.set_open(shown && narrow);
         self.details_placing.set(false);
         if let Some(focus) = focus.filter(|focus| !focus.is_ancestor(pane.widget())) {
-            focus.grab_focus();
+            refocus(&focus);
         }
         self.header.set_show_end_title_buttons(!beside);
         if let Some(header) = self.selection_header.get() {
@@ -1288,9 +1301,7 @@ impl Content {
         self.place_details();
         if let Some(focus) = focus {
             // Once the widget has its new place.
-            glib::idle_add_local_once(move || {
-                focus.grab_focus();
-            });
+            glib::idle_add_local_once(move || refocus(&focus));
         }
     }
 

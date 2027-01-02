@@ -33,12 +33,12 @@ use crate::portal::{self, System};
 use crate::preferences::Preferences;
 use crate::profile::Profile;
 use crate::progress;
-use crate::server_process::{Lines, ServerProcess, answers_as};
+use crate::server_process::{ServerProcess, answers_as};
 use crate::settings::{Background, Settings};
 use crate::share_dialog::ShareDialog;
 use crate::sharing;
 use crate::strings;
-use crate::supervisor::{ANSWER_DEADLINE, Action, Event, LibraryState, Supervisor};
+use crate::supervisor::{ANSWER_DEADLINE, Action, Event, LibraryState, Lines, Supervisor};
 use crate::viewer::wheel::ScrollWheel;
 use crate::window::Window;
 

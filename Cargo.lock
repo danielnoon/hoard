@@ -1349,6 +1349,7 @@ dependencies = [
  "gtk4",
  "hoard-api",
  "hoard-core",
+ "hoard-supervisor",
  "libadwaita",
  "libglycin-gtk4-rebind",
  "libglycin-rebind",
@@ -1412,6 +1413,13 @@ dependencies = [
  "utoipa-axum",
  "uuid",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "hoard-supervisor"
+version = "0.0.0"
+dependencies = [
+ "hoard-api",
 ]
 
 [[package]]

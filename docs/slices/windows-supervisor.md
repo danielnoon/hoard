@@ -130,8 +130,8 @@ Owner, 2027-01-02, in windows.md, "Starting and watching the server":
 
 Approved by the owner, 2027-01-02.
 
-Nothing is built yet.
+Step 1 is built: `hoard-supervisor`, used by the GNOME app.
 
 ## Next step
 
-Step 1 of the plan: `crates/hoard-supervisor`.
+Step 2 of the plan: `crates/hoard-windows`.

@@ -1,0 +1,11 @@
+[package]
+name = "hoard-supervisor"
+description = "The rules by which Hoard's desktop apps start, restart and stop their bundled server, and the lines kept of what it writes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hoard-api.workspace = true

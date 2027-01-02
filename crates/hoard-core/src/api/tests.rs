@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use hoard_api::{API_VERSION, ErrorCode, ItemId, ServerInfo};
+use hoard_api::{API_VERSION, ErrorCode, ItemId, ServerInfo, TagId};
 
 use super::*;
 use crate::http::testing::{MemoryHttpClient, Route, ScriptedServer};
@@ -119,7 +119,44 @@ async fn a_failure_with_an_api_error_body_is_refused_with_its_code() {
             message: "not yours".into(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         }
+    );
+}
+
+#[tokio::test]
+async fn a_tags_refusal_carries_who_has_the_name_and_what_uses_it() {
+    let taken = r#"{"code":"name_taken","message":"m","taken_by":{"id":3,"name":"Cats","alias":null,"path":[]},"refused":"cats"}"#;
+    let used =
+        r#"{"code":"tags_in_use","message":"m","in_use":{"items":2,"more":true,"children":1}}"#;
+    let (_server, client) = client_for(vec![
+        json_route("/api/me", 409, taken),
+        json_route("/api/server-info", 409, used),
+    ])
+    .await;
+    let tag_of = |error| match error {
+        ClientError::Refused { tag, .. } => tag.map(|tag| *tag),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        tag_of(client.me().await.unwrap_err()),
+        Some(TagRefusal::Taken {
+            by: TakenBy {
+                id: TagId(3),
+                name: "Cats".into(),
+                alias: None,
+                path: vec![],
+            },
+            refused: "cats".into(),
+        })
+    );
+    assert_eq!(
+        tag_of(client.server_info().await.unwrap_err()),
+        Some(TagRefusal::InUse(TagsInUse {
+            items: 2,
+            more: true,
+            children: 1,
+        }))
     );
 }
 
@@ -157,6 +194,7 @@ async fn a_failure_with_another_body_is_refused_as_unknown_with_its_status() {
             message: String::new(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         }
     );
 }

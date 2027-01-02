@@ -342,6 +342,7 @@ mod tests {
             message: "no".into(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         }
     }
 
@@ -466,6 +467,7 @@ mod tests {
             message: String::new(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         };
         assert!(upload_is_gone(&with(404, ErrorCode::NotFound)));
         assert!(upload_is_gone(&with(404, ErrorCode::Unknown)));

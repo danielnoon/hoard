@@ -620,6 +620,7 @@ mod tests {
             message: "no".into(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         }
         .into()
     }

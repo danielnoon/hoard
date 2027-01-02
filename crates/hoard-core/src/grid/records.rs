@@ -700,6 +700,7 @@ mod tests {
             message: String::new(),
             mistakes: vec![],
             collection: None,
+            tag: None,
         };
         assert_eq!(
             GridFailure::from(refused(404, ErrorCode::NotFound)),

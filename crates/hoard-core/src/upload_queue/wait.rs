@@ -376,6 +376,7 @@ mod tests {
             message: "gone for good".into(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         })
     }
 
@@ -410,6 +411,7 @@ mod tests {
             message: String::new(),
             mistakes: Vec::new(),
             collection: None,
+            tag: None,
         };
         assert_eq!(
             settled(Err(bare.clone())),

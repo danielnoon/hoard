@@ -2749,6 +2749,8 @@ mod tests {
             add: true,
             make_collection: true,
             see_trash: true,
+            arrange_collections: true,
+            manage_tags: true,
             administer: true,
             edit: true,
             make_tags: true,

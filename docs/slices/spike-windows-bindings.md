@@ -141,17 +141,35 @@ package is used.
 
 Approved by the owner, 2027-01-02.
 
-Written in `spike/windows-bindings/`: the crate (`native/`), `generate.ps1`, the program
-(`program/`), `build.ps1`, `run.ps1`, `iterate.ps1` (all of them, for the virtual machine)
-and the workflow. The program has not been compiled yet.
+Built in `spike/windows-bindings/`: the crate (`native/`), `generate.ps1`, the program
+(`program/`), `build.ps1`, `run.ps1`, and for the virtual machine `get-dotnet.ps1`,
+`iterate.ps1` (everything in one go) and `check.ps1` (the crate's format and lints). The
+workflow is written and has not run.
 
-Seen in the virtual machine, 2027-01-02, with the generator at 87f91dd4:
+Seen in the virtual machine, 2027-01-02, with the generator at 87f91dd4, .NET SDK 10.0.405:
+every check passes, 12 runs of 12, and `cargo fmt --check` and clippy pass on the crate.
 
 - The generator installed from its commit and wrote C# for both crates from the one
-  release library (`hoard_core.cs`, 952 KB, and `hoard_windows_spike.cs`, 107 KB), with
-  nothing excluded or renamed, and without `hoard_core::uniffi_reexport_scaffolding!()`.
+  release library, with nothing excluded or renamed, and without
+  `hoard_core::uniffi_reexport_scaffolding!()`.
+- It did not compile as it was with `ImplicitUsings`: `HttpClient` in the second crate's C#
+  is ambiguous with `System.Net.Http.HttpClient` (CS0104). The program takes
+  `System.Net.Http` from its implicit usings.
+- A generated async method takes no `CancellationToken`. `WaitAsync` gives up the `Task`
+  alone and disposing the object does not end its call: the Rust future lives until it
+  finishes. Kept by hand, with the generated file's internals, its handle can be cancelled
+  and freed, and the future is dropped (`program/Cancelling.cs`).
+- An async trait method that C# implements is given no token either: when the core gives up
+  on a `Send`, the C# is not told.
+- A record with a list is not equal to another with the same content: the list is an array,
+  compared by reference.
+- An object reached twice is two C# objects that are not equal.
+- An error's fields are in lower case, and its `Message` is `@detail=...`.
+- A trait made in Rust comes back as the interface, which has no `Dispose`; the class behind
+  it, `HttpClientImpl`, has.
+- A client of the core's handed to C# needs a wrapper that polls it on a tokio runtime.
 
 ## Next step
 
-Run `cargo xtask windows-vm run --limit 30 -- powershell -ExecutionPolicy Bypass -File
-spike/windows-bindings/iterate.ps1` and fix what does not compile or pass.
+Push, and read the workflow's run. Once it passes, `cargo xtask windows-vm reset` takes the
+SDK and the generator out of the virtual machine, which is off; then step 8.

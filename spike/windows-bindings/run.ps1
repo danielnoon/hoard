@@ -6,7 +6,7 @@ $out = Join-Path $here 'out'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 $sdk = Join-Path $env:USERPROFILE 'dotnet'
-if (Test-Path $sdk) { $env:DOTNET_ROOT = $sdk }
+if (Test-Path (Join-Path $sdk 'dotnet.exe')) { $env:DOTNET_ROOT = $sdk }
 
 $server = (Resolve-Path (Join-Path $here '..\..\target\debug\hoard-server.exe')).Path
 $start = New-Object System.Diagnostics.ProcessStartInfo

@@ -125,9 +125,13 @@ Approved by the owner, 2027-01-01. The orchestrator shows the owner the developm
 
 Steps 1 to 11 are done. `cargo test -p hoard-gnome` and clippy pass. Seen under a nested compositor (2027-01-01),
 screenshots in the session's scratch folder; a viewer's account was not tried in the app (the role is covered by a
-test). #442 measured and written in core.md: 5% longer import, no pacing. Departure: no "pointer gesture under way"
+test). #442 measured and written in core.md: three series gave
+14.8% (the one the plan asked for, over its limit), 9.1% and 5.2%, 8% over all runs; the owner decides whether it closes. Departure: no "pointer gesture under way"
 input to the visibility function, since the mode begins only as the pointer is released.
+
+The orchestrator joined main, ran `cargo test -p hoard-gnome` on the result (722 passed), and compared the screenshots
+and the documents with the checks: they match. The independent review was started on 2027-01-02.
 
 ## Next step
 
-The orchestrator's: join main (it adds two fields to `Abilities`), push, CI, review.
+The review's findings, CI, the owner's look at the development copy with the question on #442, then the close-out.

@@ -36,6 +36,8 @@ mod emptying;
 mod filing;
 mod records;
 mod selection;
+mod tag_lists;
+mod tags;
 
 pub use crate::states::{StateChange, StateError};
 pub(crate) use collections::move_many;
@@ -50,8 +52,10 @@ pub use records::{
 };
 use records::{MAX_NAME_CHARS, checked_name};
 pub use selection::{Changed, Edited};
+pub use tag_lists::{TagList, TagListListener, TagListState, TagRow};
+pub use tags::{MovedTags, TagError, TagHolder, TagInfo};
 
-/// The most collections one request asks for.
+/// The most collections or tags one request asks for.
 const PAGE: u32 = 500;
 
 /// Told the state when it is first watched and after each change. Called on a core

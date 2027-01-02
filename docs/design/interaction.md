@@ -2063,7 +2063,8 @@ For [Collections](#collections); the core has all of it ([core.md](core.md#colle
 
 ### Tags (M3)
 
-For [Tags](#tags); designed, not built ([core.md](core.md#tags)).
+For [Tags](#tags) ([core.md](core.md#tags)). Built, in the
+core: the lists, the two abilities, what is shown of one tag and the commands.
 
 - A tag's children, and the top level, as a list read whole, each tag with its other
   names, its count and whether it holds tags; and the tags a typed text finds
@@ -2076,8 +2077,8 @@ For [Tags](#tags); designed, not built ([core.md](core.md#tags)).
   together, a refusal naming the tag that has the name; move tags into another or
   to the top level, with what an undo needs, and that undo; merge tags into
   another; delete tags.
-- The tag manager as a stop in the shell's history, for Back, though it is no place;
-  and whether this person may manage tags, and may arrange collections.
+- Whether this person may manage tags, and may arrange collections. That the tag manager
+  is a stop in Back, though it is no place, is the app's, which keeps the history.
 
 ### Search (M3)
 

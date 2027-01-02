@@ -492,6 +492,8 @@ const NO_ABILITIES: Abilities = Abilities {
     make_tags: false,
     triage: false,
     delete_for_good: false,
+    manage_tags: false,
+    arrange_collections: false,
 };
 
 /// The change `key` asks of the item under the focus in a grid of `run`: Delete, which
@@ -2747,6 +2749,8 @@ mod tests {
             add: true,
             make_collection: true,
             see_trash: true,
+            arrange_collections: true,
+            manage_tags: true,
             administer: true,
             edit: true,
             make_tags: true,

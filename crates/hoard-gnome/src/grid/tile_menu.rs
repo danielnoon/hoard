@@ -291,6 +291,8 @@ mod tests {
             add: false,
             make_collection: false,
             see_trash: triage,
+            arrange_collections: false,
+            manage_tags: false,
             administer: false,
             edit: false,
             make_tags: false,

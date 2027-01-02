@@ -354,6 +354,8 @@ pub struct Counting {
     /// The request, as `METHOD path`, that the server answers and the client is told was
     /// lost, once.
     pub lose_once: Arc<std::sync::Mutex<Option<String>>>,
+    /// The request, as `METHOD path`, that is answered 400 in place of being sent, once.
+    pub reject_once: Arc<std::sync::Mutex<Option<String>>>,
     /// While there is one, what comes on an event stream waits at it.
     pub hold_events: Arc<std::sync::Mutex<Option<Arc<RequestGate>>>>,
 }
@@ -372,6 +374,7 @@ impl Counting {
             refuse: Arc::default(),
             fail_once: Arc::default(),
             lose_once: Arc::default(),
+            reject_once: Arc::default(),
             hold_events: Arc::default(),
         }
     }
@@ -422,6 +425,24 @@ impl HttpClient for Counting {
         {
             return Err(hoard_core::http::HttpError::Connect {
                 detail: "refused".into(),
+            });
+        }
+        if self
+            .reject_once
+            .lock()
+            .unwrap()
+            .take_if(|rejected| *rejected == named)
+            .is_some()
+        {
+            return Ok(hoard_core::http::HttpResponse {
+                head: hoard_core::http::HttpResponseHead {
+                    status: 400,
+                    headers: vec![hoard_core::http::HttpHeader::new(
+                        "content-type",
+                        "application/json",
+                    )],
+                },
+                body: br#"{"code":"invalid_request","message":"unknown field `text`"}"#.to_vec(),
             });
         }
         let lost = self

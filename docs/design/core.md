@@ -45,7 +45,9 @@ platform, and leaves rendering and navigation to each toolkit.
   sent (`route::Route`). A success is decoded as the
   operation's type; any other status is `ClientError::Refused` with the body's
   `ErrorCode` and message, or `unknown` and no message, the status kept, when the body
-  is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`.
+  is not an `ApiError`; for `invalid_query` it also carries the body's `mistakes`, for
+  `name_taken` of a move of collections the `collection` it was refused for, and for
+  `name_taken` of a tag and `tags_in_use` a `TagRefusal`.
   `prove` (`POST /api/prove`) asks the server at the client's address for
   [the proof](auth.md#proving-the-library) of a device's library, and never sends a
   token, even from a client that holds one; `hoard-dev prove <device> <challenge>` prints
@@ -1513,12 +1515,12 @@ tiles a drop lands, as a position; the chooser and its tree; the toasts with the
 Designed for every app by `design-gnome-tags` on 2026-12-28
 ([interaction.md](interaction.md#tags), decisions
 [0144](../decisions/0144-a-tags-actions-are-in-the-manager-and-on-its-tile.md) to
-[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)), and **not
-built**: the signatures below are the design, and the slices that build them may
-change their spelling, not what they hold. GNOME is the first user
+[0153](../decisions/0153-a-tag-is-not-merged-into-a-tag-beneath-it.md)). Built: the
+lists and the two abilities (`vm-tag-lists`) and a tag's commands (`vm-tag-commands`),
+all in `hoard_core::shell`. Putting tags on items is [an edit](#editing-an-item), and
+is built. GNOME is the first user
 ([gnome-screens.md](gnome-screens.md#tags)). What it asks of the library is in
-[server.md](server.md#managing-tags). Putting tags on items is
-[an edit](#editing-an-item), and is built.
+[server.md](server.md#managing-tags).
 
 **The lists** a tree and a chooser are drawn from are the `ShellModel`'s.
 
@@ -1536,18 +1538,23 @@ pub struct TagRow {
     pub matched_alias: Option<String>,
 }
 
-pub enum TagListState { Reading, Ready, Failed { reason: LoadFailure } }
+pub enum TagListState { Reading, Ready, Failed { reason: GridFailure } }
+
+pub trait TagListListener {
+    /// The state or the rows changed.
+    fn on_change(&self, state: TagListState) -> Result<(), ListenerError>;
+}
 
 #[uniffi::export]
 impl ShellModel {
     /// The children of a tag, or the top level: read whole, in pages, and read
     /// again when the library's tags change. Held by the app while it shows it. Its
     /// counts are as of the last read: `reload` reads them again.
-    pub fn tag_list(&self, parent: Option<i64>, observer: Arc<dyn TagListObserver>)
-        -> Arc<TagList>;
+    pub fn tag_list(&self, parent: Option<i64>, listener: Arc<dyn TagListListener>)
+        -> Result<Arc<TagList>, ShellError>;
     /// The tags a text finds anywhere in the tree, read whole in the same way.
-    pub fn tag_search(&self, text: String, observer: Arc<dyn TagListObserver>)
-        -> Arc<TagList>;
+    pub fn tag_search(&self, text: String, listener: Arc<dyn TagListListener>)
+        -> Result<Arc<TagList>, ShellError>;
 }
 
 #[uniffi::export]
@@ -1558,11 +1565,25 @@ impl TagList {
 }
 ```
 
-- A list is `GET /api/tags`, by `parent` or by `text`, a page after another until it
-  is whole; the observer is told when its state or its rows change. A tree holds one
-  for the top level and one for each tag it has opened.
+- A list is `GET /api/tags`, by `parent` or by `text`, pages of 500 on one snapshot
+  until it is whole. It is of the library shown when it was made, and is `NoLibrary`
+  with none. A tree holds one for the top level and one for each tag it has opened.
+- It reads when made, at `reload`, and when the event stream connects, says `reset`,
+  `tags_changed` or `me_changed` (the counts are of the items this device sees).
+  `items_changed` reads nothing. Every notice waiting is taken before a read, so a burst
+  costs one read in flight and one after it.
+- It is `Reading` until its rows are first read, and again while a list that never had
+  rows is read after a failure; over rows there are, a read changes nothing until it
+  answers. A failure keeps the rows, but for `Gone`, a parent that is no more, which
+  empties them. No timer tries a failed read again.
+- The listener is told when the state or the rows differ from what it was last told,
+  one call at a time, and is dropped when it returns an error. Dropping the list stops
+  it and lets go of its share of the event stream.
 - A search's text is sent as typed, once typing has paused, as a search of
-  items is; a list for a text that was replaced is dropped.
+  items is; a list for a text that was replaced is dropped. Blank text is `Ready`
+  with no rows. So is text over 128 characters, trimmed and counted as the server
+  counts it, for which nothing is sent. Every refusal of a search is a failure: a
+  library too old to search tags answers 400, which does not mean nothing matches.
 
 **A tag's commands** are the `ShellModel`'s.
 
@@ -1580,7 +1601,8 @@ pub struct TagInfo {
     pub children: u64,
 }
 
-pub struct TakenBy {
+/// The tag that has a refused name.
+pub struct TagHolder {
     pub tag: i64,
     pub name: String,
     /// The alias that has the name, when it is not the tag's name.
@@ -1615,21 +1637,22 @@ impl ShellModel {
 pub struct MovedTags { /* … */ }
 
 pub enum TagError {
-    NoLibrary, NoAnswer, NotAllowed,
+    NoLibrary, NoAnswer { detail: String }, NotAllowed,
     /// As a collection's name: a name too long is the library's refusal, the rest is
     /// found before anything is sent.
     InvalidName { problem: NameProblem },
-    /// `refused` is the name or alias the library would not take.
-    NameTaken { refused: String, by: TakenBy },
+    /// `refused` is the name or alias the library would not take, as it was sent.
+    NameTaken { refused: String, by: TagHolder },
     /// A tag named is no more.
     Gone,
-    /// Under or into itself or a tag beneath it.
-    Refused,
+    /// Under or into itself or a tag beneath it, or a name the library alone refuses,
+    /// one of invisible characters.
+    Refused { detail: String },
     /// More tags than a request names.
     TooMany,
     /// `items` as this person sees them; `more` when other items carry one.
     InUse { items: u64, more: bool, children: u64 },
-    Failed,
+    Failed { detail: String },
 }
 ```
 
@@ -1637,24 +1660,34 @@ pub enum TagError {
   `POST /api/tags/merge` and `POST /api/tags/delete`. Each answers once the library
   has; every `TagList`, every grid of tags and the items' details follow the
   `tags_changed` and `items_changed` the library then sends, as they do today.
+- They wait their turn with the library's other commands, as a collection's do. An
+  undo goes to the library the move was made in.
+- A name is trimmed, and a blank one or one with a control character is `InvalidName`
+  with nothing sent; a slash is allowed. An `edit_tag` with nothing to change sends
+  nothing, as does the undo of a move that changed nothing. Over 100,000 tags to move,
+  merge or delete is `TooMany`, with nothing sent.
+- The library refuses a parent that is no more as it does a name, when a tag is made:
+  after a 400 `make_tag` reads the parent once, and answers `Gone` when there is none.
+  When that read fails in any other way, the answer is the library's refusal of the tag.
 - `make_tag` makes a tag where it is asked for; a name typed on an item still makes
   its tag at the top level, through `TagToAdd::New`.
 - **Two more abilities.** `Abilities` gains `manage_tags` (`manage_tags`), and
   `arrange_collections` (`arrange_collections`), which
-  [Collections](#collections) needs and did not name: ten booleans.
+  [Collections](#collections) needs and did not name: ten booleans. Built.
 - A move of a tag and a tag beneath it moves the outer one, as the library has it;
   the app need not thin the selection.
 - A grid whose place was a tag that is merged or deleted fails as a place that is
   not found does; an app that did it shows another place first.
 
-**The tag manager in the shell's history.** It has no grid, so it is not a place:
-`ShellModel::show_tag_manager()` makes it the stop shown, Back and Forward pass
-through it as through a place, and `keep_last_shown` keeps the top level of Tags
-for it. What the manager shows (the rows open, the selection, the scroll) is the
-app's.
+**The tag manager in Back.** It has no grid, so it is not a place, and the history is
+the app's ([decision 0214](../decisions/0214-back-is-kept-by-the-app-not-the-core.md)): an
+app makes the manager a stop in it, and calls `keep_last_shown` with the
+top level of Tags for it. The core has nothing for it. What the manager shows (the rows
+open, the selection, the scroll) is the app's too.
 
-**In the developer client:** `hoard-dev tags` with `--text`, `tag-make`, `tag-edit`,
-`tags-move`, `tags-merge` and `tags-delete`, beside the tag commands it has.
+**In the developer client:** `hoard-dev tags` with `--text`, `tag`, `tag-make`,
+`tag-change`, `tags-move`, `tags-merge` and `tags-delete`, beside the other tag
+commands it has.
 
 **What stays in the app:** the tree and its selection; the drag and its targets; the
 choosers; the dialogs and the questions; the toast that keeps a `MovedTags`.
@@ -2905,7 +2938,7 @@ pub struct ProblemRow {
     pub can_retry: bool,
 }
 
-pub enum ListState { Reading, Ready, Failed { reason: LoadFailure } }
+pub enum ListState { Reading, Ready, Failed { reason: GridFailure } }
 
 pub enum SettingsFailure { NoAnswer, NotAllowed, NameTaken, NameRefused, Gone, Used, NotSharing, NotRetryable, Failed }
 
@@ -3497,12 +3530,13 @@ app lets through as a link and `look` answers with `UpdateServer`, asking nothin
   in their manual order: `ShellCollection` with `id`, `name` and `kind`, regular, smart
   or `Other`; each `None` until read), `connection` and `emptying` (a `TrashEmptying`:
   `No`, `Running { done, total }` or `Failed`, made from the `purge` jobs' events by the
-  rules of [An item's state](#an-items-state)). `Abilities` are eight booleans,
+  rules of [An item's state](#an-items-state)). `Abilities` are ten booleans,
   all false until read: `add` (`edit_items`), `make_collection`
   (`create_tags_and_collections`), `see_trash` (`triage`), `administer`
   (`administer`), `edit` (change an item's tags and fields: `edit_items`),
-  `make_tags` (`create_tags_and_collections`), `triage` (`triage`) and
-  `delete_for_good` (`empty_trash`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
+  `make_tags` (`create_tags_and_collections`), `triage` (`triage`),
+  `delete_for_good` (`empty_trash`), `manage_tags` (`manage_tags`) and
+  `arrange_collections` (`arrange_collections`). `ShellConnection` is `NoLibrary`, `Connecting`, `Connected`, `Retrying
   { next_attempt_in_ms, held_back }` (the addresses the platform's [gate](#addresses) held back at the last choice) or `Ended { reason }`, the reason `DeviceRevoked` (a 401) or
   `Refused { status, detail }`: an end reaches Kotlin as a state, not as an error. Through
   `Refused` the core goes on trying, and `Connected` follows, with no `Retrying` between,

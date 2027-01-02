@@ -1354,12 +1354,16 @@ mod tests {
             make_tags: false,
             triage,
             delete_for_good: false,
+            manage_tags: false,
+            arrange_collections: false,
         }
     }
 
     fn admin() -> Abilities {
         Abilities {
             delete_for_good: true,
+            manage_tags: true,
+            arrange_collections: true,
             ..abilities(true)
         }
     }

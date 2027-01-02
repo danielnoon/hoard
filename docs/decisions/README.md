@@ -255,4 +255,5 @@ What this makes easy, what it makes hard, what must be watched.
 | [0211](0211-the-library-fetches-private-addresses-only-for-an-admin.md) | The library fetches private addresses only for an admin | Accepted |
 | [0212](0212-items-picked-by-hand-are-filed-though-their-grid-changed.md) | Items picked by hand are filed though their grid changed | Accepted |
 | [0213](0213-selecting-ends-with-the-last-item-taken-out.md) | Selecting ends when the last selected item is taken out again | Accepted |
+| [0214](0214-back-is-kept-by-the-app-not-the-core.md) | Back is kept by the app, not the core | Accepted |
 | [0215](0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md) | Marking sensitive is offered only where sensitive items show; the library still accepts it from anyone who may triage | Accepted |

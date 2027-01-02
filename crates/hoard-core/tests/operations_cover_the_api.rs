@@ -8,12 +8,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hoard_api::{
-    CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery, CollectionsDelete,
-    CollectionsMove, CollectionsQuery, CommitRequest, DeviceChange, FieldChange, FieldId,
-    FieldType, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
-    ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role, SearchQuery, SearchScope,
-    Selection, SelectionChange, SummaryRequest, TagChange, TagId, TagSuggestionsQuery, TagsDelete,
-    TagsMerge, TagsMove, TagsQuery, UseCode, UserChange,
+    AddPages, CollectionChange, CollectionId, CollectionItemsChange, CollectionItemsQuery,
+    CollectionsDelete, CollectionsMove, CollectionsQuery, CommitRequest, DeviceChange, FieldChange,
+    FieldId, FieldType, GridQuery, InviteRequest, ItemFieldsChange, ItemId, ItemStateChange,
+    ItemTagsChange, ItemsDeletion, NewCollection, NewField, NewTag, ProveRequest, Role,
+    SearchQuery, SearchScope, Selection, SelectionChange, SummaryRequest, TagChange, TagId,
+    TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsQuery, UseCode, UserChange,
 };
 use hoard_core::api::{ApiClient, GridPlace, NOT_HERE, OPERATIONS, ThumbnailSize};
 use hoard_core::http::{
@@ -347,6 +347,8 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
                 .await,
         ),
         "processing_items" => drop(client.processing_items().await),
+        "page_state" => drop(client.page_state(item, 8).await),
+        "add_pages" => drop(client.add_pages(item, AddPages::default()).await),
         _ => panic!("{id} is in OPERATIONS and has no call here"),
     }
     match id {
@@ -354,9 +356,9 @@ async fn call(id: &str, client: &ApiClient, sent: &Recording) -> Vec<String> {
         "change" | "remove" | "devices_of" => vec![user.to_string()],
         "revoke_device" => vec![user.to_string(), device.to_string()],
         "code_state" | "withdraw" => vec![code.to_string()],
-        "get" | "change_item" | "change_item_tags" | "change_item_fields" | "delete_item" => {
-            vec![item.to_string()]
-        }
+        "get" | "change_item" | "change_item_tags" | "change_item_fields" | "delete_item"
+        | "add_pages" => vec![item.to_string()],
+        "page_state" => vec![item.to_string(), "8".to_owned()],
         "get_tag" | "change_tag" | "delete_tag" | "list_tag_items" => vec![tag.0.to_string()],
         "get_collection"
         | "change_collection"

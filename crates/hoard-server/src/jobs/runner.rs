@@ -479,7 +479,7 @@ async fn finish(
     };
     let mut tried = 0;
     let mut last = false;
-    let notice = loop {
+    let notices = loop {
         let written = database
             .write({
                 let (happened, payload) = (happened.clone(), payload.clone());
@@ -488,13 +488,13 @@ async fn finish(
                     record(tx, id, &happened, now)?;
                     match ends {
                         Some(outcome) => (kind.ended)(&payload, tx, outcome),
-                        None => Ok(None),
+                        None => Ok(Vec::new()),
                     }
                 }
             })
             .await;
         let error = match written {
-            Ok(notice) => break notice,
+            Ok(notices) => break notices,
             Err(error) => error,
         };
         tried += 1;
@@ -532,7 +532,7 @@ async fn finish(
         }
         _ => {}
     }
-    if let Some(notice) = notice {
+    for notice in notices {
         hub.notice(notice);
     }
     let _ = events.send(Event {

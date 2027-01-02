@@ -160,7 +160,9 @@ pub(crate) fn value_sql(of: Of) -> String {
             "(SELECT blobs.size {FIRST_VERSION} JOIN blobs ON blobs.id = versions.blob_id \
              WHERE pages.item_id = items.id ORDER BY pages.position LIMIT 1)"
         ),
-        Of::Pages => "(SELECT count(*) FROM pages WHERE pages.item_id = items.id)".into(),
+        Of::Pages => "(SELECT count(*) FROM pages \
+             WHERE pages.item_id = items.id AND pages.pending = 0)"
+            .into(),
         Of::Field { .. } => unreachable!("a custom field's value is matched in its own row"),
     }
 }

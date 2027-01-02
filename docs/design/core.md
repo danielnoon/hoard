@@ -35,7 +35,7 @@ platform, and leaves rendering and navigation to each toolkit.
   `vm-libraries`). One method per operation of the
   OpenAPI document, the tus uploads included; the event stream
   is `ApiClient::events`, read by `hoard_core::events`; a test fails when the document
-  disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now, kept for an operation
+  disagrees with `api::OPERATIONS` and `api::NOT_HERE` (empty now; kept for an operation
   a later slice owns).
   Every request has a 30-second limit, or 3 seconds when it is part of
   [choosing an address](#addresses), and the `ApiClient` retries none (the `Uploader`
@@ -90,6 +90,12 @@ platform, and leaves rendering and navigation to each toolkit.
   [--range <a-b | a- | -n>] --output <path>` sends one itself, to look at what a server
   serves, and streams the body into the file, within a 30-second head limit and a
   45-second idle limit. `hoard-dev add` and `fill` stop at the first failure.
+  `add_pages` (`POST /api/items/{id}/pages`) takes an `AddPages` and answers the pages' IDs
+  in the order of the uploads, and `page_state` (`GET /api/items/{id}/pages/{page}`) says
+  whether a page is pending or joined, a refused one being `ClientError::Refused` with its
+  reason ([server.md](server.md#pages)). `hoard-dev add-pages <item> <file>... [--time-zone
+  <name>]` uploads each file and adds them all in one request, and `hoard-dev page-state
+  <item> <page>` prints the state.
   The calls of the organising endpoints (tags, collections, fields, an item's tags and
   fields, search) follow the same pattern: a tag's items and a collection's items are
   `tag_items` and `collection_items`, not places of `grid`, since a collection's items

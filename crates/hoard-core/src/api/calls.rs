@@ -1,16 +1,16 @@
 //! One method per operation of `crates/hoard-api/openapi.json`.
 
 use hoard_api::{
-    CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange, CollectionId,
-    CollectionItemsChange, CollectionItemsChanged, CollectionItemsQuery, CollectionRange,
-    CollectionsDelete, CollectionsMove, CollectionsMoved, CollectionsQuery, CommitRequest,
-    Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly, GridQuery,
-    GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange, ItemTagsChange,
-    ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PairedDevice,
-    ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange, SelectionSummary,
-    ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId, TagRange, TagRef,
-    TagSuggestion, TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove, TagsMoved, TagsQuery,
-    TrashEmptying, UseCode, User, UserChange,
+    AddPages, CodeContents, CodeMade, CodeRequest, CodeState, Collection, CollectionChange,
+    CollectionId, CollectionItemsChange, CollectionItemsChanged, CollectionItemsQuery,
+    CollectionRange, CollectionsDelete, CollectionsMove, CollectionsMoved, CollectionsQuery,
+    CommitRequest, Committed, Device, DeviceChange, Field, FieldChange, FieldId, GridIds, GridOnly,
+    GridQuery, GridRange, InviteRequest, Item, ItemFieldsChange, ItemId, ItemStateChange,
+    ItemTagsChange, ItemsChanged, ItemsDeletion, Me, NewCollection, NewField, NewTag, PageState,
+    PagesAdded, PairedDevice, ProcessingItems, Proof, ProveRequest, SearchQuery, SelectionChange,
+    SelectionSummary, ServerInfo, Sharing, SharingChange, SummaryRequest, Tag, TagChange, TagId,
+    TagRange, TagRef, TagSuggestion, TagSuggestionsQuery, TagsDelete, TagsMerge, TagsMove,
+    TagsMoved, TagsQuery, TrashEmptying, UseCode, User, UserChange,
 };
 use serde::Serialize;
 
@@ -93,6 +93,8 @@ pub const OPERATIONS: &[&str] = &[
     "empty_trash",
     "delete_items",
     "processing_items",
+    "page_state",
+    "add_pages",
 ];
 
 /// The operations `ApiClient` does not call, each with the slice that owns it.
@@ -425,6 +427,24 @@ impl ApiClient {
     /// holds the file already; answers which, and the item.
     pub async fn commit(&self, request: CommitRequest) -> Result<Committed, ClientError> {
         self.call(Post, "/api/items", json_body(&request)?).await
+    }
+
+    /// `add_pages`: adds finished uploads to an item that exists, as pages at its end;
+    /// answers their IDs, in order. Each is pending until it joins the item or is refused.
+    pub async fn add_pages(
+        &self,
+        item: ItemId,
+        request: AddPages,
+    ) -> Result<PagesAdded, ClientError> {
+        let path = format!("/api/items/{item}/pages");
+        self.call(Post, &path, json_body(&request)?).await
+    }
+
+    /// `page_state`: what became of a page of an item. One that was refused is `Refused`
+    /// with 410 and the reason as its code.
+    pub async fn page_state(&self, item: ItemId, page: i64) -> Result<PageState, ClientError> {
+        self.call(Get, &format!("/api/items/{item}/pages/{page}"), None)
+            .await
     }
 
     /// `list_collections`: a range of the top-level collections, or of one's children.

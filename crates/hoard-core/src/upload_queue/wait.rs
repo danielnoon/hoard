@@ -230,7 +230,12 @@ async fn wait(
             Input::Update(Some(Update::Event(ServerEvent::ItemRefused { item, .. }))) => {
                 Pick::Item(item)
             }
-            Input::Update(Some(Update::Event(ServerEvent::Converting { item, done, total }))) => {
+            Input::Update(Some(Update::Event(ServerEvent::Converting {
+                item,
+                done,
+                total,
+                ..
+            }))) => {
                 let ids: Vec<u64> = rows
                     .iter()
                     .filter(|waiting| waiting.item == item)

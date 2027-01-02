@@ -67,15 +67,15 @@ pub trait Job: Serialize + DeserializeOwned + Send + 'static {
 
     /// Writes in the transaction that ends this job, after its own row is written, on
     /// success and on failing for good alike, which `outcome` tells; never on a retry or
-    /// a requeue. What it answers is published on the event hub once that transaction
-    /// has committed. If the write fails it is tried again without running the job again,
+    /// a requeue. What it answers is published on the event hub, in order, once that
+    /// transaction has committed. If the write fails it is tried again without running the job again,
     /// so this may be called several times for one ending. When every try fails, the job
     /// runs again after the next stop or start, unless the server crashes first while the
     /// job was at its last attempt: recovery then fails it, without calling this, and the
-    /// ready sweep refuses its item (or makes it ready, for a `thumbnails` job).
-    fn ended(&self, tx: &Transaction<'_>, outcome: Outcome) -> Result<Option<Notice>, db::Error> {
+    /// ready sweep ends its item ([`crate::items::ready::sweep`]).
+    fn ended(&self, tx: &Transaction<'_>, outcome: Outcome) -> Result<Vec<Notice>, db::Error> {
         let _ = (tx, outcome);
-        Ok(None)
+        Ok(Vec::new())
     }
 }
 
@@ -165,6 +165,11 @@ impl Failure {
     /// Whether the job is failed at once rather than tried again.
     pub fn is_permanent(&self) -> bool {
         self.reason == Reason::Permanent
+    }
+
+    /// Whether the job gave up because the server is stopping ([`Failure::stopped`]).
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.reason == Reason::Stopped
     }
 
     /// The job gave up because the server is stopping ([`Context::is_stopping`]). It
@@ -321,6 +326,16 @@ impl Context {
         };
         (context, received, stop)
     }
+
+    /// The same context at its `attempt`th attempt, running `programs`.
+    #[cfg(unix)]
+    pub(crate) fn at_attempt(self, attempt: u32, programs: Programs) -> Context {
+        Context {
+            attempt,
+            programs,
+            ..self
+        }
+    }
 }
 
 /// Something that happened to a job, published to [`Jobs::subscribe`]rs once it is
@@ -357,7 +372,7 @@ pub struct Kinds {
 
 type RunFuture = Pin<Box<dyn Future<Output = Result<(), Failure>> + Send>>;
 
-type Ended = fn(&str, &Transaction<'_>, Outcome) -> Result<Option<Notice>, db::Error>;
+type Ended = fn(&str, &Transaction<'_>, Outcome) -> Result<Vec<Notice>, db::Error>;
 
 #[derive(Clone, Copy)]
 struct Kind {
@@ -433,7 +448,7 @@ fn ended_erased<J: Job>(
     payload: &str,
     tx: &Transaction<'_>,
     outcome: Outcome,
-) -> Result<Option<Notice>, db::Error> {
+) -> Result<Vec<Notice>, db::Error> {
     match serde_json::from_str::<J>(payload) {
         Ok(job) => job.ended(tx, outcome),
         Err(error) => {
@@ -441,7 +456,7 @@ fn ended_erased<J: Job>(
                 kind = J::KIND,
                 "the job's payload does not parse, so its ending writes nothing: {error}"
             );
-            Ok(None)
+            Ok(Vec::new())
         }
     }
 }

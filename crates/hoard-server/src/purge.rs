@@ -180,7 +180,15 @@ pub(crate) fn delete_items(tx: &Transaction, items: &[ItemId]) -> Result<Vec<Blo
             delete.execute([key])?;
         }
     }
+    delete_unnamed(tx, referred)
+}
 
+/// Deletes the rows of those of `blobs` that no version, attachment or upload refers to;
+/// answers them, whose files and thumbnails are to be removed.
+pub(crate) fn delete_unnamed(
+    tx: &Transaction,
+    blobs: BTreeSet<String>,
+) -> Result<Vec<BlobId>, db::Error> {
     let mut removed = Vec::new();
     let mut unreferenced = tx.prepare(
         "DELETE FROM blobs WHERE id = ?1 \
@@ -188,7 +196,7 @@ pub(crate) fn delete_items(tx: &Transaction, items: &[ItemId]) -> Result<Vec<Blo
          AND NOT EXISTS (SELECT 1 FROM attachments WHERE blob_id = ?1) \
          AND NOT EXISTS (SELECT 1 FROM uploads WHERE blob_id = ?1)",
     )?;
-    for blob in referred {
+    for blob in blobs {
         if unreferenced.execute([&blob])? == 1 {
             removed.push(blob.parse().map_err(|error| {
                 db::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))

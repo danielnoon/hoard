@@ -4,11 +4,11 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use hoard_api::{
-    ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, FieldEdit,
-    FieldRestore, FieldWas, FileItems, GridAnswer, GridQuery, Item, ItemFieldsChange, ItemId,
-    ItemPosition, ItemStateChange, ItemTagsChange, ItemsChanged, ProcessingItems, Refile,
-    Selection, SelectionChange, SelectionSummary, Sort, SummaryRequest, TagChoice, TagId, TagRef,
-    UnfileItems,
+    AddPages, ApiError, Capability, CommitOutcome, CommitRequest, Committed, ErrorCode, FieldEdit,
+    FieldRestore, FieldWas, FileItems, GridAnswer, GridQuery, ITEM_PAGES, Item, ItemFieldsChange,
+    ItemId, ItemPosition, ItemStateChange, ItemTagsChange, ItemsChanged, PageState, PagesAdded,
+    ProcessingItems, Refile, Selection, SelectionChange, SelectionSummary, Sort, SummaryRequest,
+    TagChoice, TagId, TagRef, UnfileItems,
 };
 use rusqlite::OptionalExtension;
 
@@ -16,6 +16,7 @@ use super::extract::{Body, Params, Query};
 use super::uploads;
 use super::{ApiFailure, AppState};
 use crate::auth::Principal;
+use crate::blobs::Pin;
 use crate::collections::{self, Filed};
 use crate::events::ItemsChange;
 use crate::fields;
@@ -24,7 +25,7 @@ use crate::items::grid::{GridRequest, Place, grid, unseen};
 use crate::items::selection::{self, Change, Changed};
 use crate::items::{self, Actor, Error, NewVersion, places_of};
 use crate::tags;
-use crate::uploads::{UploadId, rows};
+use crate::uploads::{Claim, UploadId, rows};
 
 /// A request's `sort` read as a `Sort`; one that does not parse is `invalid_request`.
 pub(super) fn parse_sort(text: Option<String>) -> Result<Option<Sort>, ApiFailure> {
@@ -213,7 +214,7 @@ pub async fn get(
         .await?;
     let (item, tags, collections, fields, added_by_name, changed_by_name) = match found {
         Ok(found) => Some(found),
-        Err(Some(reason)) => return Err(gone(reason)),
+        Err(Some(reason)) => return Err(gone("item", reason)),
         Err(None) => None,
     }
     .filter(|(item, ..)| item.trashed_at.is_none() || principal.can(Capability::Triage))
@@ -227,17 +228,63 @@ pub async fn get(
     Ok(Json(item))
 }
 
-/// The answer for an item refused for `reason`.
-fn gone(reason: items::refuse::RefusalReason) -> ApiFailure {
+/// What became of one page of an item: `pending` while the item is processing, or until a
+/// page added to an item that exists has joined it; `joined` after that. A page refused in
+/// the last 30 days, by itself or with its item, is gone (410), with the reason as the code, `not_media` or `not_convertible`. A page the
+/// item never had is not found, and so is any page of an item the caller may not see, or
+/// could not have seen, by the rules of `/items/{id}`.
+#[utoipa::path(
+    get,
+    path = "/items/{id}/pages/{page}",
+    tag = "items",
+    security(("device" = ["view"])),
+    params(
+        ("id" = ItemId, Path, description = "The item"),
+        ("page" = i64, Path, description = "The page, as the request that made it answered"),
+    ),
+    responses(
+        (status = 200, description = "The page's state", body = PageState),
+        (status = 410, description = "The page was refused: `not_media` or `not_convertible`", body = ApiError),
+        (status = "default", description = "The request failed", body = ApiError),
+    ),
+)]
+pub async fn page_state(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params((id, page)): Params<(ItemId, i64)>,
+) -> Result<Json<PageState>, ApiFailure> {
+    let actor = Actor::from(&principal);
+    let triages = principal.can(Capability::Triage);
+    let (found, item) = state
+        .database
+        .read(move |connection| {
+            let found = items::refuse::page_state(connection, id, page, actor, triages)?;
+            let item = items::state(connection, id, actor)?;
+            Ok::<_, rusqlite::Error>((found, item))
+        })
+        .await?;
+    found
+        .ok_or_else(|| match item {
+            Some(item) if item.trashed_at.is_none() || triages => {
+                ApiFailure::new(ErrorCode::NotFound, "no such page")
+            }
+            _ => Error::NotFound.into(),
+        })?
+        .map(Json)
+        .map_err(|reason| gone("page", reason))
+}
+
+/// The answer for an item or a page, as `what` says, refused for `reason`.
+fn gone(what: &str, reason: items::refuse::RefusalReason) -> ApiFailure {
     use items::refuse::RefusalReason;
     match reason {
         RefusalReason::NotMedia => ApiFailure::new(
             ErrorCode::NotMedia,
-            "the item was refused: its file is not media Hoard takes",
+            format!("the {what} was refused: its file is not media Hoard takes"),
         ),
         RefusalReason::NotConvertible | RefusalReason::Unknown => ApiFailure::new(
             ErrorCode::NotConvertible,
-            "the item was refused: the library could not read or convert its file",
+            format!("the {what} was refused: the library could not read or convert its file"),
         ),
     }
 }
@@ -259,16 +306,19 @@ fn user_name(
 
 /// Commits finished uploads of the caller's, with tags and collections.
 ///
-/// One upload whose bytes already back a page of an item is applied to that item: the
-/// tags and collections are added to it, and an item in the Trash is restored (`existing`,
+/// One upload whose bytes already back a page of an item is applied to that item: the tags
+/// and collections are added to it, and an item in the Trash is restored (`existing`,
 /// `restored`; 200). When only an item the caller does not see holds the bytes, nothing is
 /// applied and no item is named (`hidden`; 200). Otherwise one item is made in the Inbox
-/// whose pages are the uploads in the order given (`added`; 201). Where several items hold
-/// the bytes, one that is not in the Trash is chosen before one that is, then the oldest.
-/// An item's kind comes from the upload's `filetype` metadata, else its `filename`'s
-/// extension, else it is `image`; the file's own bytes correct it later. Every upload named
-/// is consumed, whatever the outcome; a request refused leaves them all. Two uploads of the
-/// same bytes committed at the same time make one item.
+/// whose pages are the uploads in the order given (`added`; 201). More than 1,000 uploads
+/// (`hoard_api::ITEM_PAGES`, the most pages an item holds) is `too_many_pages`, with
+/// nothing claimed. Where several items hold the bytes, one that is not in the Trash is
+/// chosen before one that is, then the oldest. An item's kind comes from the upload's
+/// `filetype` metadata, else its `filename`'s extension, else it is `image`; the file's own
+/// bytes correct it later. Every upload named is consumed, whatever the outcome; a request
+/// refused leaves them all. `pages` names the pages made, in the order of the uploads, or
+/// the one page that holds the file already, or none for `hidden`. Two uploads of the same bytes committed at the same time make
+/// one item.
 ///
 /// A name no tag has makes a tag at the root, which needs `create_tags_and_collections`
 /// as well; a collection must exist and be regular. An upload that is not the caller's or
@@ -285,7 +335,8 @@ fn user_name(
     responses(
         (status = 201, description = "A new item was made", body = Committed),
         (status = 200, description = "The file was held already: `existing`, `restored` or `hidden`", body = Committed),
-        (status = "default", description = "The request failed; `upload_expired`, `upload_incomplete`", body = ApiError),
+        (status = 409, description = "`too_many_pages`: more uploads than an item holds pages; `upload_incomplete`", body = ApiError),
+        (status = "default", description = "The request failed; `upload_expired`", body = ApiError),
     ),
 )]
 pub async fn commit(
@@ -297,63 +348,157 @@ pub async fn commit(
     let (user, device) = (principal.user.id, principal.device.id);
     let may_create = principal.can(Capability::CreateTagsAndCollections);
 
-    // Which uploads, each once.
-    let ids = request
-        .uploads
-        .iter()
-        .map(|text| uploads::id_of(text))
-        .collect::<Result<Vec<_>, _>>()?;
-    if ids.is_empty() {
-        return Err(ApiFailure::new(
-            ErrorCode::InvalidRequest,
-            "a commit names at least one upload",
-        ));
-    }
-    let mut sorted: Vec<&UploadId> = ids.iter().collect();
-    sorted.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-    if sorted.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(ApiFailure::new(
-            ErrorCode::InvalidRequest,
-            "an upload is named twice",
-        ));
-    }
-
-    if let Some(name) = &request.time_zone {
-        ingest::check_time_zone(name)?;
-    }
+    let ids = named(&request.uploads, request.time_zone.as_deref())?;
 
     // Refused before anything is claimed: taking a claim stops a request that is writing
     // the upload, which a refusal must not do.
     verify(&state, user, &ids).await?;
     check_choices(&state, &request, may_create).await?;
 
-    // From here the work runs in a tracked task of its own, so that a request dropped
-    // meanwhile (its client gone, or the drain's deadline passed) still finishes, and
-    // shutdown waits for it before closing the database.
+    let committing = state.clone();
+    let done = tracked(&state, async move {
+        let by = By {
+            actor,
+            user,
+            device,
+            may_create,
+        };
+        run(committing, by, ids, request).await
+    })
+    .await?;
+    let status = match done.committed.outcome {
+        CommitOutcome::Added => StatusCode::CREATED,
+        _ => StatusCode::OK,
+    };
+    Ok((status, Json(done.committed)))
+}
+
+/// Adds finished uploads of the caller's to an item that exists, as pages at its end, in the
+/// order given.
+///
+/// Each page is pending at first: `GET /items/{id}` leaves it out, its state is `pending`,
+/// and its file is served as the item's are. Once its file is read, converted when it is
+/// outside the set, and its thumbnails made, and no page added before it is still being
+/// judged, it joins the item: that sets the item's changed date and is told by
+/// `items_changed`. A page whose file is refused goes by itself, told by `page_refused`, and
+/// leaves the item as it was. No item that holds the same bytes is looked for. Every upload
+/// named is consumed; a request refused leaves them all.
+///
+/// It needs `reshape` as well. An item that is gone, or that the caller may not see, is `not_found`; one in the Trash is
+/// `invalid_request`; one that would have more than 1,000 pages (`hoard_api::ITEM_PAGES`),
+/// its pending ones counted, is `too_many_pages`. The uploads are refused as a commit's are.
+#[utoipa::path(
+    post,
+    path = "/items/{id}/pages",
+    tag = "items",
+    security(("device" = ["edit_items"])),
+    params(("id" = ItemId, Path, description = "The item")),
+    request_body = AddPages,
+    responses(
+        (status = 201, description = "The pages were added, and are pending", body = PagesAdded),
+        (status = 409, description = "`too_many_pages`: the item would have more pages than one holds; `upload_incomplete`", body = ApiError),
+        (status = "default", description = "The request failed; `upload_expired`", body = ApiError),
+    ),
+)]
+pub async fn add_pages(
+    State(state): State<AppState>,
+    principal: Principal,
+    Params(id): Params<ItemId>,
+    Body(request): Body<AddPages>,
+) -> Result<(StatusCode, Json<PagesAdded>), ApiFailure> {
+    let actor = Actor::from(&principal);
+    let (user, device) = (principal.user.id, principal.device.id);
+    let triages = principal.can(Capability::Triage);
+    if !principal.can(Capability::Reshape) {
+        return Err(ApiFailure::new(
+            ErrorCode::Forbidden,
+            "adding pages to an item needs the capability to reshape items",
+        ));
+    }
+    let ids = named(&request.uploads, request.time_zone.as_deref())?;
+
+    // Before anything is claimed, as for a commit.
+    let more = ids.len();
+    state
+        .database
+        .read(move |connection| ingest::check_room(connection, id, more, actor, triages))
+        .await?;
+    verify(&state, user, &ids).await?;
+
+    let adding = state.clone();
+    let pages = tracked(&state, async move {
+        let placed = place(&adding, user, &ids).await?;
+        let pages = placed.pages.clone();
+        let written = adding
+            .database
+            .write(move |tx| {
+                let addition = ingest::Addition {
+                    item: id,
+                    pages,
+                    uploads: &ids,
+                    time_zone: request.time_zone.as_deref(),
+                    device: Some(device),
+                };
+                ingest::add_pages(tx, addition, actor, triages)
+            })
+            .await;
+        drop(placed);
+        Ok(written?)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(PagesAdded { pages })))
+}
+
+/// The uploads a request names, each once, at least one and no more than an item holds
+/// pages; `time_zone` is one the server knows.
+fn named(uploads: &[String], time_zone: Option<&str>) -> Result<Vec<UploadId>, ApiFailure> {
+    let ids = uploads
+        .iter()
+        .map(|text| uploads::id_of(text))
+        .collect::<Result<Vec<_>, _>>()?;
+    if ids.is_empty() {
+        return Err(ApiFailure::new(
+            ErrorCode::InvalidRequest,
+            "the request names at least one upload",
+        ));
+    }
+    if ids.len() > ITEM_PAGES {
+        return Err(ingest::Error::TooManyPages.into());
+    }
+    let sorted = in_order(&ids);
+    if sorted.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(ApiFailure::new(
+            ErrorCode::InvalidRequest,
+            "an upload is named twice",
+        ));
+    }
+    if let Some(name) = time_zone {
+        ingest::check_time_zone(name)?;
+    }
+    Ok(ids)
+}
+
+/// The uploads in one fixed order, whatever the order they were named in.
+fn in_order(ids: &[UploadId]) -> Vec<&UploadId> {
+    let mut sorted: Vec<&UploadId> = ids.iter().collect();
+    sorted.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    sorted
+}
+
+/// Runs `work` in a tracked task of its own, so that a request dropped meanwhile (its client
+/// gone, or the drain's deadline passed) still finishes, and shutdown waits for it before
+/// closing the database.
+async fn tracked<T: Send + 'static>(
+    state: &AppState,
+    work: impl Future<Output = Result<T, ApiFailure>> + Send + 'static,
+) -> Result<T, ApiFailure> {
     let guard = state.in_flight.enter();
     let task = tokio::spawn(async move {
         let _guard = guard;
-        run(
-            state,
-            By {
-                actor,
-                user,
-                device,
-                may_create,
-            },
-            ids,
-            request,
-        )
-        .await
+        work.await
     });
     match task.await {
-        Ok(result) => result.map(|done| {
-            let status = match done.committed.outcome {
-                CommitOutcome::Added => StatusCode::CREATED,
-                _ => StatusCode::OK,
-            };
-            (status, Json(done.committed))
-        }),
+        Ok(done) => done,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // Only a runtime that is shutting down cancels the task.
         Err(_) => Err(crate::db::closed().into()),
@@ -437,85 +582,8 @@ async fn run(
         device,
         may_create,
     } = by;
-    // Claimed in one fixed order, so that two commits naming the same uploads cannot each
-    // wait for the other; held until the work ends.
-    let mut sorted: Vec<&UploadId> = ids.iter().collect();
-    sorted.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-    let mut claims = Vec::new();
-    for id in sorted {
-        claims.push(state.uploads.claim(id).await);
-    }
-    // Looked at again now that nothing is writing them.
-    let rows_found = verify(&state, user, &ids).await?;
-
-    // Hashed before the pin, since a large file takes long and a removal waiting for the
-    // pin holds up every other commit. An upload with a `blob_id` is in the store already.
-    let mut hashed = Vec::new();
-    for (id, row) in ids.iter().zip(&rows_found) {
-        hashed.push(match row.blob_id {
-            Some(_) => None,
-            None => match state.blobs.hash(&state.uploads.path(id)).await {
-                Ok(hashed) => Some(hashed),
-                Err(error) => return Err(not_stored(&state, user, id, error).await),
-            },
-        });
-    }
-
-    // The bytes are stored before the row that names them commits, and no blob is
-    // removed from the first one placed until that write has committed: a blob found
-    // already stored is about to be named again. Recording `blob_id` on each upload row
-    // right after placing keeps it protected and lets a failed commit be retried without
-    // re-uploading.
-    let pin = state.blobs.pin().await;
-    let mut pages = Vec::new();
-    for ((id, row), hashed) in ids.iter().zip(&rows_found).zip(hashed) {
-        let (file_name, media_type) = ingest::file_of(&row.metadata);
-        let blob = if let Some(blob_id) = row.blob_id {
-            if state.blobs.local_path(&blob_id).is_none() {
-                tracing::error!(
-                    "upload {id} names adopted blob {blob_id}, which is missing from the blob store"
-                );
-                return Err(ApiFailure::new(
-                    ErrorCode::Internal,
-                    "the server failed; its log says why",
-                ));
-            }
-            crate::blobs::Stored {
-                id: blob_id,
-                size: u64::try_from(row.length).expect("a length is never negative"),
-            }
-        } else {
-            let hashed = hashed.expect("an upload with no blob was hashed above");
-            match state.blobs.place(hashed).await {
-                Ok(blob) => {
-                    let save_id = id.clone();
-                    let blob_id = blob.id;
-                    if let Err(error) = state
-                        .database
-                        .write(move |tx| rows::set_blob(tx, &save_id, &blob_id))
-                        .await
-                    {
-                        tracing::error!(
-                            "could not record adopted blob {blob_id} on upload {id}: {error}"
-                        );
-                        forget(&state, user, std::slice::from_ref(id)).await;
-                        return Err(ApiFailure::new(
-                            ErrorCode::Internal,
-                            "the server failed; its log says why",
-                        ));
-                    }
-                    blob
-                }
-                Err(error) => return Err(not_stored(&state, user, id, error).await),
-            }
-        };
-        pages.push(NewVersion {
-            kind: ingest::kind_of(media_type.as_deref(), file_name.as_deref()),
-            blob,
-            file_name,
-            media_type,
-        });
-    }
+    let placed = place(&state, user, &ids).await?;
+    let pages = placed.pages.clone();
 
     let written = state
         .write_and_publish(
@@ -569,9 +637,105 @@ async fn run(
             },
         )
         .await;
-    drop(pin);
-    drop(claims);
+    drop(placed);
     Ok(written?)
+}
+
+/// The files of a request's uploads, in the blob store.
+struct Placed {
+    /// One per upload, in the order given.
+    pages: Vec<NewVersion>,
+    /// Held until the write that names the blobs has ended.
+    _pin: Pin,
+    /// As long: nothing else writes or takes the uploads.
+    _claims: Vec<Claim>,
+}
+
+/// Claims the uploads, which [`verify`] found whole, and moves their files into the blob
+/// store.
+async fn place(state: &AppState, user: i64, ids: &[UploadId]) -> Result<Placed, ApiFailure> {
+    // Claimed in one fixed order, so that two requests naming the same uploads cannot each
+    // wait for the other; held until the work ends.
+    let mut claims = Vec::new();
+    for id in in_order(ids) {
+        claims.push(state.uploads.claim(id).await);
+    }
+    // Looked at again now that nothing is writing them.
+    let rows_found = verify(state, user, ids).await?;
+
+    // Hashed before the pin, since a large file takes long and a removal waiting for the
+    // pin holds up every other commit. An upload with a `blob_id` is in the store already.
+    let mut hashed = Vec::new();
+    for (id, row) in ids.iter().zip(&rows_found) {
+        hashed.push(match row.blob_id {
+            Some(_) => None,
+            None => match state.blobs.hash(&state.uploads.path(id)).await {
+                Ok(hashed) => Some(hashed),
+                Err(error) => return Err(not_stored(state, user, id, error).await),
+            },
+        });
+    }
+
+    // The bytes are stored before the row that names them commits, and no blob is
+    // removed from the first one placed until that write has committed: a blob found
+    // already stored is about to be named again. Recording `blob_id` on each upload row
+    // right after placing keeps it protected and lets a failed commit be retried without
+    // re-uploading.
+    let pin = state.blobs.pin().await;
+    let mut pages = Vec::new();
+    for ((id, row), hashed) in ids.iter().zip(&rows_found).zip(hashed) {
+        let (file_name, media_type) = ingest::file_of(&row.metadata);
+        let blob = if let Some(blob_id) = row.blob_id {
+            if state.blobs.local_path(&blob_id).is_none() {
+                tracing::error!(
+                    "upload {id} names adopted blob {blob_id}, which is missing from the blob store"
+                );
+                return Err(ApiFailure::new(
+                    ErrorCode::Internal,
+                    "the server failed; its log says why",
+                ));
+            }
+            crate::blobs::Stored {
+                id: blob_id,
+                size: u64::try_from(row.length).expect("a length is never negative"),
+            }
+        } else {
+            let hashed = hashed.expect("an upload with no blob was hashed above");
+            match state.blobs.place(hashed).await {
+                Ok(blob) => {
+                    let save_id = id.clone();
+                    let blob_id = blob.id;
+                    if let Err(error) = state
+                        .database
+                        .write(move |tx| rows::set_blob(tx, &save_id, &blob_id))
+                        .await
+                    {
+                        tracing::error!(
+                            "could not record adopted blob {blob_id} on upload {id}: {error}"
+                        );
+                        forget(state, user, std::slice::from_ref(id)).await;
+                        return Err(ApiFailure::new(
+                            ErrorCode::Internal,
+                            "the server failed; its log says why",
+                        ));
+                    }
+                    blob
+                }
+                Err(error) => return Err(not_stored(state, user, id, error).await),
+            }
+        };
+        pages.push(NewVersion {
+            kind: ingest::kind_of(media_type.as_deref(), file_name.as_deref()),
+            blob,
+            file_name,
+            media_type,
+        });
+    }
+    Ok(Placed {
+        pages,
+        _pin: pin,
+        _claims: claims,
+    })
 }
 
 /// The answer when an upload's file could not be hashed or moved into the blob store. Its
@@ -1084,6 +1248,7 @@ impl From<items::Item> for Item {
                 .pages
                 .into_iter()
                 .map(|page| hoard_api::Page {
+                    id: page.id,
                     position: page.position,
                     versions: page
                         .versions

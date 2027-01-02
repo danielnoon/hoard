@@ -204,6 +204,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(items::summarise_items).layer(DefaultBodyLimit::max(SELECTION_BODY)))
         .routes(routes!(items::processing))
         .routes(routes!(items::get, items::change, trash::delete))
+        .routes(routes!(items::add_pages))
+        .routes(routes!(items::page_state))
         .routes(routes!(items::change_tags))
         .routes(routes!(items::change_fields))
         .routes(routes!(trash::empty))

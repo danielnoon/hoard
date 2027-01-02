@@ -5,8 +5,8 @@
 use std::fmt;
 
 use hoard_api::{
-    CollectionId, CollectionItemsChange, CommitOutcome, Committed, ItemId, ItemTagsChange, Kind,
-    TagChoice,
+    CollectionId, CollectionItemsChange, CommitOutcome, Committed, ErrorCode, ITEM_PAGES, ItemId,
+    ItemTagsChange, Kind, TagChoice,
 };
 use rusqlite::{Connection, Transaction, params};
 
@@ -26,6 +26,8 @@ pub enum Error {
     Items(items::Error),
     Tags(tags::Error),
     Collections(collections::Error),
+    /// The item would have more pages than an item holds.
+    TooManyPages,
     /// The request is not valid, as the message says.
     Invalid(String),
     Database(rusqlite::Error),
@@ -61,6 +63,7 @@ impl fmt::Display for Error {
             Error::Items(error) => error.fmt(f),
             Error::Tags(error) => error.fmt(f),
             Error::Collections(error) => error.fmt(f),
+            Error::TooManyPages => write!(f, "an item holds at most {ITEM_PAGES} pages"),
             Error::Invalid(why) => f.write_str(why),
             Error::Database(error) => error.fmt(f),
         }
@@ -75,7 +78,8 @@ impl From<Error> for ApiFailure {
             Error::Items(error) => error.into(),
             Error::Tags(error) => error.into(),
             Error::Collections(error) => error.into(),
-            Error::Invalid(why) => ApiFailure::new(hoard_api::ErrorCode::InvalidRequest, why),
+            Error::TooManyPages => ApiFailure::new(ErrorCode::TooManyPages, error.to_string()),
+            Error::Invalid(why) => ApiFailure::new(ErrorCode::InvalidRequest, why),
             Error::Database(error) => error.into(),
         }
     }
@@ -179,8 +183,8 @@ pub fn check(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Match {
     None,
-    /// The item to apply the commit to, in this state.
-    Item(ItemId, State),
+    /// The item to apply the commit to, in this state, and its page that holds them.
+    Item(ItemId, State, i64),
     /// Only an item the actor does not see holds them.
     Hidden,
 }
@@ -188,17 +192,17 @@ pub enum Match {
 /// The item holding `blob` as a version of one of its pages (an attachment is no match).
 /// Of several, a visible one not in the Trash is chosen before a trashed one, and the
 /// oldest, the lowest ID, among equals; one the actor does not see only when no other
-/// holds it.
+/// holds it. Of its pages that do, the first.
 pub fn matching(connection: &Connection, blob: &BlobId, actor: Actor) -> rusqlite::Result<Match> {
     let found = connection
         .prepare(
             "SELECT items.id, items.inbox, items.sensitive, items.trashed_at, \
-                    (?2 OR NOT items.sensitive) AS visible, items.processing \
+                    (?2 OR NOT items.sensitive) AS visible, items.processing, pages.id \
              FROM versions \
              JOIN pages ON pages.id = versions.page_id \
              JOIN items ON items.id = pages.item_id \
              WHERE versions.blob_id = ?1 \
-             ORDER BY visible DESC, items.trashed_at IS NOT NULL, items.id \
+             ORDER BY visible DESC, items.trashed_at IS NOT NULL, items.id, pages.position \
              LIMIT 1",
         )?
         .query_map(params![blob.to_string(), actor.sees_sensitive], |row| {
@@ -210,14 +214,14 @@ pub fn matching(connection: &Connection, blob: &BlobId, actor: Actor) -> rusqlit
                 trashed_at: row.get(3)?,
                 processing: row.get(5)?,
             };
-            Ok((id, state, row.get::<_, bool>(4)?))
+            Ok((id, state, row.get::<_, bool>(4)?, row.get(6)?))
         })?
         .next()
         .transpose()?;
     Ok(match found {
         None => Match::None,
-        Some((_, _, false)) => Match::Hidden,
-        Some((id, state, true)) => Match::Item(id, state),
+        Some((_, _, false, _)) => Match::Hidden,
+        Some((id, state, true, page)) => Match::Item(id, state, page),
     })
 }
 
@@ -271,11 +275,12 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
             committed: Committed {
                 outcome: CommitOutcome::Hidden,
                 item: None,
+                pages: Vec::new(),
             },
             change: None,
             made_tag: false,
         },
-        Match::Item(item, before) => {
+        Match::Item(item, before, page) => {
             let restored = before.trashed_at.is_some();
             if restored {
                 items::restore(tx, item, actor)?;
@@ -290,6 +295,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                         CommitOutcome::Existing
                     },
                     item: Some(item),
+                    pages: vec![page],
                 },
                 change: (restored || changed).then_some(Change {
                     item,
@@ -315,6 +321,7 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
                 committed: Committed {
                     outcome: CommitOutcome::Added,
                     item: Some(item),
+                    pages: items::page_ids(tx, item)?,
                 },
                 change: Some(Change {
                     item,
@@ -329,6 +336,78 @@ pub fn commit(tx: &Transaction<'_>, commit: Commit<'_>, actor: Actor) -> Result<
         rows::delete(tx, actor.user, id)?;
     }
     Ok(done)
+}
+
+/// Whether `actor`, who may triage when `triages`, may add `more` pages to `item`: it is
+/// there and they see it, it is not in the Trash, and it has room for them, its pending pages
+/// counted.
+pub fn check_room(
+    connection: &Connection,
+    item: ItemId,
+    more: usize,
+    actor: Actor,
+    triages: bool,
+) -> Result<(), Error> {
+    let trashed = items::state(connection, item, actor)?
+        .map(|state| state.trashed_at.is_some())
+        .filter(|trashed| !trashed || triages)
+        .ok_or(items::Error::NotFound)?;
+    if trashed {
+        return Err(Error::Invalid("the item is in the Trash".into()));
+    }
+    if items::page_ids(connection, item)?.len() + more > ITEM_PAGES {
+        return Err(Error::TooManyPages);
+    }
+    Ok(())
+}
+
+/// What the one write of adding pages is given.
+#[derive(Debug)]
+pub struct Addition<'a> {
+    pub item: ItemId,
+    /// The files, one per upload, in the order given.
+    pub pages: Vec<NewVersion>,
+    /// The uploads they came from, whose rows are deleted.
+    pub uploads: &'a [UploadId],
+    /// As [`Commit::time_zone`].
+    pub time_zone: Option<&'a str>,
+    /// The device adding them, which the notices name.
+    pub device: Option<i64>,
+}
+
+/// The one write of adding pages to an item: looks at the item again ([`check_room`]), makes
+/// a pending page of each file at its end, deletes the uploads' rows and queues a `probe` a
+/// page. Answers the pages' IDs, in the order given.
+pub fn add_pages(
+    tx: &Transaction<'_>,
+    addition: Addition<'_>,
+    actor: Actor,
+    triages: bool,
+) -> Result<Vec<i64>, Error> {
+    let Addition {
+        item,
+        pages,
+        uploads,
+        time_zone,
+        device,
+    } = addition;
+    check_room(tx, item, pages.len(), actor, triages)?;
+    let pages = items::add_pending(tx, item, &pages, actor.user, device)?;
+    for id in uploads {
+        rows::delete(tx, actor.user, id)?;
+    }
+    for &page in &pages {
+        jobs::enqueue(
+            tx,
+            &Probe {
+                item,
+                time_zone: time_zone.map(str::to_owned),
+                device,
+                added: Some(page),
+            },
+        )?;
+    }
+    Ok(pages)
 }
 
 /// Puts the commit's tags and collections on the item; whether anything changed, and
@@ -371,7 +450,7 @@ fn apply(
 
 /// Queues the background jobs of a new item, each a line, in the write that makes the
 /// item: the probe, which reads its files and judges them, and whose ending write queues
-/// what its findings call for (the thumbnails of the first page). The item is ready once
+/// what its findings call for (the thumbnails of every page). The item is ready once
 /// those have ended, and its notice names `device`, the one that committed the item.
 pub fn enqueue_jobs(
     tx: &Transaction<'_>,
@@ -385,6 +464,7 @@ pub fn enqueue_jobs(
             item,
             time_zone: time_zone.map(str::to_owned),
             device,
+            added: None,
         },
     )?;
     Ok(())
@@ -404,6 +484,7 @@ mod tests {
     use super::*;
     use crate::accounts::new_database;
     use crate::blobs::{self, BlobId};
+    use crate::jobs::Job;
 
     #[test]
     fn the_kind_is_the_declared_type_then_the_extension_then_image() {
@@ -610,15 +691,19 @@ mod tests {
         let blob = BlobId::of(&[1]);
         assert_eq!(
             matching(&tx, &blob, SEES).unwrap(),
-            Match::Item(first, items::state(&tx, first, SEES).unwrap().unwrap())
+            Match::Item(
+                first,
+                items::state(&tx, first, SEES).unwrap().unwrap(),
+                items::page_ids(&tx, first).unwrap()[0]
+            )
         );
         items::trash(&tx, first, SEES).unwrap();
-        let Match::Item(chosen, _) = matching(&tx, &blob, SEES).unwrap() else {
+        let Match::Item(chosen, ..) = matching(&tx, &blob, SEES).unwrap() else {
             panic!("a match");
         };
         assert_eq!(chosen, second, "an untrashed one comes first");
         items::set_sensitive(&tx, second, true, SEES).unwrap();
-        let Match::Item(chosen, _) = matching(&tx, &blob, BLIND).unwrap() else {
+        let Match::Item(chosen, ..) = matching(&tx, &blob, BLIND).unwrap() else {
             panic!("a match");
         };
         assert_eq!(chosen, first, "a visible trashed one before a hidden one");
@@ -628,5 +713,55 @@ mod tests {
             matching(&tx, &BlobId::of(&[9]), BLIND).unwrap(),
             Match::None
         );
+    }
+
+    #[test]
+    fn an_item_is_looked_at_in_the_order_gone_hidden_trashed_full() {
+        let mut connection = new_database();
+        let tx = connection.transaction().unwrap();
+        let item = items::create(
+            &tx,
+            &NewItem {
+                pages: vec![page(1)],
+                attachments: vec![],
+            },
+            1,
+        )
+        .unwrap();
+        let fits = ITEM_PAGES - 1;
+        // A processing item takes pages as a ready one does.
+        check_room(&tx, item, fits, SEES, false).unwrap();
+        let refusal = |more, actor, triages| {
+            let error = check_room(&tx, item, more, actor, triages).unwrap_err();
+            match error {
+                Error::Items(items::Error::NotFound) => "not found",
+                Error::Invalid(_) => "invalid",
+                Error::TooManyPages => "too many",
+                other => panic!("{other}"),
+            }
+        };
+        assert_eq!(refusal(fits + 1, SEES, true), "too many");
+        items::trash(&tx, item, SEES).unwrap();
+        assert_eq!(refusal(fits + 1, SEES, true), "invalid");
+        assert_eq!(refusal(1, SEES, false), "not found");
+        items::set_sensitive(&tx, item, true, SEES).unwrap();
+        assert_eq!(refusal(1, BLIND, true), "not found");
+        let never = ItemId::new_v7(1, [3; 10]);
+        assert!(matches!(
+            check_room(&tx, never, 1, SEES, true),
+            Err(Error::Items(items::Error::NotFound))
+        ));
+
+        // The write looks again, before it touches anything.
+        let addition = Addition {
+            item,
+            pages: vec![page(2)],
+            uploads: &[],
+            time_zone: None,
+            device: None,
+        };
+        assert!(add_pages(&tx, addition, SEES, true).is_err());
+        assert_eq!(items::page_ids(&tx, item).unwrap().len(), 1);
+        assert!(queued(&tx, Probe::KIND).is_empty());
     }
 }

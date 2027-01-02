@@ -1,4 +1,4 @@
-//! The `thumbnails` job through the API: a committed file's first page gets AVIF
+//! The `thumbnails` job through the API: every page of a committed item gets AVIF
 //! thumbnails of 256 and 512 px (docs/design/server.md#derivatives). The media is made at
 //! test time with `ffmpeg`, which these tests need; ffprobe and ffmpeg read the results.
 
@@ -216,7 +216,7 @@ async fn probed(server: &TestServer) {
         .expect("the job finished");
 }
 
-/// The thumbnails of the blob the item's first page holds, if made: (256, 512).
+/// The thumbnail files of `blob`, if made: (256, 512).
 fn thumbnail_files(server: &TestServer, blob: &str) -> [PathBuf; 2] {
     let hex = blob.strip_prefix("b3:").expect("a b3 blob");
     let dir = server
@@ -752,4 +752,272 @@ async fn a_second_item_whose_first_page_shares_a_blob_is_announced_too() {
             "device": device,
         })
     );
+}
+
+/// Commits `files` as the pages of one item, waits for its jobs, and returns its ID and
+/// each page's default version's blob.
+async fn committed_pages(server: &TestServer, files: &[&[u8]]) -> (String, Vec<String>) {
+    let mut uploads = Vec::new();
+    for bytes in files {
+        uploads.push(upload(server, bytes, &[]).await);
+    }
+    let reply = commit_body(server, json!({"uploads": uploads})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    probed(server).await;
+    let item = server.get(&format!("/api/items/{id}")).await.json();
+    assert_eq!(item["processing"], false, "{item}");
+    let blobs = item["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["versions"][0]["blob"].as_str().unwrap().to_owned())
+        .collect();
+    (id, blobs)
+}
+
+/// The status the API answers for each size of `blob`'s thumbnail of `item`.
+async fn served(server: &TestServer, item: &str, blob: &str) -> [u16; 2] {
+    let mut statuses = [0; 2];
+    for (status, size) in statuses.iter_mut().zip([256, 512]) {
+        *status = server
+            .get(&format!("/api/items/{item}/files/{blob}/thumbnails/{size}"))
+            .await
+            .status;
+    }
+    statuses
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_page_of_an_item_gets_both_sizes() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let (first, second, third) = (
+        png(&dir, "1.png", "64x48"),
+        png(&dir, "2.png", "48x64"),
+        png(&dir, "3.png", "64x64"),
+    );
+    let (id, blobs) = committed_pages(&server, &[&first, &second, &third]).await;
+    assert_eq!(blobs.len(), 3);
+    // Each page's are of its own picture.
+    for (blob, shape) in blobs.iter().zip([(64, 48), (48, 64), (64, 64)]) {
+        assert_eq!(
+            served_shapes(&server, &dir, &id, blob).await,
+            [shape, shape],
+            "{blob}"
+        );
+    }
+}
+
+/// The size of each thumbnail of `blob` of `item` as the API serves it.
+async fn served_shapes(
+    server: &TestServer,
+    dir: &Scratch,
+    item: &str,
+    blob: &str,
+) -> [(u64, u64); 2] {
+    let mut shapes = [(0, 0); 2];
+    for (shape, size) in shapes.iter_mut().zip([256, 512]) {
+        let reply = server
+            .get(&format!("/api/items/{item}/files/{blob}/thumbnails/{size}"))
+            .await;
+        assert_eq!(reply.status, 200, "{blob} at {size}");
+        let file = dir.path().join("served.avif");
+        std::fs::write(&file, &reply.body).unwrap();
+        *shape = size_of(&file);
+    }
+    shapes
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn running_again_makes_only_the_pages_thumbnails_that_are_missing() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let (first, second, third) = (
+        png(&dir, "1.png", "64x48"),
+        png(&dir, "2.png", "48x64"),
+        png(&dir, "3.png", "64x64"),
+    );
+    let (id, blobs) = committed_pages(&server, &[&first, &second, &third]).await;
+    let modified = |blob: &str| {
+        thumbnail_files(&server, blob).map(|file| std::fs::metadata(file).unwrap().modified().ok())
+    };
+    let kept = [modified(&blobs[0]), modified(&blobs[2])];
+    for file in thumbnail_files(&server, &blobs[1]) {
+        std::fs::remove_file(file).unwrap();
+    }
+    thumbnails_again(&server, &id).await;
+    assert!(
+        thumbnail_files(&server, &blobs[1])
+            .iter()
+            .all(|file| file.is_file())
+    );
+    assert_eq!([modified(&blobs[0]), modified(&blobs[2])], kept);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_with_no_picture_leaves_the_other_pages_their_thumbnails() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let sound = make(
+        &dir,
+        "p.ogg",
+        &["-f", "lavfi", "-i", "sine=d=1", "-c:a", "libvorbis"],
+    );
+    let (first, third) = (png(&dir, "1.png", "64x48"), png(&dir, "3.png", "48x64"));
+    let (id, blobs) = committed_pages(&server, &[&first, &sound, &third]).await;
+    assert_eq!(served(&server, &id, &blobs[0]).await, [200, 200]);
+    assert_eq!(served(&server, &id, &blobs[1]).await, [404, 404]);
+    assert_eq!(served(&server, &id, &blobs[2]).await, [200, 200]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_converted_page_gets_its_thumbnails_whichever_page_it_is() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let first = png(&dir, "1.png", "64x48");
+    // A linear EXR becomes a PNG of sRGB samples: its grey is about 188 there, and about
+    // 128 read from the EXR itself.
+    let exr = make(
+        &dir,
+        "2.exr",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x808080:size=16x8",
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "gbrpf32le",
+        ],
+    );
+    // AC-3 becomes Opus, which carries no picture: the original's cover is used.
+    png(&dir, "cover.png", "300x300");
+    let cover = dir.path().join("cover.png");
+    let sound = make(
+        &dir,
+        "3.m4a",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=1",
+            "-i",
+            cover.to_str().unwrap(),
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:a",
+            "ac3",
+            "-c:v",
+            "png",
+            "-disposition:v",
+            "attached_pic",
+        ],
+    );
+    let (id, blobs) = committed_pages(&server, &[&first, &exr, &sound]).await;
+    let item = server.get(&format!("/api/items/{id}")).await.json();
+    for page in [1, 2] {
+        let versions = item["pages"][page]["versions"].as_array().unwrap();
+        assert_eq!(versions.len(), 2, "converted: {item}");
+    }
+    for blob in &blobs {
+        assert_eq!(served(&server, &id, blob).await, [200, 200], "{blob}");
+    }
+    let [red, _, _] = pixel(&thumbnail_files(&server, &blobs[1])[0], 8, 4);
+    assert!(
+        (175..=200).contains(&red),
+        "made of the conversion, not {red}"
+    );
+    // The sound's are of its original's cover, which is square.
+    assert_eq!(
+        served_shapes(&server, &dir, &id, &blobs[2]).await,
+        [(256, 256), (300, 300)]
+    );
+}
+
+/// What a page's thumbnails cost, measured by hand: it is slow and its numbers belong to
+/// a machine. Run it in release mode:
+///
+/// ```text
+/// cargo test --release -p hoard-server --test thumbnails -- --ignored --nocapture
+/// ```
+///
+/// One item of 100 different 12 MP JPEGs, `ffmpeg`'s `testsrc2` with noise. They are no
+/// photographs, whose detail takes more time to encode and more bytes.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "encodes a hundred 12 MP pictures; run by hand"]
+async fn what_a_page_costs() {
+    const PAGES: usize = 100;
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("testsrc2=size=4000x3000:rate=1:duration={PAGES}"))
+        .args(["-vf", "noise=alls=20:allf=t+u", "-q:v", "3"])
+        .arg(dir.path().join("%03d.jpg"))
+        .status()
+        .expect("ffmpeg is installed: these tests need it");
+    assert!(status.success(), "ffmpeg made the pictures");
+    let mut uploads = Vec::new();
+    let mut jpeg_bytes = 0;
+    for n in 1..=PAGES {
+        let bytes = std::fs::read(dir.path().join(format!("{n:03}.jpg"))).unwrap();
+        jpeg_bytes += bytes.len();
+        uploads.push(upload(&server, &bytes, &[]).await);
+    }
+    let reply = commit_body(&server, json!({"uploads": uploads})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+
+    let running = "SELECT count(*) FROM jobs WHERE kind = 'thumbnails' AND state = 'running'";
+    let waiting = async {
+        let mut started = None;
+        loop {
+            let failed = server
+                .sql_integer("SELECT count(*) FROM jobs WHERE state = 'failed'")
+                .await;
+            assert_eq!(failed, 0, "a job failed");
+            if started.is_none() && server.sql_integer(running).await == 1 {
+                started = Some(std::time::Instant::now());
+            }
+            if server.sql_integer("SELECT count(*) FROM jobs").await == 0 {
+                return started.expect("the job was seen running").elapsed();
+            }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "a poll: nothing times a job; the bound around the loop ends it"
+            )]
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let took = tokio::time::timeout(Duration::from_secs(1200), waiting)
+        .await
+        .expect("the job finished");
+
+    let item = server.get(&format!("/api/items/{id}")).await.json();
+    let mut bytes = [Vec::new(), Vec::new()];
+    for page in item["pages"].as_array().unwrap() {
+        let blob = page["versions"][0]["blob"].as_str().unwrap();
+        for (sizes, file) in bytes.iter_mut().zip(thumbnail_files(&server, blob)) {
+            sizes.push(std::fs::metadata(file).unwrap().len());
+        }
+    }
+    println!(
+        "{PAGES} pages, {:.2} MB of JPEG each: the job took {took:?}, {:?} a page",
+        jpeg_bytes as f64 / PAGES as f64 / 1e6,
+        took / PAGES as u32,
+    );
+    for (size, sizes) in [256, 512].iter().zip(&mut bytes) {
+        sizes.sort();
+        let total: u64 = sizes.iter().sum();
+        println!(
+            "{size} px: {:.1} KiB a page, {:.1} to {:.1}",
+            total as f64 / PAGES as f64 / 1024.0,
+            sizes[0] as f64 / 1024.0,
+            sizes[PAGES - 1] as f64 / 1024.0,
+        );
+    }
 }

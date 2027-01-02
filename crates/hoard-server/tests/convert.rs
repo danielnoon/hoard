@@ -262,6 +262,21 @@ fn tiff(dir: &Scratch, name: &str, pix_fmt: &str) -> Vec<u8> {
     )
 }
 
+/// Makes the little-endian `tiff` say that its pixels are far past its end, so that its
+/// header still tells what it is and no program decodes it.
+fn undecodable(tiff: &mut [u8]) {
+    const STRIP_OFFSETS: [u8; 2] = 273_u16.to_le_bytes();
+    assert_eq!(tiff[..4], *b"II*\0");
+    let directory = u32::from_le_bytes(tiff[4..8].try_into().unwrap()) as usize;
+    let entry = tiff[directory + 2..]
+        .as_chunks_mut::<12>()
+        .0
+        .iter_mut()
+        .find(|entry| entry[..2] == STRIP_OFFSETS)
+        .expect("a TIFF says where its pixels are");
+    entry[8..].copy_from_slice(&0x7fff_ffff_u32.to_le_bytes());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tiff_becomes_a_png_first_with_the_tiff_kept_last_as_its_original() {
     let server = TestServer::start().await;
@@ -299,6 +314,105 @@ async fn a_tiff_becomes_a_png_first_with_the_tiff_kept_last_as_its_original() {
                 .is_none(),
             "{size:?}"
         );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_whose_conversion_fails_is_refused_by_itself() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let whole = tiff(&dir, "a.tiff", "rgb24");
+    let mut broken = tiff(&dir, "b.tiff", "gray");
+    undecodable(&mut broken);
+    for broken_first in [true, false] {
+        let mut files = vec![&broken, &whole];
+        if !broken_first {
+            files.reverse();
+        }
+        let mut uploads = Vec::new();
+        for file in files {
+            uploads.push(upload(&server, file, &[("filename", "a.tiff")]).await);
+        }
+        let mut events = server.events(None).await;
+        let reply = commit_body(&server, json!({"uploads": uploads})).await;
+        assert_eq!(reply.status, 201, "{reply:?}");
+        let id = reply.json()["item"].clone();
+        let pages = reply.json()["pages"].clone();
+        let (bad, good) = if broken_first { (0, 1) } else { (1, 0) };
+        let mut notices = Vec::new();
+        while notices.last() != Some(&json!("items_changed")) {
+            let event = events.data().await;
+            match event["type"].as_str().unwrap() {
+                "page_refused" => {
+                    assert_eq!(event["item"], id);
+                    assert_eq!(event["page"], pages[bad]);
+                    assert_eq!(event["reason"], "not_convertible");
+                    notices.push(event["type"].clone());
+                }
+                "items_changed" | "item_refused" => notices.push(event["type"].clone()),
+                _ => {}
+            }
+        }
+        assert_eq!(notices, ["page_refused", "items_changed"]);
+        let found = item(&server, id.as_str().unwrap()).await;
+        assert_eq!(found["processing"], false);
+        assert_eq!(found["page_count"], 1);
+        assert_eq!(found["pages"][0]["id"], pages[good]);
+        assert_eq!(found["pages"][0]["position"], 0);
+        assert_eq!(found["pages"][0]["versions"].as_array().unwrap().len(), 2);
+        let state = server
+            .get(&format!(
+                "/api/items/{}/pages/{}",
+                id.as_str().unwrap(),
+                pages[bad]
+            ))
+            .await;
+        assert_eq!(state.status, 410, "{state:?}");
+        assert_eq!(state.json()["code"], "not_convertible");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_added_outside_the_set_joins_converted_or_is_refused() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let id = server
+        .add_item(support::ItemSpec::default())
+        .await
+        .to_string();
+    let whole = tiff(&dir, "a.tiff", "rgb24");
+    let mut broken = tiff(&dir, "b.tiff", "gray");
+    undecodable(&mut broken);
+    let mut uploads = Vec::new();
+    for file in [&broken, &whole] {
+        uploads.push(upload(&server, file, &[("filename", "a.tiff")]).await);
+    }
+    let mut events = server.events(None).await;
+    let path = format!("/api/items/{id}/pages");
+    let body = json!({"uploads": uploads});
+    let reply = server.send(Method::POST, &path, body).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let pages = reply.json()["pages"].clone();
+    let mut notices = Vec::new();
+    while notices.len() < 2 {
+        let event = events.data().await;
+        if event["type"] != "job" {
+            notices.push(event);
+        }
+    }
+    assert_eq!(notices[0]["type"], "page_refused");
+    assert_eq!(notices[0]["page"], pages[0]);
+    assert_eq!(notices[0]["reason"], "not_convertible");
+    assert_eq!(notices[1]["type"], "items_changed");
+    let found = item(&server, &id).await;
+    assert_eq!(found["page_count"], 2);
+    let page = &found["pages"][1];
+    assert_eq!(page["id"], pages[1]);
+    assert_eq!(page["versions"][0]["media_type"], "image/png");
+    assert_eq!(page["versions"][1]["original"], true);
+    for size in Size::ALL {
+        let png = blob(&page["versions"][0]);
+        assert!(server.state().thumbnails.path(&png, size).is_some());
     }
 }
 

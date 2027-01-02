@@ -3,19 +3,21 @@
 //! (docs/design/server.md#derivatives).
 //!
 //! For a processing item it first judges each page's default version against the set
-//! ([`crate::formats`]): a file that is neither in it nor convertible, or that it cannot
-//! read, refuses the item, which is deleted with the blobs nothing else names and
-//! announced as refused; so does the probe's own failure for good. Otherwise
-//! the probe sets a version's kind, media type, width, height and duration, overriding
-//! what the commit guessed, and fills the item's content date, title, description, artist
-//! and rating where they are empty, from the first page's default version: a picture's,
+//! ([`crate::formats`]): a page whose file is neither in it nor convertible, or that it
+//! cannot read, is refused by itself, deleted with the blobs nothing else names and
+//! announced; the item is refused when no page is left, and when the probe itself fails for
+//! good and no page is pending. For the pages left the probe sets a version's kind, media
+//! type, width, height and duration, overriding what the commit guessed, and fills the item's content date, title, description, artist
+//! and rating where they are empty, from the first of those pages' default version: a picture's,
 //! an animation's or a video's from what [`crate::embedded`] reads, else from ffprobe's tags. A sound's album tag
 //! fills its album too. A new sound's embedded cover becomes the item's `cover`
 //! attachment, and a new file's keywords tag it with the tags the library has. It
 //! never touches the item's changed date or changed by: a probe is the library's own
 //! work, not an edit. It marks each judged default version outside the set as
 //! convertible, and the write that ends it enqueues a `convert` for each such page, or
-//! the item's `thumbnails` when there is none. It can run again to the same result.
+//! the item's `thumbnails` when there is none. A page added to an item that exists has a
+//! probe of its own, which judges it the same way and fills nothing of the item. It can run
+//! again to the same result.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -35,10 +37,10 @@ use crate::accounts::now;
 use crate::blobs::{Pin, Stored};
 use crate::convert;
 use crate::embedded::{self, Embedded};
-use crate::events::{ItemsChange, Notice, Refusal};
+use crate::events::{ItemsChange, Notice};
 use crate::fields;
 use crate::formats::{self, Judgement};
-use crate::items::refuse::RefusalReason;
+use crate::items::refuse::{RefusalReason, refuse_chain};
 use crate::items::{self, Actor};
 use crate::jobs::{self, Context, Failure, Job, Outcome};
 use crate::purge;
@@ -76,7 +78,7 @@ impl Default for Programs {
 
 /// The job: probe the files of one item. `time_zone` is the IANA name of the zone the
 /// uploading client is in, which a zoneless date is read in; UTC without one. `device` is
-/// the one that committed the item, which the notice that it is ready names.
+/// the one that committed the item or added the page, which the notices name.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Probe {
     pub item: ItemId,
@@ -84,48 +86,50 @@ pub struct Probe {
     pub time_zone: Option<String>,
     #[serde(default)]
     pub device: Option<i64>,
+    /// The page added to an item that exists, pending, which alone it reads and judges,
+    /// filling nothing of the item; `None` for the item's own pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
 }
 
 impl Job for Probe {
     const KIND: &'static str = "probe";
     const CONCURRENCY: usize = 2;
 
-    /// On failing for good, refuses the item if it is still processing: deletes it,
-    /// keeps its refusal as not convertible and answers the notice, enqueueing nothing;
-    /// its files are left to reconcile. Otherwise, as on success: enqueues a `convert`
-    /// for each page whose default version it found convertible, or else the item's
-    /// `thumbnails`, when it is still processing and has none queued or running; then
-    /// ends the job as one of those that make it ready.
+    /// On failing for good, refuses the page `added`, or the pages of its own of an item
+    /// still processing, the item too when it has no other: deletes them, keeps their
+    /// refusals as not convertible and answers the notices; their files are left to
+    /// reconcile. For the pages left: enqueues a `convert` for each whose default version it
+    /// found convertible, or else the `thumbnails`, when none is queued or running; then
+    /// settles the item.
     fn ended(
         &self,
         tx: &Transaction<'_>,
         outcome: Outcome,
-    ) -> Result<Option<Notice>, crate::db::Error> {
+    ) -> Result<Vec<Notice>, crate::db::Error> {
+        let mut notices = Vec::new();
         if outcome == Outcome::Failed
             && let Some(refused) =
-                items::refuse::refuse(tx, self.item, RefusalReason::NotConvertible)?
+                refuse_chain(tx, self.item, self.added, RefusalReason::NotConvertible)?
         {
-            return Ok(Some(Notice::Refused(Refusal {
-                item: self.item,
-                reason: RefusalReason::NotConvertible,
-                device: self.device,
-                hidden: refused.sensitive,
-            })));
+            notices = refused.notices(self.item, self.device);
         }
         // A page to convert first: the write that ends its last `convert` enqueues the
         // thumbnails, made of the conversion.
-        if !convert::enqueue_for(tx, self.item, self.device)?
-            && items::ready::awaits_thumbnails(tx, self.item)?
+        if !convert::enqueue_for(tx, self.item, self.device, self.added)?
+            && items::ready::awaits_thumbnails(tx, self.item, self.added)?
         {
             jobs::enqueue(
                 tx,
                 &MakeThumbnails {
                     item: self.item,
                     device: self.device,
+                    added: self.added,
                 },
             )?;
         }
-        Ok(items::ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
+        notices.extend(items::ready::settle(tx, self.item, self.device)?);
+        Ok(notices)
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
@@ -135,10 +139,22 @@ impl Job for Probe {
             .as_deref()
             .and_then(|name| TimeZone::get(name).ok())
             .unwrap_or(TimeZone::UTC);
-        let item = self.item;
-        let Some(found) = context
+        let (item, added) = (self.item, self.added);
+        let Some((found, pages)) = context
             .database()
-            .read(move |connection| items::find(connection, item, SEES_ALL))
+            .read(move |connection| {
+                let Some(mut found) = items::find(connection, item, SEES_ALL)? else {
+                    return Ok(None);
+                };
+                let pages = match added {
+                    None => std::mem::take(&mut found.pages),
+                    Some(page) => match items::find_page(connection, item, page)? {
+                        Some(page) => vec![page],
+                        None => return Ok(None),
+                    },
+                };
+                Ok::<_, crate::db::Error>(Some((found, pages)))
+            })
             .await?
         else {
             // Deleted since: nothing to probe.
@@ -147,38 +163,61 @@ impl Job for Probe {
 
         let mut updates = Vec::new();
         let mut meta = Meta::default();
-        let mut refused = None;
+        let mut refused: Vec<(i64, RefusalReason)> = Vec::new();
+        // The first failure worth retrying, of a page refused since this is the last attempt.
+        let mut failure = None;
         // The sound whose embedded cover is to be the item's, and the cover's stream.
         let mut covered: Option<(PathBuf, usize)> = None;
         let has_cover = found
             .attachments
             .iter()
             .any(|attachment| attachment.role == AttachmentRole::Cover);
-        'pages: for (index, page) in found.pages.iter().enumerate() {
+        'pages: for (index, page) in pages.iter().enumerate() {
+            // The first page not refused, whose file the item's fields and cover come from;
+            // an added page gives none.
+            let first = index == refused.len() && added.is_none();
             for version in &page.versions {
                 if context.is_stopping() {
                     return Err(Failure::stopped());
                 }
-                // A new item's default versions are judged against the set; a ready item
-                // is never refused.
-                let judged = found.processing && version.is_default;
+                // The default versions of a new item and of an added page are judged against
+                // the set; a ready item's own pages are never refused.
+                let judged = (found.processing || added.is_some()) && version.is_default;
                 let Some(path) = context.blobs().local_path(&version.blob) else {
                     if judged {
-                        refused = Some(RefusalReason::NotConvertible);
-                        break 'pages;
+                        refused.push((page.id, RefusalReason::NotConvertible));
+                        continue 'pages;
                     }
                     continue;
                 };
-                let Some(read) = read_file(context.programs().ffprobe, &path, &zone).await? else {
+                let read = match read_file(context.programs().ffprobe, &path, &zone).await {
+                    // Before the last attempt it ends the run: nothing is refused while a
+                    // page may yet be read. An added page is alone in its job, whose
+                    // failing refuses it.
+                    Err(error)
+                        if judged
+                            && added.is_none()
+                            && context.attempt() >= Self::MAX_ATTEMPTS
+                            && !error.is_permanent()
+                            && !error.is_stopped() =>
+                    {
+                        tracing::warn!("page {} of item {item} was not read: {error}", page.id);
+                        failure.get_or_insert(error);
+                        refused.push((page.id, RefusalReason::NotConvertible));
+                        continue 'pages;
+                    }
+                    read => read?,
+                };
+                let Some(read) = read else {
                     if judged {
-                        refused = Some(RefusalReason::NotMedia);
-                        break 'pages;
+                        refused.push((page.id, RefusalReason::NotMedia));
+                        continue 'pages;
                     }
                     continue;
                 };
                 if judged && read.judgement == Judgement::Neither {
-                    refused = Some(RefusalReason::NotMedia);
-                    break 'pages;
+                    refused.push((page.id, RefusalReason::NotMedia));
+                    continue 'pages;
                 }
                 let Some(kind) = read.facts.kind else {
                     continue;
@@ -200,7 +239,7 @@ impl Job for Probe {
                     duration_ms: read.facts.duration_ms,
                     convertible: judged.then_some(read.judgement == Judgement::Convertible),
                 });
-                if index == 0 && version.is_default {
+                if first && version.is_default {
                     if judged && kind == Kind::Audio && !has_cover {
                         covered = read.cover.map(|stream| (path, stream));
                     }
@@ -231,12 +270,21 @@ impl Job for Probe {
             }
         }
 
-        if let Some(reason) = refused {
+        // The stop may be what ended `ffprobe`.
+        if failure.is_some() && context.is_stopping() {
+            return Err(Failure::stopped());
+        }
+        if !refused.is_empty() {
+            let none_fine = refused.len() == pages.len();
             // A step, so that a job dropped at the stop deadline still removes the files
-            // of the rows it deleted and announces it.
-            return context
-                .step(refuse(context.clone(), item, reason, self.device))
-                .await;
+            // of the rows it deleted and announces it. It has let go of the store's
+            // `Removal` before the cover's `Pin` is taken.
+            context
+                .step(refuse(context.clone(), item, refused, self.device))
+                .await?;
+            if none_fine {
+                return failure.map_or(Ok(()), Err);
+            }
         }
 
         let cover = match covered {
@@ -261,8 +309,9 @@ impl Job for Probe {
                 .write(move |tx| apply(tx, item, &updates, &meta, cover.as_ref()))
                 .await?;
             drop(pin);
-            // A processing item is announced once, when it becomes ready.
-            if let Some(state) = changed.filter(|state| !state.processing) {
+            // A processing item is announced once, when it becomes ready, and an added page
+            // when it joins.
+            if let Some(state) = changed.filter(|state| !state.processing && added.is_none()) {
                 events.items_changed(ItemsChange {
                     items: vec![item],
                     many: false,
@@ -277,23 +326,24 @@ impl Job for Probe {
     }
 }
 
-/// Refuses a processing item whose file is neither in the set nor convertible, or that
-/// has no local file: deletes it in one write, with the `blobs` rows nothing else names,
-/// keeping its refusal for `reason`, then removes their files and thumbnails, holding the
-/// store's `Removal` from before the write until they are gone, and publishes
-/// `item_refused` naming `device`. A file that cannot be removed is logged and left to
+/// Refuses `pages` of a processing item, or a pending page of any, each for its reason:
+/// deletes them in one write,
+/// and the item when none is left, with the `blobs` rows nothing else names, keeping their
+/// refusals, then removes those blobs' files and thumbnails, holding the store's `Removal`
+/// from before the write until they are gone, and publishes a `page_refused` a page, or
+/// `item_refused` alone when the item went, naming `device`. A file that cannot be removed is logged and left to
 /// reconcile.
 async fn refuse(
     context: Context,
     item: ItemId,
-    reason: RefusalReason,
+    pages: Vec<(i64, RefusalReason)>,
     device: Option<i64>,
 ) -> Result<(), Failure> {
     // The gate before the database's writer, never after.
     let removal = context.blobs().removal().await;
     let refused = context
         .database()
-        .write(move |tx| items::refuse::refuse(tx, item, reason))
+        .write(move |tx| items::refuse::refuse_pages(tx, item, &pages))
         .await?;
     if let Some(refused) = &refused {
         purge::remove_files(
@@ -306,12 +356,9 @@ async fn refuse(
     }
     drop(removal);
     if let Some(refused) = refused {
-        context.events().item_refused(Refusal {
-            item,
-            reason,
-            device,
-            hidden: refused.sensitive,
-        });
+        for notice in refused.notices(item, device) {
+            context.events().notice(notice);
+        }
     }
     Ok(())
 }
@@ -2278,6 +2325,7 @@ mod tests {
             item,
             time_zone: None,
             device: Some(4),
+            added: None,
         }
         .run(context)
         .await
@@ -2310,6 +2358,271 @@ mod tests {
                 reason: RefusalReason::NotConvertible,
                 device: Some(4),
             }
+        );
+    }
+
+    /// A processing item whose pages' files are `files`, and an `ffprobe` that goes by what
+    /// a file holds: "stuck" ends it by a signal, "held" the same once the file `go` is
+    /// beside it, "text" is no media to it, and anything else is a PNG titled by what it
+    /// holds. It adds what each file it reads holds to the file `read` beside it.
+    #[cfg(unix)]
+    struct Judged {
+        scratch: crate::scratch::Scratch,
+        database: crate::db::Database,
+        item: ItemId,
+        pages: Vec<i64>,
+        programs: Programs,
+    }
+
+    #[cfg(unix)]
+    impl Judged {
+        async fn new(files: &[&str]) -> Judged {
+            use crate::blobs::BlobStore;
+            use crate::db::{self, Database};
+            use crate::items::{NewItem, NewVersion};
+
+            let scratch = crate::scratch::Scratch::new();
+            let database = Database::open(&scratch.path().join(db::FILE)).unwrap();
+            let blobs = BlobStore::open(scratch.path()).unwrap();
+            let mut pages = Vec::new();
+            for file in files {
+                let mut writer = blobs.writer().await.unwrap();
+                writer.write_all(file.as_bytes()).await.unwrap();
+                pages.push(NewVersion {
+                    blob: writer.finish().await.unwrap(),
+                    file_name: None,
+                    media_type: None,
+                    kind: Kind::Image,
+                });
+            }
+            let (item, pages) = database
+                .write(move |tx| {
+                    let new = NewItem {
+                        pages,
+                        attachments: vec![],
+                    };
+                    let item = items::create(tx, &new, 1).unwrap();
+                    Ok::<_, db::Error>((item, items::page_ids(tx, item)?))
+                })
+                .await
+                .unwrap();
+            let ffprobe = scripted(
+                &scratch,
+                "ffprobe",
+                r#"for file; do :; done
+held=$(cat "$file")
+beside=$(dirname "$0")
+echo "$held" >> "$beside/read"
+case $held in
+    stuck*) kill -9 $$ ;;
+    held*)
+        while [ ! -e "$beside/go" ]; do sleep 0.01; done
+        kill -9 $$ ;;
+    text*) exit 1 ;;
+esac
+echo '{"streams": [{"codec_type": "video", "codec_name": "png", "width": 2, "height": 1}],
+       "format": {"format_name": "png_pipe", "tags": {"title": "'$held'"}}}'"#,
+            );
+            Judged {
+                scratch,
+                database,
+                item,
+                pages,
+                programs: Programs {
+                    ffprobe: ffprobe.leak(),
+                    ..Programs::default()
+                },
+            }
+        }
+
+        /// Runs the probe at its `attempt`th attempt; how it ended and what it published.
+        async fn run(&self, attempt: u32) -> (Result<(), Failure>, Vec<hoard_api::ServerEvent>) {
+            self.run_until(attempt, std::future::pending()).await
+        }
+
+        /// As [`Judged::run`], the server stopping once `stopped` completes.
+        async fn run_until(
+            &self,
+            attempt: u32,
+            stopped: impl Future<Output = ()>,
+        ) -> (Result<(), Failure>, Vec<hoard_api::ServerEvent>) {
+            use crate::blobs::BlobStore;
+            use crate::events::{Events, Next};
+            use crate::thumbnails::Thumbnails;
+            use hoard_api::ServerEvent;
+
+            let hub = Events::new();
+            let mut stream = hub.subscribe(None);
+            let (context, _events, stop) = Context::for_test(
+                self.database.clone(),
+                BlobStore::open(self.scratch.path()).unwrap(),
+                Thumbnails::open(self.scratch.path()).unwrap(),
+                hub.clone(),
+            );
+            let probe = Probe {
+                item: self.item,
+                time_zone: None,
+                device: Some(4),
+                added: None,
+            }
+            .run(context.at_attempt(attempt, self.programs));
+            let stopping = async {
+                stopped.await;
+                stop.send(Some(std::time::Instant::now())).unwrap();
+                // `ffprobe` is ended only now that the server is stopping.
+                std::fs::write(self.scratch.path().join("go"), "").unwrap();
+                std::future::pending::<()>().await;
+            };
+            let ended = tokio::select! {
+                ended = probe => ended,
+                () = stopping => unreachable!("it never completes"),
+            };
+            // What it published is here already; a last one marks the end.
+            hub.tags_changed(None);
+            let mut published = Vec::new();
+            while let Some(Next::Event(next)) = stream.next().await {
+                if matches!(next.event, ServerEvent::TagsChanged { .. }) {
+                    break;
+                }
+                published.push(next.event);
+            }
+            (ended, published)
+        }
+
+        /// What the files `ffprobe` has read hold, in the order it read them.
+        fn read(&self) -> Vec<String> {
+            std::fs::read_to_string(self.scratch.path().join("read"))
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+
+        async fn found(&self) -> Option<items::Item> {
+            let item = self.item;
+            self.database
+                .read(move |connection| items::find(connection, item, SEES_ALL))
+                .await
+                .unwrap()
+        }
+
+        /// What became of each page the item was made with.
+        async fn states(&self) -> Vec<Result<hoard_api::PageState, RefusalReason>> {
+            let (item, pages) = (self.item, self.pages.clone());
+            self.database
+                .read(move |connection| {
+                    pages
+                        .iter()
+                        .map(|&page| {
+                            items::refuse::page_state(connection, item, page, SEES_ALL, true)
+                                .map(|state| state.expect("a page the item had"))
+                        })
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .await
+                .unwrap()
+        }
+
+        fn refusal(&self, page: usize, reason: RefusalReason) -> hoard_api::ServerEvent {
+            hoard_api::ServerEvent::PageRefused {
+                item: self.item,
+                page: self.pages[page],
+                reason,
+                device: Some(4),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_file_ffprobe_keeps_failing_on_is_refused_by_itself_at_the_last_attempt() {
+        use hoard_api::PageState;
+
+        let judged = Judged::new(&["text", "stuck", "Second", "Third"]).await;
+        // While the file may yet be read nothing is refused, the text included, and the
+        // files after it are not read for nothing.
+        let (ended, published) = judged.run(Probe::MAX_ATTEMPTS - 1).await;
+        let failure = ended.unwrap_err();
+        assert!(!failure.is_permanent(), "{failure}");
+        assert_eq!(published, []);
+        assert_eq!(judged.states().await, [Ok(PageState::Pending); 4]);
+        assert_eq!(judged.found().await.unwrap().title, None);
+        assert_eq!(judged.read(), ["text", "stuck"]);
+
+        let (ended, published) = judged.run(Probe::MAX_ATTEMPTS).await;
+        ended.unwrap();
+        assert_eq!(
+            published,
+            [
+                judged.refusal(0, RefusalReason::NotMedia),
+                judged.refusal(1, RefusalReason::NotConvertible),
+            ]
+        );
+        assert_eq!(
+            judged.states().await,
+            [
+                Err(RefusalReason::NotMedia),
+                Err(RefusalReason::NotConvertible),
+                Ok(PageState::Pending),
+                Ok(PageState::Pending),
+            ]
+        );
+        // The item is of the files that are fine, its title the first of them's.
+        let found = judged.found().await.unwrap();
+        assert_eq!(found.title.as_deref(), Some("Second"));
+        let pages: Vec<_> = found
+            .pages
+            .iter()
+            .map(|page| (page.id, page.position))
+            .collect();
+        assert_eq!(pages, [(judged.pages[2], 0), (judged.pages[3], 1)]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stop_that_ends_ffprobe_refuses_nothing_at_the_last_attempt() {
+        use crate::scratch::HANG;
+        use hoard_api::PageState;
+
+        let judged = Judged::new(&["First", "held"]).await;
+        let reading = async {
+            while judged.read().len() < 2 {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a poll: nothing announces that ffprobe has begun; HANG bounds it"
+                )]
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let run = judged.run_until(Probe::MAX_ATTEMPTS, reading);
+        let (ended, published) = tokio::time::timeout(HANG, run).await.unwrap();
+        let failure = ended.unwrap_err();
+        assert!(failure.is_stopped(), "{failure}");
+        assert_eq!(published, []);
+        assert_eq!(judged.states().await, [Ok(PageState::Pending); 2]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn with_no_page_fine_the_last_attempt_fails_and_each_page_keeps_its_own_reason() {
+        let judged = Judged::new(&["text", "stuck"]).await;
+        let (ended, published) = judged.run(Probe::MAX_ATTEMPTS).await;
+        ended.unwrap_err();
+        assert_eq!(
+            published,
+            [hoard_api::ServerEvent::ItemRefused {
+                item: judged.item,
+                reason: RefusalReason::NotMedia,
+                device: Some(4),
+            }]
+        );
+        assert!(judged.found().await.is_none());
+        assert_eq!(
+            judged.states().await,
+            [
+                Err(RefusalReason::NotMedia),
+                Err(RefusalReason::NotConvertible)
+            ]
         );
     }
 }

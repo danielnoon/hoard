@@ -105,7 +105,7 @@ async fn decode_with(
     let owned = path.to_owned();
     let read = tokio::task::spawn_blocking(move || read_picture(&owned))
         .await
-        .expect("decoding a picture does not panic");
+        .map_err(super::join_failure)?;
     if let Some(picture) = read {
         return Ok(Some(picture));
     }
@@ -122,7 +122,7 @@ async fn decode_with(
                 image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()
             })
             .await
-            .expect("decoding a picture does not panic");
+            .map_err(super::join_failure)?;
             return Ok(decoded);
         }
     }

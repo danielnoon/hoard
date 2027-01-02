@@ -186,17 +186,25 @@ fn it_says_when_it_upgrades_its_database_and_says_nothing_of_it_otherwise() {
     };
     assert_eq!(said(), [], "a new library");
 
-    // One version back, with what 0023 made taken out, so that it runs again.
+    // One version back, so that 0026 runs again, without the columns it adds.
     let database = rusqlite::Connection::open(library.join("hoard.db")).unwrap();
     let version: i64 = database
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 23,
+        version, 26,
         "a migration was added: take out here what it makes, and set this library back past it"
     );
-    database.execute_batch("DROP TABLE purge_items").unwrap();
-    database.pragma_update(None, "user_version", 22).unwrap();
+    database
+        .execute_batch(
+            "DROP INDEX pages_pending;
+             DROP INDEX pages_by_pending_by;
+             ALTER TABLE pages DROP COLUMN pending;
+             ALTER TABLE pages DROP COLUMN pending_by;
+             ALTER TABLE pages DROP COLUMN pending_device;",
+        )
+        .unwrap();
+    database.pragma_update(None, "user_version", 25).unwrap();
     drop(database);
 
     assert_eq!(said(), [Upgrade::Begins, Upgrade::Ends]);

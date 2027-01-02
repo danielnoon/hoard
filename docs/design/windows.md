@@ -4,9 +4,9 @@ Written in C# with WinUI 3, over C# bindings generated from `hoard-core`. For Wi
 on x64. It runs its own library, as the GNOME app does, and pairs with other libraries
 ([decision 0084](../decisions/0084-hoard-gets-a-windows-client.md)).
 
-**Nothing of the app is built.** What runs on Windows today is
-[the server](#the-server-on-windows), over [its pipe](#the-local-pipe), and the core, in
-CI. A throwaway program tried the player ([Video and audio](#video-and-audio)). The rest of
+**Nothing of the app that a person sees is built.** What runs on Windows today, in CI, is
+[the server](#the-server-on-windows), over [its pipe](#the-local-pipe), the core, and the
+app's [watching of its server](#starting-and-watching-the-server). A throwaway program tried the player ([Video and audio](#video-and-audio)). The rest of
 this file was written on 2026-12-23 from documentation, release pages and a reading of
 Hoard's code, and none of it has run on Windows. Each
 section says what the owner chose, what is **Proposed** (a starting point the owner has
@@ -67,8 +67,9 @@ secret store, and picture decoding (owner, 2027-01-02,
 [decision 0219](../decisions/0219-the-windows-apps-rust-is-built-before-its-bindings.md)).
 Until the spike has answered, the crate carries no UniFFI attribute and does not depend
 on `uniffi`. What it exports, and whether it exports at all, is laid over it then. It
-builds on Linux too, where the `check` job builds the whole workspace, empty there if
-need be, as `hoard-pipe` is.
+builds on Linux too, where the `check` job builds the whole workspace, and is empty there,
+as `hoard-pipe` is. The supervision is built
+([below](#starting-and-watching-the-server)).
 
 | Part | Language | Holds |
 |---|---|---|
@@ -88,11 +89,11 @@ The reasons for keeping that much in Rust:
   to the [HTTP contract](core.md#the-contract), and `HttpClient` and `ResponseBody` are
   async foreign traits, called at every chunk: the part of a third-party generator
   least worth leaning on. The listeners are foreign traits too, but plain ones.
-- Supervising the server is logic with tests. The GNOME app has it in Rust: its rules as
-  a state machine that knows nothing of GTK or processes (`supervisor.rs`), its process
-  and readiness probe written against GLib and Unix
-  ([gnome.md](gnome.md#starting-and-watching-the-server)). What the two apps can share is
-  for the slice to find.
+- Supervising the server is logic with tests, and the GNOME app has it in Rust. The two
+  share its rules, a state machine that knows nothing of an interface or processes, and
+  the keeping of the server's lines: the crate `hoard-supervisor`. The process and the
+  wait for its answer are each app's own, GLib and Unix there and Win32 here
+  ([gnome.md](gnome.md#starting-and-watching-the-server)).
 
 With this split the C# side never calls the server itself and holds no token.
 
@@ -260,6 +261,32 @@ the server's output kept for Copy details are the same. What differs on Windows:
 | SIGTERM to stop, a kill after 15 seconds | Windows has no SIGTERM for a child with no window. The server, started with `--stop-when-stdin-closes`, stops and drains when its standard input closes (owner, 2026-12-28); the app closes it to stop the server, and a crashed app closes it too |
 | `PR_SET_PDEATHSIG`, so a crashed app leaves no server | The same closed input, and no job object, which would cut the drain short (owner, 2027-01-02). A server that hangs just then keeps the library, and the next start says it is in use; a button that restarts it is issue #473 |
 | `ffmpeg` from the runtime, on the `PATH` | The bundled programs, beside `hoard-server.exe` ([below](#ffmpeg)) |
+
+`hoard-windows` has it as `BundledLibrary`: made with the program, the library's folder and
+a listener, it starts the server at once. It gives the library's state, the last 50 lines,
+why the last start failed where the app knows more than the server said, and the core's
+client of the server; it takes `try_again` and `quit`. How the core is made over that
+client, and what of this C# sees, are for the slices after `spike-windows-bindings`.
+
+- **One thread owns what changes** (`library.rs`): the rules, the present server and the
+  timers. Everyone else sends it messages over one channel, and those of a server's own
+  threads name the start that ran it: one of an earlier server than the present is
+  dropped. It calls the listener, which must not block, with each change of state, and
+  with `on_quit` once, last, when the server is gone.
+- **The process** (`process.rs`): `hoard-server.exe serve --library <dir> --local-only
+  --stop-when-stdin-closes`. One thread reads its standard error, cutting and keeping
+  lines as on GNOME, and another waits for its exit. The exit is reported once the last
+  lines are read, which a child of the server's that holds standard error open can delay by
+  one second at most; what such a child writes later is not kept.
+- **The answer** (`client.rs`): a thread for each server asks `server_info` over the
+  library's pipe every 100 ms until it is answered or the server has exited. Every
+  connection is checked to be the child's, so a server that is not is never sent a byte.
+- **The client** given to the core is one value for as long as the app runs. Behind it is a
+  client of the present server, made when that first answered, and none once its exit is
+  seen: a request then fails as one that could not connect. So the core never reaches
+  another server after a restart (on GNOME it can, issue #311).
+- **After a kill** at the deadline of quitting, the process is waited for, 5 seconds at
+  most, before `on_quit`.
 
 The server is started with a hidden console, not detached from one: detached, each
 `ffmpeg` it runs would open a console window. The stop is asked for by a flag because a
@@ -600,7 +627,7 @@ the GNOME app follows alongside Android's, in M4.
 |---|---|
 | How the core is made from C#, what `hoard-windows` exports, and whether every shape exported generates and runs | `spike-windows-bindings` |
 | Whether `ItemsView` holds 100,000 items, the cost of pictures decoded in Rust, how pixels reach the interface and what bounds the caches | `spike-windows-grid` |
-| Whether dav1d builds for MSVC; what the supervisor shares with the GNOME app's; whether CI's runner has a Credential Manager to test against | `windows-pictures`, `windows-supervisor`, `windows-token-store` |
+| Whether dav1d builds for MSVC; whether CI's runner has a Credential Manager to test against | `windows-pictures`, `windows-token-store` |
 | How the app asks whether a graphics card decodes AV1; that a damaged file's early end is told from a seek near the end; whether the player and the server share one FFmpeg, of the 8.1 series | The first slice that plays a video |
 | Whether the Store certifies the app; where a packaged app's files land; which firewall profiles; whether a running app is updated; how a CI build reaches a test machine | `spike-windows-package`; the firewall's profiles are then the owner's |
 | What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |

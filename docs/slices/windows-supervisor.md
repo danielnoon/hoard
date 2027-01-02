@@ -130,8 +130,9 @@ Owner, 2027-01-02, in windows.md, "Starting and watching the server":
 
 Approved by the owner, 2027-01-02.
 
-Step 1 is built: `hoard-supervisor`, used by the GNOME app.
+Every step is written: `hoard-supervisor`, `hoard-windows` with its tests, CI and the
+documents. Linux tests and the mingw type-check pass. The Windows tests have not run yet.
 
 ## Next step
 
-Step 2 of the plan: `crates/hoard-windows`.
+Run `hoard-windows`' tests in the Windows virtual machine or in CI's `windows` job.

@@ -313,11 +313,11 @@ jobs:
           fetch nasm "$NASM_URL" "$NASM_SHA256" -v
           fetch ffmpeg "$FFMPEG_URL" "$FFMPEG_SHA256" -version
       # Named one by one: the workspace has crates that are not built for Windows.
-      - run: cargo clippy -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server -p hoard-core --all-targets --locked -- -D warnings
+      - run: cargo clippy -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server -p hoard-core -p hoard-supervisor -p hoard-windows --all-targets --locked -- -D warnings
       # Not from bash, whose children can write whatever an access list says: tests of a
       # folder that cannot be written fail there (docs/design/tooling.md#windows).
       - shell: pwsh
-        run: cargo test -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server -p hoard-core --no-fail-fast --locked
+        run: cargo test -p hoard-pipe -p hoard-api -p hoard-query -p hoard-server -p hoard-core -p hoard-supervisor -p hoard-windows --no-fail-fast --locked
 
   # The crates the Flatpak build needs, from Cargo.lock: the same command a local build
   # runs first. Generated here, outside the container, so that job needs no Rust.

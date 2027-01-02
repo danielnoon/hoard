@@ -12,7 +12,9 @@ directly; the Android app calls it through generated Kotlin bindings.
 | `hoard-core` | Client core: API client, view-models, bindings surface |
 | `hoard-server` | The server |
 | `hoard-pipe` | The local endpoint on Windows, for the server and the core: a named pipe's name, listening, opening and checks ([windows.md](windows.md#the-local-pipe)). Empty on other systems |
+| `hoard-supervisor` | The rules by which the desktop apps start, restart and stop their bundled server, as a state machine, and the lines kept of what it writes ([gnome.md](gnome.md#starting-and-watching-the-server)) |
 | `hoard-gnome` | The GNOME app |
+| `hoard-windows` | The Windows app's Rust: the bundled server's supervision ([windows.md](windows.md#starting-and-watching-the-server)). Empty on other systems |
 | `hoard-import-wtag` | The wtag importer |
 | `hoard-uniffi-bindgen` | UniFFI's binding generator, built from the same UniFFI version as `hoard-core`; the Android build runs it |
 | `hoard-dev` | The developer command-line client: drives the core's API client against a server, over the local socket or as a paired device. Never shipped |

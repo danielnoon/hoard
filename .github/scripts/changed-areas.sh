@@ -16,14 +16,15 @@
 #                  of Rust inputs (android/app/build.gradle.kts) names the same crates.
 #
 #   gnome=true     the change can affect the GNOME app or its Flatpak: the app, the
-#                  crates it bundles or compiles (the server and what the core
-#                  depends on), the Flatpak's files, the strings catalog, xtask (the
+#                  crates it bundles or compiles (the server, the supervisor's rules
+#                  and what the core depends on), the Flatpak's files, the strings catalog, xtask (the
 #                  jobs run its commands), the workspace manifests, the VERSION file, the
 #                  toolchain pin, or CI itself.
 #
-#   windows=true   the change can affect the server or the core on Windows: the crates the
-#                  Windows job tests (the server, the core, the local pipe, and the API and
-#                  query crates they build on), the strings catalog the app will share, the
+#   windows=true   the change can affect the server, the core or the app's own Rust on
+#                  Windows: the crates the Windows job tests (the server, the core, the
+#                  local pipe, the API and query crates they build on, the supervisor's
+#                  rules and the Windows app's crate), the strings catalog the app will share, the
 #                  app's folder once it is there, the workspace manifests, the VERSION file,
 #                  the toolchain pin, the lints' settings (clippy.toml), the line endings
 #                  git writes (.gitattributes), or CI itself.
@@ -53,14 +54,15 @@ else
     case "$path" in
       crates/hoard-gnome/* | crates/hoard-server/* | crates/hoard-core/* | \
       crates/hoard-api/* | crates/hoard-query/* | crates/hoard-pipe/* | \
-      flatpak/* | strings/* | xtask/* | \
+      crates/hoard-supervisor/* | flatpak/* | strings/* | xtask/* | \
       Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | .cargo/* | .github/*)
         gnome=true
         ;;
     esac
     case "$path" in
       windows/* | crates/hoard-pipe/* | crates/hoard-server/* | crates/hoard-api/* | \
-      crates/hoard-query/* | crates/hoard-core/* | strings/* | \
+      crates/hoard-query/* | crates/hoard-core/* | crates/hoard-supervisor/* | \
+      crates/hoard-windows/* | strings/* | \
       Cargo.toml | Cargo.lock | VERSION | rust-toolchain.toml | \
       clippy.toml | .cargo/* | .gitattributes | .github/*)
         windows=true

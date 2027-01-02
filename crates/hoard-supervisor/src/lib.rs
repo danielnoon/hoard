@@ -1,10 +1,15 @@
-//! The bundled server's supervisor: a state machine with no GTK and no processes. The
-//! app feeds it what happened and does what it answers, so every rule is a unit test
-//! (docs/design/gnome.md, the bundled server's lifetime).
+//! The bundled server's supervisor, shared by the GNOME and the Windows app: a state
+//! machine with no interface and no processes. The app feeds it what happened and does what
+//! it answers, so every rule is a unit test (docs/design/gnome.md, the bundled server's
+//! lifetime). Beside it, the keeping of the lines the server writes.
 
 use std::time::Duration;
 
 use hoard_api::serve::ServeFailure;
+
+mod lines;
+
+pub use lines::{KEPT_LINES, Lines, Splitter};
 
 /// How long a start may take before the starting page is shown.
 pub const ONE_SECOND: Duration = Duration::from_secs(1);
@@ -47,7 +52,7 @@ pub enum LibraryState {
 pub enum Failure {
     /// A reason the server's exit status names.
     Serve(ServeFailure),
-    /// Anything else: another status, a signal, a program that would not run, a core
+    /// Anything else: another status, a kill, a program that would not run, a core
     /// that could not be made.
     Other,
 }
@@ -59,11 +64,12 @@ pub enum Event {
     Spawned,
     /// It could not be run.
     SpawnFailed,
-    /// The server of `generation` answered, and the core is made.
+    /// The server of `generation` answered, and the core is made. An app that makes its core
+    /// elsewhere reports this once the server has answered.
     CoreMade { generation: u64 },
     /// The server of `generation` answered, but the core could not be made.
     CoreFailed { generation: u64 },
-    /// The server exited, with its status if it was not killed by a signal, after
+    /// The server exited, with its status if it has one (a signal leaves none), after
     /// running for `ran_for`.
     Exited {
         code: Option<i32>,
@@ -95,12 +101,12 @@ pub enum Action {
     /// Run a server, then report [`Event::Spawned`] or [`Event::SpawnFailed`].
     Spawn { generation: u64 },
     /// Wait for the server of `generation` to answer and make the core, unless it is
-    /// made already; report [`Event::CoreMade`] or [`Event::CoreFailed`]. Give up
-    /// without a report once that server has exited.
+    /// made already or the app makes it elsewhere; report [`Event::CoreMade`] or
+    /// [`Event::CoreFailed`]. Give up without a report once that server has exited.
     MakeCore { generation: u64 },
     /// Keep for Copy Details that the server was not ready in time.
     NoAnswer,
-    /// Send the server SIGTERM.
+    /// Tell the server to stop: SIGTERM, or on Windows closing its standard input.
     Terminate,
     /// Kill the server.
     Kill,
@@ -108,7 +114,7 @@ pub enum Action {
     After(Duration, Event),
     /// Quit the app.
     Exit,
-    /// Draw this state.
+    /// Show this state.
     Draw(LibraryState),
 }
 

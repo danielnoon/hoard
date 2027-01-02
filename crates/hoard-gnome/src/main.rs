@@ -4,13 +4,13 @@ use std::ops::ControlFlow;
 
 use adw::prelude::*;
 
+// The bundled server's supervisor, as `crate::supervisor`.
+use hoard_supervisor as supervisor;
+
 use profile::Profile;
 
 /// The app: the supervisor driven on the main loop, the core made over the socket.
 mod application;
-
-/// The bundled server's supervisor.
-mod supervisor;
 
 /// The rules of background running.
 mod background;

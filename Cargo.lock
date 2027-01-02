@@ -1349,6 +1349,7 @@ dependencies = [
  "gtk4",
  "hoard-api",
  "hoard-core",
+ "hoard-supervisor",
  "libadwaita",
  "libglycin-gtk4-rebind",
  "libglycin-rebind",
@@ -1415,10 +1416,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "hoard-supervisor"
+version = "0.0.0"
+dependencies = [
+ "hoard-api",
+]
+
+[[package]]
 name = "hoard-uniffi-bindgen"
 version = "0.0.0"
 dependencies = [
  "uniffi",
+]
+
+[[package]]
+name = "hoard-windows"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "hoard-api",
+ "hoard-core",
+ "hoard-pipe",
+ "hoard-supervisor",
+ "tokio",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

@@ -1,0 +1,27 @@
+[package]
+name = "hoard-windows"
+description = "What the Windows app needs that is not interface: the bundled server's supervision, the secret store. Empty on other systems."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Everything under `cfg(windows)`, as the code is.
+[target.'cfg(windows)'.dependencies]
+# For implementing the core's `HttpClient`.
+async-trait = "0.1.92"
+hoard-api.workspace = true
+# `reqwest` turns on the I/O driver of the core's runtime, which the pipe needs too.
+hoard-core = { path = "../hoard-core", features = ["reqwest", "local-pipe"] }
+hoard-pipe.workspace = true
+hoard-supervisor.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+hoard-core = { path = "../hoard-core", features = ["reqwest", "local-pipe", "http-testing"] }
+tokio = { version = "1.54.1", features = ["io-util", "time"] }

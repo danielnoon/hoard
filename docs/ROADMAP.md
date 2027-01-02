@@ -837,7 +837,7 @@ Each track's first slice makes the crate if `main` has none, and adds its tests 
 `windows` job; the crate builds on Linux too, empty there if need be. Each slice asks
 the owner about the dependencies it adds.
 
-- [ ] `windows-supervisor` (large; after `core-on-windows`): `hoard-windows` starts `hoard-server.exe` as its
+- [x] `windows-supervisor` (large; after `core-on-windows`): `hoard-windows` starts `hoard-server.exe` as its
   child and watches it, as
   [windows.md](design/windows.md#starting-and-watching-the-server) says: a hidden
   console, ready when the pipe answers, the restart limit, the exit codes, the last
@@ -846,7 +846,7 @@ the owner about the dependencies it adds.
   new one for a server it starts again. Its tests run the real server in the `windows`
   job. Its plan settles what it shares with the GNOME app's `supervisor.rs`. Large for
   a process's lifetime under concurrency and the check of whose pipe was reached.
-- [ ] `windows-token-store` (large; after `windows-supervisor`): the core's
+- [x] `windows-token-store` (large; after `windows-supervisor`): the core's
   `SecretStore` over Windows Credential Manager, one generic credential per paired
   library, kept on that PC only
   ([windows.md](design/windows.md#tokens),

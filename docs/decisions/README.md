@@ -261,3 +261,4 @@ What this makes easy, what it makes hard, what must be watched.
 | [0217](0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md) | The details of a selection name the tags only some items carry | Accepted |
 | [0218](0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md) | The Windows spikes generate C# from the generator's unreleased upgrade | Accepted |
 | [0219](0219-the-windows-apps-rust-is-built-before-its-bindings.md) | The Windows app's Rust is built before its bindings | Accepted |
+| [0220](0220-the-desktop-apps-share-their-supervisors-rules.md) | The desktop apps share their supervisor's rules, and no job object ends the server | Accepted |

@@ -32,6 +32,7 @@ gstreamer-play = { version = "0.25.0", features = ["v1_26"] }
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_24"] }
 hoard-api.workspace = true
 hoard-core = { path = "../hoard-core", features = ["reqwest"] }
+hoard-supervisor.workspace = true
 # The add-a-device link as a QR code, drawn with cairo.
 qrcode = { version = "0.15.0", default-features = false }
 # The bundled server's parent-death signal (docs/design/gnome.md).

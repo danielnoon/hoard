@@ -162,7 +162,8 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   `server.sock` in the library. The server program is `hoard-server` beside the app's
   own executable: `/app/bin` in the Flatpak, `target/<profile>` under cargo, so
   `cargo run -p hoard-gnome` needs `cargo build -p hoard-server` first.
-- **The process** (`server_process.rs`). A `gio::Subprocess` running `hoard-server serve
+- **The process** (`server_process.rs`; the splitting and keeping of lines are
+  `hoard-supervisor`'s, shared with the Windows app). A `gio::Subprocess` running `hoard-server serve
   --library <dir> --local-only`, with standard error piped. A child setup sets
   `PR_SET_PDEATHSIG` to SIGTERM (rustix), so the server stops if the app dies, even by
   SIGKILL; the main thread spawns it, which is the thread the signal follows. A line
@@ -177,7 +178,9 @@ take is forgotten, unless another was given meanwhile, so that the next change t
   (64 KiB at most, a pipe's capacity), with its status (none when a signal killed it) and
   how long it ran: a child of the server's that holds standard error open is not waited
   for.
-- **The supervisor** (`supervisor.rs`). A state machine with no GTK and no processes:
+- **The supervisor** (the crate `hoard-supervisor`, shared with the
+  [Windows app](windows.md#starting-and-watching-the-server)). A state machine with no GTK
+  and no processes:
   the app feeds it what happened and does what it answers. Its states are what the
   window draws: starting (the page shown once a second has passed), ready, could not
   start (with the reason), stopped, quitting. Its rules:

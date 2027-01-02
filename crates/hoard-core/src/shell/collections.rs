@@ -151,11 +151,15 @@ pub(crate) async fn move_many(
 
 impl ShellModel {
     /// Sends a command on the library, in its turn among the others.
-    async fn in_turn<T: Send + 'static>(
+    pub(super) async fn in_turn<T, E>(
         &self,
         library: Library,
-        work: impl Future<Output = Result<T, CollectionError>> + Send + 'static,
-    ) -> Result<T, CollectionError> {
+        work: impl Future<Output = Result<T, E>> + Send + 'static,
+    ) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: From<StateError> + Send + 'static,
+    {
         let states = &self.inner.shared.states;
         answer_of(states.take_over(&self.inner.core, library, work)).await
     }

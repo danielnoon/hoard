@@ -306,11 +306,10 @@ Built from `design-gnome-tags`
   a tag 100,000 items carry. Large for one write that moves pairs, names and children
   and keeps the one namespace of names whole. Issue #67 closed with the design;
   this builds it.
-- [ ] `vm-tag-lists` (medium; after `manage-tags`): the lists of tags read whole
-  and the search of tags ([core.md](design/core.md#tags)), the tag manager in the
-  shell's history, and the abilities `manage_tags` and `arrange_collections`; `hoard-dev
-  tags --text`.
-- [ ] `vm-tag-commands` (medium; after `vm-tag-lists` and `merge-tags`): a tag's
+- [x] `vm-tag-lists` (medium; after `manage-tags`): the lists of tags read whole
+  and the search of tags ([core.md](design/core.md#tags)), and the abilities
+  `manage_tags` and `arrange_collections`; `hoard-dev tags --text`.
+- [x] `vm-tag-commands` (medium; after `vm-tag-lists` and `merge-tags`): a tag's
   commands with their errors and the undo of a move; their commands in the developer
   client.
 - [ ] `gnome-tag-manager` (large; after `vm-tag-lists` and `gnome-collections-page`): the

@@ -29,7 +29,7 @@ class AboutTest {
 
     private fun shell(library: String?, name: String, version: String?) = ShellState(
         library = library, name = name, userName = "ann", serverVersion = version, role = null,
-        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false, triage = false, deleteForGood = false),
+        abilities = Abilities(add = false, makeCollection = false, seeTrash = false, administer = false, edit = false, makeTags = false, triage = false, deleteForGood = false, manageTags = false, arrangeCollections = false),
         sensitiveGranted = false, showsSensitive = false,
         inboxCount = null, collections = null, connection = ShellConnection.Connecting, emptying = TrashEmptying.No,
     )

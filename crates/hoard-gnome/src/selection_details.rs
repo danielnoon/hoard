@@ -4,7 +4,7 @@
 //! It is one widget, which the window moves between the end pane beside the grid and the
 //! sheet over it. What it shows comes from [`body`], without GTK.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use std::time::Duration;
 use adw::prelude::*;
 use gtk::glib;
 use hoard_api::SELECTION_IDS;
-use hoard_core::grid::{PathStep, SelectionSize, SelectionState, SelectionSummaryState};
+use hoard_core::grid::{GridModel, PathStep, SelectionSize, SelectionState, SelectionSummaryState};
 use hoard_core::query::QueryEditor;
 use hoard_core::shell::Place;
 use hoard_core::upload_queue::TagToAdd;
@@ -22,6 +22,7 @@ use hoard_core::viewer::DetailsTag;
 use crate::item_states::Run;
 use crate::strings;
 use crate::tag_entry::{DetailsEvents, TagEntry};
+use crate::viewer::editing::{self, EscapeState, EscapeStep};
 
 /// The wait for the summary after which a spinner shows.
 const SPINNER_AFTER: Duration = Duration::from_secs(1);
@@ -89,42 +90,118 @@ pub fn shows(selecting: bool, may_edit: bool, run: Run, on: bool) -> bool {
     on && offered(selecting, may_edit, run)
 }
 
-/// The tags whose chips were taken off, and stay away while an older summary shows.
-#[derive(Debug, Default)]
-pub struct Removed {
-    /// The selection they were taken off.
-    version: u64,
-    ids: HashSet<i64>,
+/// The selection the pane shows: the grid's, since each grid counts the versions of its
+/// selections from 0, and the version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Of {
+    pub grid: usize,
+    pub version: u64,
 }
 
-impl Removed {
-    /// The chips of `tags`, what the selection of `version` is known to share. A tag that
-    /// is no more among them is forgotten, and all are for another selection; `read` is
-    /// false while the summary is being read, and forgets nothing.
-    pub fn filter(&mut self, version: u64, tags: Vec<DetailsTag>, read: bool) -> Vec<DetailsTag> {
-        if self.version != version {
-            self.version = version;
-            self.ids.clear();
+impl Of {
+    pub fn new(grid: &Arc<GridModel>, version: u64) -> Of {
+        Of {
+            grid: Arc::as_ptr(grid) as usize,
+            version,
         }
+    }
+}
+
+/// The wait for the summary, after which the spinner shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wait {
+    #[default]
+    Off,
+    Running,
+    Over,
+}
+
+/// What the pane keeps from one state of the selection to the next, without GTK.
+#[derive(Debug, Default)]
+pub struct Kept {
+    /// The selection shown last; `None` out of the mode.
+    of: Option<Of>,
+    /// The tags whose chips were taken off, and stay away while an older summary shows.
+    hidden: HashSet<i64>,
+    wait: Wait,
+}
+
+impl Kept {
+    /// The selection of `of` is shown now.
+    pub fn show(&mut self, of: Of) {
+        if self.of.replace(of) != Some(of) {
+            self.hidden.clear();
+        }
+    }
+
+    /// The chips of `tags`, what the selection is known to share. A hidden tag that is no
+    /// more among them is forgotten; `read` is false while the summary is being read, and
+    /// forgets nothing.
+    pub fn chips(&mut self, tags: Vec<DetailsTag>, read: bool) -> Vec<DetailsTag> {
         if read {
-            self.ids.retain(|id| tags.iter().any(|tag| tag.id == *id));
+            self.hidden
+                .retain(|id| tags.iter().any(|tag| tag.id == *id));
         }
         tags.into_iter()
-            .filter(|tag| !self.ids.contains(&tag.id))
+            .filter(|tag| !self.hidden.contains(&tag.id))
             .collect()
     }
 
-    /// Takes the chip of tag `id` off the selection of `version`, if it is the one shown.
-    pub fn hide(&mut self, version: u64, id: i64) {
-        if self.version == version {
-            self.ids.insert(id);
+    /// Takes the chip of tag `id` off the selection of `of`, if it is the one shown.
+    pub fn hide(&mut self, of: Of, id: i64) {
+        if self.of == Some(of) {
+            self.hidden.insert(id);
         }
     }
 
-    /// Brings the chip back.
-    pub fn unhide(&mut self, id: i64) {
-        self.ids.remove(&id);
+    /// Brings the chip back, if the selection of `of` is still the one shown.
+    pub fn unhide(&mut self, of: Of, id: i64) {
+        if self.of == Some(of) {
+            self.hidden.remove(&id);
+        }
     }
+
+    /// The mode ended. Whether there was one shown, whose entries then empty.
+    pub fn end(&mut self) -> bool {
+        self.hidden.clear();
+        self.of.take().is_some()
+    }
+
+    /// The wait after a state whose summary is `reading` or not.
+    pub fn reading(&mut self, reading: bool) -> Wait {
+        self.wait = match (reading, self.wait) {
+            (false, _) => Wait::Off,
+            (true, Wait::Off) => Wait::Running,
+            (true, wait) => wait,
+        };
+        self.wait
+    }
+
+    /// The wait has ended.
+    pub fn waited(&mut self) {
+        self.wait = Wait::Over;
+    }
+
+    /// The pane is no longer there.
+    pub fn went(&mut self) {
+        self.wait = Wait::Off;
+    }
+}
+
+/// Escape's step in the details of a selection, where `tag_text` is whether the focus is
+/// in a tag entry that holds text not entered. The entry closes its own suggestions first.
+pub fn escape_step(tag_text: bool) -> EscapeStep {
+    editing::escape_step(EscapeState {
+        tag_text,
+        ..EscapeState::default()
+    })
+}
+
+/// Whether F9, and whether Ctrl+T, are on: `library` is that no viewer is open, `offered`
+/// that there are details of a selection to show, `collapsed` that the sidebar is over the
+/// content, which F9 shows otherwise.
+pub fn keys(library: bool, offered: bool, collapsed: bool) -> (bool, bool) {
+    (library && (offered || collapsed), library && offered)
 }
 
 /// What the pane asks of the window.
@@ -134,6 +211,11 @@ pub struct PaneEvents {
     pub add: Box<dyn Fn(TagToAdd, String, bool)>,
     /// A chip's × was pressed, or a tag entered in Remove a Tag: its id and name.
     pub remove: Box<dyn Fn(i64, String)>,
+    /// Whether an edit can be made now: the selection can be named, which everything in a
+    /// collection whose kind is not read yet cannot.
+    pub named: Box<dyn Fn() -> bool>,
+    /// The tag called so, entered in Remove a Tag, could not be looked up.
+    pub unknown: Box<dyn Fn(String)>,
     /// Try Again was pressed.
     pub retry: Box<dyn Fn()>,
     /// A chip's name was pressed: go to that tag as a place, whose name and path these are.
@@ -150,12 +232,11 @@ pub struct SelectionDetails {
     entry: TagEntry,
     remove: TagEntry,
     retry: gtk::Button,
-    removed: RefCell<Removed>,
+    kept: RefCell<Kept>,
     /// The selection shown last, to show again when a chip goes or comes back.
-    selection: RefCell<Option<SelectionState>>,
-    /// The spinner's wait, and whether it has ended.
-    wait: RefCell<Option<glib::SourceId>>,
-    waited: Cell<bool>,
+    selection: RefCell<Option<(Of, SelectionState)>>,
+    /// Ends the spinner's wait.
+    timer: RefCell<Option<glib::SourceId>>,
 }
 
 impl SelectionDetails {
@@ -195,7 +276,15 @@ impl SelectionDetails {
                 let events = events.clone();
                 move |id, name| (events.remove)(id, name)
             }),
+            Box::new({
+                let events = events.clone();
+                move |name| (events.unknown)(name)
+            }),
         );
+        for entry in [&entry, &remove] {
+            let events = events.clone();
+            entry.set_named(Box::new(move || (events.named)()));
+        }
 
         let count = gtk::Label::builder()
             .css_classes(["dim-label"])
@@ -232,14 +321,6 @@ impl SelectionDetails {
             .build();
         sections.append(&line);
         sections.append(&tags);
-        let scrolled = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            // A sheet is as tall as what is in it, up to what the window leaves.
-            .propagate_natural_height(true)
-            .child(&sections)
-            .build();
-
         let retry = gtk::Button::builder()
             .label(strings::try_again())
             .css_classes(["pill"])
@@ -251,7 +332,7 @@ impl SelectionDetails {
         });
 
         let stack = gtk::Stack::builder().vhomogeneous(false).build();
-        stack.add_named(&scrolled, Some(SECTIONS));
+        stack.add_named(&sections, Some(SECTIONS));
         stack.add_named(
             &status_page(
                 strings::no_items_selected(),
@@ -268,7 +349,16 @@ impl SelectionDetails {
         failed.set_child(Some(&retry));
         stack.add_named(&failed, Some(FAILED));
 
-        let root = adw::ToolbarView::builder().content(&stack).build();
+        // One scrolled window for every page, so that a sheet's limit holds on each.
+        let scrolled = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            // A sheet is as tall as what is in it, up to what the window leaves.
+            .propagate_natural_height(true)
+            .child(&stack)
+            .build();
+
+        let root = adw::ToolbarView::builder().content(&scrolled).build();
         root.add_top_bar(&header);
         Rc::new(SelectionDetails {
             root,
@@ -280,10 +370,9 @@ impl SelectionDetails {
             entry,
             remove,
             retry,
-            removed: RefCell::default(),
+            kept: RefCell::default(),
             selection: RefCell::new(None),
-            wait: RefCell::new(None),
-            waited: Cell::new(false),
+            timer: RefCell::new(None),
         })
     }
 
@@ -295,7 +384,7 @@ impl SelectionDetails {
         &self.header
     }
 
-    /// The most height the sections ask for, which is what a sheet is: they scroll past
+    /// The most height the pages ask for, which is what a sheet is: they scroll past
     /// it. `None` for the pane beside the grid, which has all the height.
     pub fn set_max_height(&self, height: Option<i32>) {
         self.scrolled.set_max_content_height(height.unwrap_or(-1));
@@ -305,9 +394,10 @@ impl SelectionDetails {
         self.entry.set_may_make(may_make);
     }
 
-    /// Shows what `selection` is.
-    pub fn show(self: &Rc<Self>, selection: &SelectionState) {
-        *self.selection.borrow_mut() = Some(selection.clone());
+    /// Shows what `selection`, the one of `of`, is.
+    pub fn show(self: &Rc<Self>, of: Of, selection: &SelectionState) {
+        *self.selection.borrow_mut() = Some((of, selection.clone()));
+        self.kept.borrow_mut().show(of);
         let body = body(selection);
         let reading = matches!(body, Body::Sections { reading: true, .. });
         self.wait_for(reading);
@@ -320,10 +410,7 @@ impl SelectionDetails {
             }
             Body::Sections { count, tags, .. } => {
                 self.count.set_label(&strings::selection_count(*count));
-                let tags =
-                    self.removed
-                        .borrow_mut()
-                        .filter(selection.version, tags.clone(), !reading);
+                let tags = self.kept.borrow_mut().chips(tags.clone(), !reading);
                 self.entry.update(Some(SELECTION.to_owned()), &tags);
                 SECTIONS
             }
@@ -334,39 +421,67 @@ impl SelectionDetails {
         self.stack.set_visible_child_name(page);
     }
 
-    /// Takes the chip of tag `id` off the selection of `version`, or with `hidden` false
+    /// Takes the chip of tag `id` off the selection of `of`, or with `hidden` false
     /// brings it back.
-    pub fn set_chip_hidden(self: &Rc<Self>, version: u64, id: i64, hidden: bool) {
+    pub fn set_chip_hidden(self: &Rc<Self>, of: Of, id: i64, hidden: bool) {
         if hidden {
-            self.removed.borrow_mut().hide(version, id);
+            self.kept.borrow_mut().hide(of, id);
         } else {
-            self.removed.borrow_mut().unhide(id);
+            self.kept.borrow_mut().unhide(of, id);
         }
         let selection = self.selection.borrow().clone();
-        if let Some(selection) = selection {
-            self.show(&selection);
+        if let Some((of, selection)) = selection {
+            self.show(of, &selection);
         }
     }
 
-    /// Starts the spinner's wait while the summary is `reading`, and ends it once it is not.
+    /// The mode ended: both entries empty, since a part of a name must never become a tag
+    /// by itself, and nothing is kept for another.
+    pub fn end(&self) {
+        if self.kept.borrow_mut().end() {
+            self.selection.take();
+            self.entry.empty_text();
+            self.remove.empty_text();
+        }
+    }
+
+    /// The pane is no longer there.
+    pub fn went(&self) {
+        self.kept.borrow_mut().went();
+        self.stop_timer();
+        self.spinner.set_visible(false);
+    }
+
+    fn stop_timer(&self) {
+        if let Some(timer) = self.timer.borrow_mut().take() {
+            timer.remove();
+        }
+    }
+
+    /// Runs the spinner's wait while the summary is `reading`.
     fn wait_for(self: &Rc<Self>, reading: bool) {
-        if !reading {
-            if let Some(timer) = self.wait.borrow_mut().take() {
-                timer.remove();
-            }
-            self.waited.set(false);
-        } else if !self.waited.get() && self.wait.borrow().is_none() {
+        let wait = self.kept.borrow_mut().reading(reading);
+        if wait != Wait::Running {
+            self.stop_timer();
+        } else if self.timer.borrow().is_none() {
             let pane = Rc::downgrade(self);
             let timer = glib::timeout_add_local_once(SPINNER_AFTER, move || {
                 if let Some(pane) = pane.upgrade() {
-                    pane.wait.borrow_mut().take();
-                    pane.waited.set(true);
+                    pane.timer.borrow_mut().take();
+                    pane.kept.borrow_mut().waited();
                     pane.spinner.set_visible(true);
                 }
             });
-            *self.wait.borrow_mut() = Some(timer);
+            *self.timer.borrow_mut() = Some(timer);
         }
-        self.spinner.set_visible(reading && self.waited.get());
+        self.spinner.set_visible(wait == Wait::Over);
+    }
+
+    /// The tag entry that has the focus and holds text not entered.
+    pub fn typed_entry(&self) -> Option<&TagEntry> {
+        [&self.entry, &self.remove]
+            .into_iter()
+            .find(|entry| entry.has_typed_text())
     }
 
     /// Puts the focus in the tag entry; whether there is one to take it.
@@ -486,36 +601,116 @@ mod tests {
         assert!(!offered(true, true, Run::Trash));
     }
 
-    #[test]
-    fn a_chip_taken_off_stays_away_while_an_older_summary_shows() {
-        let mut removed = Removed::default();
-        let tags = || vec![tag(1), tag(2)];
-        assert_eq!(removed.filter(1, tags(), true), tags());
-        removed.hide(1, 1);
-        assert_eq!(removed.filter(1, tags(), true), [tag(2)]);
-        assert_eq!(removed.filter(1, tags(), true), [tag(2)]);
-        // A failure, or an Undo: it is back.
-        removed.unhide(1);
-        assert_eq!(removed.filter(1, tags(), true), tags());
-        // Once a summary lacks it, one with it again, another device's, shows it.
-        removed.hide(1, 1);
-        removed.filter(1, vec![tag(2)], true);
-        assert_eq!(removed.filter(1, tags(), true), tags());
-        // A read that is not yet answered forgets nothing.
-        removed.hide(1, 1);
-        removed.filter(1, Vec::new(), false);
-        assert_eq!(removed.filter(1, tags(), true), [tag(2)]);
-        // Another selection's chips are its own, and a hide for the one before is none.
-        assert_eq!(removed.filter(2, tags(), true), tags());
-        removed.hide(1, 2);
-        assert_eq!(removed.filter(2, tags(), true), tags());
+    const FIRST: Of = Of {
+        grid: 1,
+        version: 1,
+    };
+
+    fn tags(ids: &[i64]) -> Vec<DetailsTag> {
+        ids.iter().map(|&id| tag(id)).collect()
+    }
+
+    fn shown(of: Of) -> Kept {
+        let mut kept = Kept::default();
+        kept.show(of);
+        kept
     }
 
     #[test]
-    fn a_read_and_a_change_of_the_selection_keep_the_text_typed() {
-        // The tag entry empties its text for another item, and the selection is one.
+    fn a_chip_taken_off_stays_away_while_an_older_summary_shows() {
+        let mut kept = shown(FIRST);
+        let both = || tags(&[1, 2]);
+        kept.hide(FIRST, 1);
+        assert_eq!(kept.chips(both(), true), tags(&[2]));
+        assert_eq!(kept.chips(both(), true), tags(&[2]));
+        // A failure, an Undo or an add of it: it is back.
+        kept.unhide(FIRST, 1);
+        assert_eq!(kept.chips(both(), true), both());
+        // Once a summary lacks it, one with it again, another device's, shows it.
+        kept.hide(FIRST, 1);
+        kept.chips(tags(&[2]), true);
+        assert_eq!(kept.chips(both(), true), both());
+        // A read that is not yet answered forgets nothing.
+        kept.hide(FIRST, 1);
+        kept.chips(Vec::new(), false);
+        assert_eq!(kept.chips(both(), true), tags(&[2]));
+    }
+
+    #[test]
+    fn hidden_chips_are_of_one_selection_of_one_grid() {
+        let next = Of {
+            version: 2,
+            ..FIRST
+        };
+        let other_grid = Of { grid: 2, ..FIRST };
+        for now in [next, other_grid] {
+            let mut kept = shown(FIRST);
+            kept.hide(FIRST, 1);
+            kept.show(now);
+            assert_eq!(kept.chips(tags(&[1]), true), tags(&[1]));
+            // A Try Again for the selection before takes no chip off this one.
+            kept.hide(FIRST, 1);
+            assert_eq!(kept.chips(tags(&[1]), true), tags(&[1]));
+            // Nor does its late failure bring back one of this selection's own.
+            kept.hide(now, 1);
+            kept.unhide(FIRST, 1);
+            assert_eq!(kept.chips(tags(&[1]), true), tags(&[]));
+        }
+    }
+
+    #[test]
+    fn only_the_modes_end_empties_the_entries_and_a_change_of_selection_the_chips() {
+        let mut kept = shown(FIRST);
+        assert_eq!(kept.chips(tags(&[1]), true), tags(&[1]));
+        kept.hide(FIRST, 1);
+        // The selection changes: the chips go with the summary, and the text stays, the
+        // entry's item being one name for any selection.
+        kept.show(Of {
+            version: 2,
+            ..FIRST
+        });
+        assert_eq!(kept.chips(Vec::new(), false), tags(&[]));
         let mut target = crate::tag_entry::Target::default();
         assert!(!target.set(Some(SELECTION.to_owned())));
         assert!(!target.set(Some(SELECTION.to_owned())));
+        assert!(kept.end(), "the entries empty");
+        assert!(!kept.end(), "once");
+        // Nothing is hidden for the mode after, of the same grid and version.
+        let mut kept = shown(FIRST);
+        kept.hide(FIRST, 1);
+        kept.end();
+        kept.show(FIRST);
+        assert_eq!(kept.chips(tags(&[1]), true), tags(&[1]));
+    }
+
+    #[test]
+    fn the_spinners_wait_starts_again_after_the_pane_went() {
+        let mut kept = Kept::default();
+        assert_eq!(kept.reading(true), Wait::Running);
+        kept.waited();
+        assert_eq!(kept.reading(true), Wait::Over);
+        kept.went();
+        assert_eq!(kept.reading(true), Wait::Running);
+        assert_eq!(kept.reading(false), Wait::Off);
+    }
+
+    #[test]
+    fn escape_empties_a_tag_entrys_text_before_it_leaves_the_mode() {
+        assert_eq!(escape_step(true), EscapeStep::EmptyTagText);
+        assert_eq!(escape_step(false), EscapeStep::Back);
+    }
+
+    #[test]
+    fn f9_and_ctrl_t_are_on_as_they_have_something_to_do() {
+        // (no viewer, details offered, sidebar collapsed) -> (F9, Ctrl+T)
+        for (state, on) in [
+            ((true, true, false), (true, true)),
+            ((true, true, true), (true, true)),
+            ((true, false, true), (true, false)),
+            ((true, false, false), (false, false)),
+            ((false, true, true), (false, false)),
+        ] {
+            assert_eq!(keys(state.0, state.1, state.2), on, "{state:?}");
+        }
     }
 }

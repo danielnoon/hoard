@@ -2513,8 +2513,10 @@ The content header shows these and nothing else
 - **These keys are the grid's.** Delete, Ctrl+M, Space, Ctrl+A, Enter and Shift with
   a movement key act on the selection, as this table says, while the focus is in the
   grid. With the focus in the details they are the details' own: a chip's, a row's or
-  an entry's. Escape there puts back a row that was typed in, and with nothing typed
-  leaves the mode; F9, Ctrl+T and Ctrl+Z work from both.
+  an entry's. Escape there puts back a row that was typed in, or empties a tag entry
+  with text in it, and with nothing typed leaves the mode; F9, Ctrl+T and Ctrl+Z work
+  from both. The end of the mode empties both tag entries, so that a part of a name
+  never becomes a tag by itself; a change of the selection keeps their text.
 - Delete and Ctrl+M do not repeat while held, as for one item, and do nothing with
   nothing selected.
 - Ctrl+C copies the focused tile's item, as out of the mode, whatever is selected: a
@@ -2734,7 +2736,10 @@ suggestions, its keys and a new tag):
   pane does not list. It suggests the library's tags as the first entry does, without
   the offer of a new one, and takes only a suggestion: Enter with text that is no tag
   does nothing, and the text stays. Entering a tag removes it from every selected item
-  that carries it and empties the entry.
+  that carries it and empties the entry. Enter before the suggestions have answered
+  waits for them and removes the tag called so; typing on, or the end of the mode,
+  forgets it. When they cannot be read the text stays, and a toast says "Couldn't
+  remove “ink” from the selected items".
 - Suggestions of the first entry leave out the tags shown as chips. A tag that only
   some carry is suggested, and adding it gives it to the rest.
 - Backspace in the empty first entry moves to the last chip, and the chips' keys are
@@ -2818,7 +2823,9 @@ above the action bar's place, with the same contents (1). It is not modal: the t
 above it are selected and taken out as before, and the pane follows (2). The grid has
 a bottom margin as tall as the sheet, so its last rows scroll clear of it. The sheet
 is dragged down or closed with F9 or the Details button; Escape in it puts back a
-typed row, and with nothing typed leaves the mode. A row that takes the focus is
+typed row or empties a tag entry, and with nothing typed leaves the mode. The 45%
+holds for each of its pages, which scroll past it; the drag handle is above it. A row
+that takes the focus is
 scrolled into view, and a popover may reach over the grid, as in
 [the viewer's sheet](#editing-in-the-narrow-sheet).
 

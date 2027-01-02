@@ -132,27 +132,12 @@ input to the visibility function, since the mode begins only as the pointer is r
 The orchestrator joined main, ran `cargo test -p hoard-gnome` on the result (722 passed), and compared the screenshots
 and the documents with the checks: they match. The independent review ran once, on 2027-01-02, with no high finding; what came of it is in "Next step".
 
+The review's ten points are fixed (2027-01-02): 729 tests of `hoard-gnome` and its clippy pass. The app checks of point 10
+were made under the nested compositor, screenshots in `shots2/` of the scratch directory. Two limits: the app opens only
+its own library, so a viewer's account was seen by forcing the abilities to none in an uncommitted build; `TooMany` and a
+failure without Try Again were not reached. Seeing the least height found two faults, both fixed: a window made shorter
+at once kept the old sheet's height and pushed the action bar off, and the 45% limit did not hold on the status pages.
+
 ## Next step
 
-One round for the implementer, all in `crates/hoard-gnome`, each point with its test, seen to fail before the fix where it is logic:
-
-1. **A chip stays hidden** after its tag is removed and added again while the removal is on its way: an add of a tag ends its hiding.
-2. **Hidden chips are keyed by more than the version**: each grid counts versions from 0. Key them by the grid too, forget them when the
-   mode ends, have Try Again hide a chip only in the pane of the selection it is for, and have a late failure bring back only its own.
-3. **Enter in "Remove a tag" before the suggestions have answered** does nothing. It waits for the lookup under way, then removes the tag called
-   so, or leaves the text when none is. When the lookup fails the text stays and the toast is "Couldn't remove “ink” from the selected
-   items", with no button. Typing on, or the mode's end, forgets the Enter.
-4. **Escape** with text in either tag entry empties it before it leaves the mode, as for one item (`EscapeStep::EmptyTagText`), by a function
-   with a test; gnome-screens.md's sentence says so.
-5. **The mode's end empties both entries**: a part of a name must never become a tag by itself. A change of the selection still keeps it.
-6. **The spinner's wait** starts again when the pane went while a summary was being read.
-7. **An edit that cannot be named** (Select All in a collection whose kind is not read yet) leaves the text in the entry and sends nothing.
-8. **The focus when the pane turns to a page with nothing to focus** (every item of a tag's own place loses that tag; `TooMany`; a failure
-   without Try Again): see whether Escape still works in the app; if the window is left with no focus, the grid takes it.
-9. **Tests missing**: text typed stays and chips go through the pane's own state and not `Target` alone; a failed removal tells the
-   pane to bring the chip back; when F9 and Ctrl+T are on (`sidebar_keys`) as a pure function.
-10. **See again**, with the scripts in the scratch directory: 1 (the server held by SIGSTOP), 3, 4, 5, 8, and not seen yet: a viewer's account (no
-    Details, F9 and Ctrl+T as out of the mode), marking a selection sensitive with Undo, the sheet closed by a drag at 360 sp, and the sheet
-    at most 45% of a window of the least height (`MIN_HEIGHT`) with each of its pages.
-
-Then the orchestrator's: CI, the owner's look at the development copy with the question on #442, the close-out.
+The orchestrator's: CI, the owner's look at the development copy with the question on #442, the close-out.

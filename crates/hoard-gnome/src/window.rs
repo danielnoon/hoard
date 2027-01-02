@@ -52,6 +52,7 @@ use crate::sidebar::{self, Place, Sidebar};
 use crate::strings;
 use crate::supervisor::{Failure, LibraryState};
 use crate::toasts::{self, Toasts};
+use crate::viewer::editing::EscapeStep;
 use crate::viewer::wheel::ScrollWheel;
 use crate::viewer::{EditSetup, ViewerEvents, ViewerPage};
 use hoard_api::serve::ServeFailure;
@@ -1220,10 +1221,19 @@ impl Content {
                 self.details_on.get(),
             )
         });
+        if page.is_none_or(|page| page.selection().is_none()) {
+            pane.end();
+        }
+        if !shows {
+            pane.went();
+        }
         if let Some(page) = page {
             page.model().summarise_selection(shows);
             if shows && let Some(selection) = page.selection() {
-                pane.show(&selection);
+                pane.show(
+                    selection_details::Of::new(&page.model(), selection.version),
+                    &selection,
+                );
             }
         }
         let gone = !shows && pane.has_focus();
@@ -1339,11 +1349,12 @@ impl Content {
     /// those can show, and else for the sidebar while it is over the content.
     fn sidebar_keys(&self) {
         let library = self.viewer.borrow().is_none();
-        let offered = self.details_offered();
-        if let Some((toggle, split)) = self.sidebar_key.get() {
-            toggle.set_enabled(library && (offered || split.is_collapsed()));
+        let collapsed = (self.sidebar_key.get()).is_some_and(|(_, split)| split.is_collapsed());
+        let (f9, tags) = selection_details::keys(library, self.details_offered(), collapsed);
+        if let Some((toggle, _)) = self.sidebar_key.get() {
+            toggle.set_enabled(f9);
         }
-        self.tags_key.set_enabled(library && offered);
+        self.tags_key.set_enabled(tags);
     }
 
     /// Edits the tags of what is selected in the grid shown.
@@ -1375,6 +1386,26 @@ impl Content {
                 move |id, name| {
                     if let Some(content) = content.upgrade() {
                         content.edit_selection(TagEdit::Remove { id, name });
+                    }
+                }
+            }),
+            named: Box::new({
+                let content = Rc::downgrade(self);
+                move || {
+                    content.upgrade().is_some_and(|content| {
+                        let page = content.grid.borrow().clone();
+                        page.is_some_and(|page| page.model().selected().is_some())
+                    })
+                }
+            }),
+            unknown: Box::new({
+                let content = Rc::downgrade(self);
+                move |name| {
+                    if let Some(content) = content.upgrade() {
+                        let edits = content.selection_edits.borrow().clone();
+                        if let Some(edits) = edits {
+                            edits.say_unknown(&name);
+                        }
                     }
                 }
             }),
@@ -1420,7 +1451,15 @@ impl Content {
     fn escape(content: &std::rc::Weak<Content>, key: gtk::gdk::Key) -> glib::Propagation {
         match content.upgrade() {
             Some(content) if key == gtk::gdk::Key::Escape && content.selecting.get() => {
-                content.stop_selecting();
+                let typed = content.details.get().and_then(|pane| pane.typed_entry());
+                match selection_details::escape_step(typed.is_some()) {
+                    EscapeStep::EmptyTagText => {
+                        if let Some(entry) = typed {
+                            entry.empty_text();
+                        }
+                    }
+                    _ => content.stop_selecting(),
+                }
                 glib::Propagation::Stop
             }
             _ => glib::Propagation::Proceed,
@@ -2286,10 +2325,18 @@ impl Window {
         content_view.add_top_bar(&banner);
         // The sheet of a selection's details lies over what is under the top bars, above
         // the action bar.
+        // The grid's margin under the sheet must not count towards the window's least
+        // height: a window made shorter at once would be sized by the old sheet, and the
+        // sheet by that size. A scrolled window asks for none of its child's height.
+        let fitted = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::External)
+            .child(&stack)
+            .build();
         let details_sheet = adw::BottomSheet::builder()
             .modal(false)
             .show_drag_handle(true)
-            .content(&stack)
+            .content(&fitted)
             .build();
         let details_ruler = gtk::DrawingArea::builder()
             .can_target(false)

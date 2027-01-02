@@ -15,6 +15,7 @@ use hoard_core::viewer::{EditError, SelectionEdit};
 use crate::item_states::{ItemStates, Question};
 use crate::pending;
 use crate::selection_actions::{self, First, SelectionToast};
+use crate::selection_details::Of;
 use crate::strings;
 
 /// An edit of the selected items' tags.
@@ -44,6 +45,34 @@ impl TagEdit {
             TagEdit::Add { tag, .. } => SelectionEdit::AddTag { tag: tag.clone() },
             TagEdit::Remove { id, .. } => SelectionEdit::RemoveTag { tag: *id },
         }
+    }
+}
+
+/// Where an edit stands, for its tag's chip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Sent,
+    /// Answered, with the tag's id as the library has it.
+    Done {
+        tag: Option<i64>,
+    },
+    Failed,
+    Undone,
+}
+
+/// The tag whose chip `edit` takes off (`true`) or brings back at `step`.
+pub fn chip_after(edit: &TagEdit, step: Step) -> Option<(i64, bool)> {
+    match edit {
+        TagEdit::Remove { id, .. } => match step {
+            Step::Sent => Some((*id, true)),
+            Step::Failed | Step::Undone => Some((*id, false)),
+            Step::Done { .. } => None,
+        },
+        TagEdit::Add { tag, .. } => match (tag, step) {
+            (TagToAdd::Existing { id }, Step::Sent) => Some((*id, false)),
+            (TagToAdd::New { .. }, Step::Done { tag }) => tag.map(|id| (id, false)),
+            _ => None,
+        },
     }
 }
 
@@ -144,9 +173,9 @@ struct Taken {
     grid: Arc<GridModel>,
 }
 
-/// Told that the chip of a tag is to go, from the selection of this version, or with
-/// `false` to come back.
-pub type OnChip = Box<dyn Fn(u64, i64, bool)>;
+/// Told that the chip of a tag is to go from this selection, or with `false` to come
+/// back.
+pub type OnChip = Box<dyn Fn(Of, i64, bool)>;
 
 /// The window's edits of a selection.
 pub struct SelectionEdits {
@@ -209,9 +238,7 @@ impl SelectionEdits {
 
     fn send(self: &Rc<Self>, taken: Taken) {
         let guard = pending::app().begin();
-        if let TagEdit::Remove { id, .. } = taken.edit {
-            (self.on_chip)(taken.version, id, true);
-        }
+        self.chip(&taken, Step::Sent);
         let this = self.clone();
         glib::spawn_future_local(async move {
             let result = this
@@ -222,9 +249,7 @@ impl SelectionEdits {
             match result {
                 Ok(edited) => this.done(&taken, edited),
                 Err(error) => {
-                    if let TagEdit::Remove { id, .. } = taken.edit {
-                        (this.on_chip)(taken.version, id, false);
-                    }
+                    this.chip(&taken, Step::Failed);
                     if error == EditError::ResultChanged {
                         taken.grid.reload();
                     }
@@ -243,19 +268,36 @@ impl SelectionEdits {
     /// Says what was done, with Undo where there is one.
     fn done(self: &Rc<Self>, taken: &Taken, edited: Arc<Edited>) {
         let tag = edited.tag();
+        self.chip(
+            taken,
+            Step::Done {
+                tag: tag.as_ref().map(|tag| tag.id),
+            },
+        );
         let name = tag.as_ref().map_or(taken.edit.name(), |tag| &tag.name);
         let toast = done_toast(&taken.edit, name, edited.count(), edited.can_undo());
         let keys = toast.button.is_some();
         let this = Rc::downgrade(self);
-        let (version, edit) = (taken.version, taken.edit.clone());
+        let taken = taken.clone();
         self.say(toast, keys, move || {
             if let Some(this) = this.upgrade() {
-                if let TagEdit::Remove { id, .. } = edit {
-                    (this.on_chip)(version, id, false);
-                }
+                this.chip(&taken, Step::Undone);
                 this.undo(edited.clone());
             }
         });
+    }
+
+    /// Asks for the chip what `step` of the edit `taken` asks of it.
+    fn chip(&self, taken: &Taken, step: Step) {
+        if let Some((id, hidden)) = chip_after(&taken.edit, step) {
+            (self.on_chip)(Of::new(&taken.grid, taken.version), id, hidden);
+        }
+    }
+
+    /// Says that the tag called `name` could not be looked up, and so not removed.
+    pub fn say_unknown(&self, name: &str) {
+        let text = strings::could_not_remove_tag_from_selected(name);
+        self.say(SelectionToast::plain(text), false, || {});
     }
 
     fn undo(self: &Rc<Self>, edited: Arc<Edited>) {
@@ -312,6 +354,33 @@ mod tests {
             text: text.into(),
             button,
             stays,
+        }
+    }
+
+    #[test]
+    fn what_each_step_of_an_edit_asks_of_the_chip() {
+        let removed = remove();
+        assert_eq!(chip_after(&removed, Step::Sent), Some((1, true)));
+        assert_eq!(chip_after(&removed, Step::Done { tag: Some(1) }), None);
+        assert_eq!(chip_after(&removed, Step::Failed), Some((1, false)));
+        assert_eq!(chip_after(&removed, Step::Undone), Some((1, false)));
+        // An add ends the hiding of its tag: at once where its id is known, and else once
+        // the library has answered with it.
+        let known = TagEdit::Add {
+            tag: TagToAdd::Existing { id: 1 },
+            name: "sketch".into(),
+            suggested: true,
+        };
+        assert_eq!(chip_after(&known, Step::Sent), Some((1, false)));
+        assert_eq!(chip_after(&known, Step::Done { tag: Some(1) }), None);
+        let typed = add(false);
+        assert_eq!(chip_after(&typed, Step::Sent), None);
+        assert_eq!(
+            chip_after(&typed, Step::Done { tag: Some(7) }),
+            Some((7, false))
+        );
+        for step in [Step::Failed, Step::Undone] {
+            assert_eq!(chip_after(&known, step), None);
         }
     }
 

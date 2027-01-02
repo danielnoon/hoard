@@ -262,6 +262,52 @@ fn enter_remove(
     (tag, clear)
 }
 
+/// Whether what is entered may be sent: in the details of a selection, only while the
+/// selection can be `named`. The text stays otherwise.
+fn may_send(mode: Mode, named: impl FnOnce() -> bool) -> bool {
+    mode == Mode::Options || named()
+}
+
+/// The lookup of what is typed, and an Enter in Remove a Tag that waits for its answer.
+#[derive(Debug, Default)]
+struct Lookup {
+    under_way: bool,
+    entered: bool,
+}
+
+/// What an answer of the lookup leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answered {
+    Show,
+    /// The Enter that waited: the text is entered now.
+    Enter,
+    /// The Enter that waited, and the lookup failed.
+    Failed,
+}
+
+impl Lookup {
+    /// The text changed, which forgets an Enter; `asks` is whether it is looked up.
+    fn typed(&mut self, asks: bool) {
+        self.under_way = asks;
+        self.entered = false;
+    }
+
+    /// Enter was pressed with no row chosen. Whether it waits.
+    fn enter(&mut self) -> bool {
+        self.entered = self.under_way;
+        self.entered
+    }
+
+    fn answered(&mut self, found: bool) -> Answered {
+        self.under_way = false;
+        match (std::mem::take(&mut self.entered), found) {
+            (false, _) => Answered::Show,
+            (true, true) => Answered::Enter,
+            (true, false) => Answered::Failed,
+        }
+    }
+}
+
 /// Whether the suggestions may end in a new tag: never in Remove a Tag.
 fn may_offer(mode: Mode, may_make: bool) -> bool {
     mode != Mode::Remove && may_make
@@ -508,8 +554,14 @@ struct Inner {
     mode: Mode,
     /// In the details: what entering and removing call.
     events: Option<DetailsEvents>,
-    /// In Remove a Tag: what entering a tag calls.
+    /// In Remove a Tag: what entering a tag calls, and a lookup that failed under an
+    /// Enter.
     on_remove: Option<OnRemove>,
+    on_unknown: Option<OnUnknown>,
+    /// In Remove a Tag: the lookup under way, and an Enter that waits for it.
+    lookup: RefCell<Lookup>,
+    /// Whether what is entered can be sent now; none where it always can.
+    named: RefCell<Option<Box<dyn Fn() -> bool>>>,
     /// In the details: the tags the chips show, and the item they are of.
     tags: RefCell<Vec<DetailsTag>>,
     target: RefCell<Target>,
@@ -533,6 +585,9 @@ pub struct DetailsEvents {
 /// Told of a tag entered in Remove a Tag: its id and its name.
 pub type OnRemove = Box<dyn Fn(i64, String)>;
 
+/// Told of a name entered in Remove a Tag that could not be looked up.
+pub type OnUnknown = Box<dyn Fn(String)>;
+
 /// The tag entry.
 #[derive(Clone)]
 pub struct TagEntry {
@@ -543,7 +598,7 @@ impl TagEntry {
     /// An entry that suggests with `editor` (made with `TextUnits::Chars`); `may_make` is
     /// whether a name no tag has makes a chip.
     pub fn new(editor: Arc<QueryEditor>, may_make: bool) -> TagEntry {
-        TagEntry::build(editor, may_make, Mode::Options, None, None)
+        TagEntry::build(editor, may_make, Mode::Options, None, None, None)
     }
 
     /// An entry for the details: its chips are the tags of an item, set by [`update`]
@@ -553,12 +608,25 @@ impl TagEntry {
         may_make: bool,
         events: DetailsEvents,
     ) -> TagEntry {
-        TagEntry::build(editor, may_make, Mode::Details, Some(events), None)
+        TagEntry::build(editor, may_make, Mode::Details, Some(events), None, None)
     }
 
-    /// An entry that takes a tag off: `remove` is told of the one entered.
-    pub fn new_remove(editor: Arc<QueryEditor>, remove: OnRemove) -> TagEntry {
-        TagEntry::build(editor, false, Mode::Remove, None, Some(remove))
+    /// An entry that takes a tag off: `remove` is told of the one entered, and `unknown`
+    /// of a name entered that could not be looked up.
+    pub fn new_remove(editor: Arc<QueryEditor>, remove: OnRemove, unknown: OnUnknown) -> TagEntry {
+        TagEntry::build(
+            editor,
+            false,
+            Mode::Remove,
+            None,
+            Some(remove),
+            Some(unknown),
+        )
+    }
+
+    /// Asks `named` before anything entered is sent: the text stays while it says no.
+    pub fn set_named(&self, named: Box<dyn Fn() -> bool>) {
+        *self.inner.named.borrow_mut() = Some(named);
     }
 
     fn build(
@@ -567,6 +635,7 @@ impl TagEntry {
         mode: Mode,
         events: Option<DetailsEvents>,
         on_remove: Option<OnRemove>,
+        on_unknown: Option<OnUnknown>,
     ) -> TagEntry {
         let wrap = adw::WrapBox::builder()
             .child_spacing(6)
@@ -627,6 +696,9 @@ impl TagEntry {
             mode,
             events,
             on_remove,
+            on_unknown,
+            lookup: RefCell::default(),
+            named: RefCell::new(None),
             tags: RefCell::new(Vec::new()),
             target: RefCell::default(),
             spinner,
@@ -883,6 +955,14 @@ impl Inner {
     /// Makes a chip of the row chosen, else of the text typed, and clears the text when
     /// that is due. Whether a chip was made.
     fn commit(self: &Rc<Self>, row: Option<usize>) -> bool {
+        let named = || self.named.borrow().as_ref().is_none_or(|named| named());
+        if !may_send(self.mode, named) {
+            return false;
+        }
+        // Remove a Tag takes only a suggestion, and waits for the ones on their way.
+        if self.mode == Mode::Remove && row.is_none() && self.lookup.borrow_mut().enter() {
+            return false;
+        }
         let text = self.text.text().to_string();
         let row = row.and_then(|at| self.rows.borrow().get(at).cloned());
         match self.mode {
@@ -965,17 +1045,32 @@ impl Inner {
         let text = self.text.text().to_string();
         // What was suggested is for the text before this one.
         self.clear_rows();
-        if text.trim().is_empty() {
+        let asks = !text.trim().is_empty();
+        self.lookup.borrow_mut().typed(asks);
+        if !asks {
             self.popover.popdown();
             return;
         }
         let inner = self.clone();
         glib::spawn_future_local(async move {
-            let found = inner.editor.suggest_tags(text, SUGGESTED).await;
+            let found = inner.editor.suggest_tags(text.clone(), SUGGESTED).await;
             if inner.generation.get() != generation {
                 return;
             }
+            let answered = inner.lookup.borrow_mut().answered(found.is_ok());
             *inner.suggestions.borrow_mut() = found.unwrap_or_default();
+            if answered == Answered::Enter {
+                inner.commit(None);
+                // The text went with the tag entered.
+                if inner.generation.get() != generation {
+                    return;
+                }
+            }
+            if answered == Answered::Failed
+                && let Some(unknown) = &inner.on_unknown
+            {
+                unknown(text.trim().to_owned());
+            }
             inner.show_suggestions();
         });
     }
@@ -1288,6 +1383,38 @@ fn new_row(name: &str) -> gtk::Box {
 mod tests {
     use super::*;
     use hoard_core::query::TextSpan;
+
+    #[test]
+    fn enter_before_the_suggestions_answered_waits_for_them() {
+        let mut lookup = Lookup::default();
+        assert!(!lookup.enter(), "nothing is looked up");
+        lookup.typed(true);
+        assert!(lookup.enter());
+        assert_eq!(lookup.answered(true), Answered::Enter);
+        assert!(!lookup.enter(), "answered: Enter acts at once");
+        lookup.typed(true);
+        assert!(lookup.enter());
+        assert_eq!(lookup.answered(false), Answered::Failed);
+        // Typing on, or the text emptied at the mode's end, forgets the Enter.
+        for asks in [true, false] {
+            lookup.typed(true);
+            assert!(lookup.enter());
+            lookup.typed(asks);
+            assert_eq!(lookup.answered(true), Answered::Show);
+        }
+        // With no Enter an answer only shows, and a failure says nothing.
+        lookup.typed(true);
+        assert_eq!(lookup.answered(false), Answered::Show);
+    }
+
+    #[test]
+    fn an_edit_that_cannot_be_named_is_not_entered() {
+        for mode in [Mode::Details, Mode::Remove] {
+            assert!(may_send(mode, || true));
+            assert!(!may_send(mode, || false));
+        }
+        assert!(may_send(Mode::Options, || false), "nothing is sent there");
+    }
 
     #[test]
     fn remove_a_tag_takes_only_a_suggestion() {

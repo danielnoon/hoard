@@ -6,7 +6,8 @@ on x64. It runs its own library, as the GNOME app does, and pairs with other lib
 
 **Nothing of the app is built.** What runs on Windows today is
 [the server](#the-server-on-windows), over [its pipe](#the-local-pipe), and the core, in
-CI. A throwaway program tried the player ([Video and audio](#video-and-audio)). The rest of
+CI. Throwaway programs tried the player ([Video and audio](#video-and-audio)) and the core
+from C# ([What the spike saw](#what-the-bindings-spike-saw)). The rest of
 this file was written on 2026-12-23 from documentation, release pages and a reading of
 Hoard's code, and none of it has run on Windows. Each
 section says what the owner chose, what is **Proposed** (a starting point the owner has
@@ -57,23 +58,24 @@ card are judged on the real machine.
 
 ## The parts
 
-**Proposed**, all of this section but its second paragraph: the owner chose C# with WinUI 3, and that pictures
-are decoded in Rust; where the line between C# and Rust falls otherwise is the
-author's, for `spike-windows-bindings` to try.
+The owner chose C# with WinUI 3, and that pictures are decoded in Rust. Where the line
+between C# and Rust falls otherwise was the author's proposal; `spike-windows-bindings`
+tried the part the rest stands on, a second crate that exports beside `hoard-core`, and it
+works ([below](#what-the-bindings-spike-saw)).
 
 What `hoard-windows` does is built before that spike reports, as plain Rust that the
 `windows` job tests: the server's supervision with the core's client of the pipe, the
 secret store, and picture decoding (owner, 2027-01-02,
 [decision 0219](../decisions/0219-the-windows-apps-rust-is-built-before-its-bindings.md)).
-Until the spike has answered, the crate carries no UniFFI attribute and does not depend
-on `uniffi`. What it exports, and whether it exports at all, is laid over it then. It
+It carries no UniFFI attribute and does not depend on `uniffi` yet: what it exports is
+laid over it by the app's slices, cut when `spike-windows-grid` has reported too. It
 builds on Linux too, where the `check` job builds the whole workspace, empty there if
 need be, as `hoard-pipe` is.
 
 | Part | Language | Holds |
 |---|---|---|
 | The app, in `windows/` | C#, XAML | Windows, pages, controls, navigation, the tray icon, the player, the settings; the core's listeners; the manifest and the package |
-| `hoard-windows`, a crate | Rust | What the app needs that is not interface: making the core with its HTTP client, the bundled server's supervision, picture decoding, the secret store. Proposed to export its surface through UniFFI, beside `hoard-core`'s |
+| `hoard-windows`, a crate | Rust | What the app needs that is not interface: making the core with its HTTP client, the bundled server's supervision, picture decoding, the secret store. Exports its surface through UniFFI, beside `hoard-core`'s, in the one library the app loads |
 | `hoard-core` | Rust | As for every client: the API client and the view-models |
 | `hoard-server.exe`, with `ffmpeg.exe` and `ffprobe.exe` | Rust; bundled | The library, as a child process |
 
@@ -87,7 +89,9 @@ The reasons for keeping that much in Rust:
 - The alternative is the HTTP trait implemented in C#. That is a third client to hold
   to the [HTTP contract](core.md#the-contract), and `HttpClient` and `ResponseBody` are
   async foreign traits, called at every chunk: the part of a third-party generator
-  least worth leaning on. The listeners are foreign traits too, but plain ones.
+  least worth leaning on. The listeners are foreign traits too, but plain ones. The spike
+  found one more reason: C# is not told when the core gives up on a request, which the
+  contract asks for.
 - Supervising the server is logic with tests. The GNOME app has it in Rust: its rules as
   a state machine that knows nothing of GTK or processes (`supervisor.rs`), its process
   and readiness probe written against GLib and Unix
@@ -96,9 +100,9 @@ The reasons for keeping that much in Rust:
 
 With this split the C# side never calls the server itself and holds no token.
 
-It has a cost the spike must look at first: `hoard-windows` hands the app objects that
-`hoard-core` defines, so two crates export through UniFFI into one library, which the
-C# generator may or may not do well.
+`hoard-windows` hands the app objects that `hoard-core` defines, so two crates export
+through UniFFI into one library. The generator writes one C# file for each, and the second
+crate uses the first's objects, traits, errors and records.
 
 ## Building the core in
 
@@ -127,22 +131,60 @@ and not touched since 2026-12-10, its tests not yet run by the project.
 - The generator needs .NET 8 or later and unsafe blocks, and uses `LibraryImport`.
 - Async functions become `Task`s; a listener is a C# class implementing the generated
   interface. The names and shapes [core.md](core.md#uniffi-0330-names-and-shapes-to-avoid)
-  avoids were found for Kotlin; C#'s own are for the spike to find.
+  avoids were found for Kotlin; [C#'s own](core.md#what-c-makes-of-the-names) are beside them.
 - The core owns its runtime, as everywhere. A listener is called on a core thread and
   hands the state to the interface's thread through the window's `DispatcherQueue`.
 - How a release of the generator is pinned and run (a tool crate, as
   `hoard-uniffi-bindgen` is, or its released binary) is the first app slice's.
 
-**Spike `spike-windows-bindings`**: generate C# in the Windows job and, from a console
-program, make a core, connect to a server and follow a grid's listener. In order, it
-finds:
+**The core is made by `hoard-windows`**, which exports a function that answers a
+`HoardCore`: given the C# secret store and the store directory, it makes the core with
+`ReqwestHttpClient` and the client of the pipe, both in Rust. Making it waits for the
+server, so the app calls it off the window's thread.
 
-1. How the core is made from C#: through a second exporting crate, as
-   [proposed](#the-parts); if that fails, by a constructor `hoard-core` exports itself;
-   and only then with the HTTP traits implemented in C# (owner, 2027-01-02).
-2. Whether every exported shape generates and runs.
-3. What the program talks to: the server on Windows over its pipe, through the core's
-   client of it, which needs no token.
+### What the bindings spike saw
+
+`spike-windows-bindings`, 2027-01-02, with the generator at the commit above and .NET 10: a
+console program on CI's Windows runner (Windows Server 2025) and in the Windows virtual
+machine. It started `hoard-server.exe`, made the core over its pipe, added pictures and
+followed a grid. The programs are in this repository's history at 858d758c, in
+`spike/windows-bindings/`. "Read" below marks what was read in the generated C# and not run.
+
+- **Two exporting crates in one library work.** The crate took a `SecretStore` written in
+  C# and answered a `HoardCore`, and threw `hoard-core`'s `LibraryException`. It had an
+  object, a listener, a record and an error of its own too, holding `hoard-core`'s. One
+  release build of the library held both, with nothing excluded or renamed.
+- **Everything `hoard-core` exports compiles, and every kind of shape in it runs**: records,
+  enums with and without data, options, lists, bytes, durations, whole numbers and `f64`,
+  typed errors, constructors, objects, async calls, traits C# implements, async ones among
+  them. Not every function was called.
+- **`HttpClient` and `HttpMethod` are also .NET's names**, in `System.Net.Http`, which a
+  project with `ImplicitUsings` imports everywhere. The second crate's generated file then
+  does not compile (CS0104). `<Using Remove="System.Net.Http" />` in the project mends it;
+  the generator's `rename` setting is untried.
+- **Giving up on a call does not cancel it.** A generated async method takes no
+  `CancellationToken` (read). Abandoning its `Task` (`WaitAsync`) and disposing the object
+  both leave the Rust future alive until it finishes, where Kotlin drops it
+  ([core.md](core.md#async-functions-and-the-runtime)). Calling the library's
+  `rust_future_cancel` and `rust_future_free` by hand does drop it, in about 20 lines for
+  each method, in the same assembly as the generated file, whose internals it uses. That was
+  tried on a method of the spike's own, not on one of `hoard-core`'s.
+- **C# is not told when the core gives up** on an async trait method it implements: the
+  method gets no token either (read). The core ended a `Send` at its 3-second limit and the
+  C# went on waiting.
+- **Listeners** were called on the core's threads, one at a time and in order, on a
+  different managed thread from call to call. One that threw, whatever it threw, was called
+  once and dropped, and the others went on. Once unwatched a listener can be collected;
+  while it watches, the bindings hold it.
+- **States cannot be compared with `==`.** A list is an array, compared by reference, so two
+  reads of one state that holds a list are unequal. Records without one compare by value.
+- **A model reached twice is two C# objects**, not equal, each disposed of by itself; the
+  model lives on behind the other. A disposed object throws `ObjectDisposedException`.
+- **An error's `Message` is not for people**: `@detail=...`, or .NET's own words for a
+  variant without fields. The names C# gives are in
+  [core.md](core.md#what-c-makes-of-the-names).
+- **A Rust `HttpClient` handed to C#** to call was wrapped to run on a tokio runtime, since
+  C# polls a future on its own threads. The app needs none: its HTTP stays in Rust.
 
 ## Packaging
 
@@ -563,7 +605,7 @@ change can affect it
 | `core-on-windows` | `hoard-core`'s tests too |
 | `spike-windows-package` | A C# window built with MSBuild, the pinned ffmpeg checked for what the server names, and the package, uploaded as an artifact |
 | `windows-supervisor`, `windows-token-store`, `windows-pictures` | `hoard-windows`' tests, from whichever comes first; dav1d built for MSVC, from `windows-pictures` |
-| `spike-windows-bindings`, `spike-windows-grid` | On the spike's branch only: the bindings generated, and a C# program that uses them |
+| `spike-windows-grid` | On the spike's branch only, in a workflow of its own: the bindings generated, and a C# program that uses them |
 | The first app slice | The bindings generated by a release of the generator, and the app |
 
 `hoard-gnome`, `hoard-dev` and `xtask` are not built on Windows: the first needs GTK,
@@ -599,7 +641,7 @@ the GNOME app follows alongside Android's, in M4.
 
 | Question | Where it is answered |
 |---|---|
-| How the core is made from C#, what `hoard-windows` exports, and whether every shape exported generates and runs | `spike-windows-bindings` |
+| What `hoard-windows` exports beside the function that makes the core; how the app cancels a call (by hand for each method, by something the core exports, or by a generator that takes a token); whether `HttpClient` and `HttpMethod` are renamed for C# or the project drops .NET's | The first app slice |
 | Whether `ItemsView` holds 100,000 items, the cost of pictures decoded in Rust, how pixels reach the interface and what bounds the caches | `spike-windows-grid` |
 | Whether dav1d builds for MSVC; what the supervisor shares with the GNOME app's; whether CI's runner has a Credential Manager to test against | `windows-pictures`, `windows-supervisor`, `windows-token-store` |
 | How the app asks whether a graphics card decodes AV1; that a damaged file's early end is told from a seek near the end; whether the player and the server share one FFmpeg, of the 8.1 series | The first slice that plays a video |

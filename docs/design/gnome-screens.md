@@ -244,6 +244,8 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   share the width evenly. So tiles grow with the window until they reach their size;
   then a column is added and they are a little smaller again. They never grow past
   their size ([tile-sizes](mockups/gnome/tile-sizes.png) (1)). `max-columns` is set to that count.
+  Beside [the details of a selection](#the-details-of-a-selection) `W` is the width the
+  grid would have without them, and the tiles share the width that is left.
 
 | Window | Small | Medium | Large | Extra large |
 |---|---|---|---|---|
@@ -2673,7 +2675,8 @@ toast drawn elsewhere, with other words.
 For someone who may edit items, in every grid but the Trash's. **Built by
 `gnome-selection-details`**: the pane and the sheet, the count, the tags, what the pane
 says with nothing selected, while it cannot read and with too many items, and the tags'
-toasts, failures and Undo. **Not built**: the Fields section, the rows' "Mixed" and
+toasts, failures and Undo. **Not built**: the rows of the tags only some items carry,
+which wait for `gnome-selection-tags`; the Fields section, the rows' "Mixed" and
 their Save button, and the toasts of a field, which wait for `gnome-selection-fields`.
 
 **The pane.** While items are being selected, the content has an end pane 320 sp
@@ -2685,8 +2688,11 @@ the mode. When the setting is on, the pane comes when the gesture that began the
 is over: at once for a key, a button or a menu's Select, and for a click or a rubber
 band when the pointer is released, so that the tiles do not lay out again under a
 drag. Its header reads "Details" and holds the window controls while the pane is
-shown, as the viewer's does. It is the grid that narrows: the tiles lay out again in
-the width that is left.
+shown, as the viewer's does. It is the grid that narrows, and no tile moves
+([decision 0216](../decisions/0216-the-details-of-a-selection-shrink-the-grid-and-move-no-tile.md)):
+the columns are counted for the width the grid has without the pane, so each tile keeps
+its row and column and shrinks to share the width that is left, and the row at the top
+stays there.
 
 **What it holds,** scrolling as one, in the widgets of
 [one item's form](#editing-the-details):
@@ -2694,7 +2700,9 @@ the width that is left.
 | Section | Holds |
 |---|---|
 | (no heading) | One line, dimmed: "12 items selected", "1 item selected" (2) |
-| Tags | The tag entry, with a chip for each tag every selected item carries (3), and under it the entry "Remove a tag" (4) |
+| On All 12 Items | A chip for each tag every selected item carries (3). With one item selected the heading is "Tags" |
+| On Some Items | A row for each tag only some of them carry (4); away when there is none |
+| (no heading) | The entry "Add a tag" (12) |
 | Fields | An `AdwPreferencesGroup` with a row for every field a person sets, in the order of one item's form: Rating, Artist, Album, Source, Created, but those the library hides, then each custom field (5 to 7) |
 
 - There is no Title and no Description, no Collections, no Added or Changed and no
@@ -2703,9 +2711,10 @@ the width that is left.
   a selection is filed from the action bar
   ([decision 0129](../decisions/0129-a-selection-is-filed-from-the-action-bar-through-a-chooser.md)),
   and the rest describe one item.
-- **Only what every item has in common shows**
-  ([decision 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
-  With one item selected that is everything it has, and the pane is still this one.
+- **Tags are in two groups,** those every item carries and those only some do
+  ([decision 0217](../decisions/0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md)).
+  A field shows a value only where every item holds the same. With one item selected
+  that is everything it has, and the pane is still this one.
 - **It follows the selection.** Each tile selected or taken out reads the summary
   again (`GridModel::summarise_selection`, [core.md](core.md#a-selection)). While it
   is read the chips are away and the rows are empty and take no change, without
@@ -2729,6 +2738,16 @@ suggestions, its keys and a new tag):
 
 - **A tag entered is added to every selected item** at once. Its chip shows when the
   summary has been read again, since every item then carries it.
+- **A row of On Some Items** holds the tag's name, "4 of 6" dimmed, and two flat buttons:
+  `list-add-symbolic`, "Add to the Other 2", gives it to the rest, and
+  `window-close-symbolic`, "Remove From the 4 That Have It", takes it off those that carry
+  it. The rows are ordered by how many items carry the tag, most first, then by name. Six
+  show, and "Show 14 More" shows the rest the library names; a change of the selection
+  goes back to six.
+- **Until `gnome-selection-tags` is built** there is no second group. The chips are in the
+  tag entry itself under the heading "Tags", and under it is the entry "Remove a tag",
+  which the next point but one describes and which that slice takes away, unless a
+  selection with more tags than the library names needs it still (**Open**).
 - **A chip's × removes the tag from every selected item.** The chip goes at once and
   comes back if the library refuses.
 - **"Remove a tag"** is a second entry, of one line with `list-remove-symbolic` at its

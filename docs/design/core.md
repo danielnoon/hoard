@@ -1119,7 +1119,8 @@ impl Edited {
 - **`Reading` after `Ready`** only when the selection changed: a read for any other
   reason keeps showing the summary it has until the new one answers, so the rows do
   not empty under a person who is editing.
-- **It is read again as often as the library changes**, with no pacing (issue 442).
+- **It is read again as often as the library changes**, with no pacing: the owner accepted what
+  that costs on 2027-01-02, and issue 442 closed.
   Measured on 2027-01-01 on GNOME: 100,000 items and all of them selected, the server in
   release, the app in debug, the library in memory, the owner's machine in use. While
   300 small files were added by another client and the grid caught up, about 30 s, the

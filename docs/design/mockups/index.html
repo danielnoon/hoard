@@ -313,17 +313,18 @@ section ol { margin: 0; padding: 0 18px 16px 44px; max-width: 75ch; } section li
 </section>
 <section><h3>GNOME: The details of a selection<small>gnome/selection-details.html</small></h3>
 <div class="pic"><img src="gnome/selection-details.png" alt="GNOME: The details of a selection" loading="lazy"></div>
-<ol><li>The details of the selection: a pane at the end of the grid while items are being selected, for someone who may edit items. The grid lays out again in the width that is left.</li>
+<ol><li>The details of the selection: a pane at the end of the grid while items are being selected, for someone who may edit items. Every tile keeps the row and column it has without the pane, and shrinks.</li>
   <li>How many items the pane speaks of. It follows the selection as tiles are selected and taken out.</li>
-  <li>The tag entry shows only the tags every selected item carries. A tag typed here is added to all of them; a chip's button removes it from all.</li>
-  <li>Remove a tag: a second entry, for a tag that only some of the selected items carry, which the pane does not list. It takes a tag of the library and removes it from every selected item that has it.</li>
+  <li>The tags every selected item carries. A chip's button removes the tag from all.</li>
+  <li>The tags only some of them carry, those most carry first, each with how many do. Plus gives the tag to the rest; the cross takes it off the ones that have it. Past six rows, "Show 14 More" shows the rest.</li>
   <li>A field whose value every selected item shares shows it. A star, a day or a choice picked here is saved for all at once.</li>
   <li>A field the items differ in says "Mixed" and shows no value. Setting it replaces them all; a row nobody typed in saves nothing.</li>
   <li>A date and a choice say "Mixed" in the value's place. The list of a choice offers Not Set and the choices, never Mixed.</li>
   <li>With nothing selected the pane says so. The Details button is the one button of the action bar that is available then.</li>
   <li>Each edit's toast gives the number of items the library changed and has Undo, which puts back exactly what was there: the tag off the items that gained it, each item's own value in a field. It stays until closed or replaced. The mode and the selection stay too.</li>
   <li>Details, in the action bar, shows and hides the pane, as F9 does. There is no Title or Description here: those are one item's.</li>
-  <li>A row that is typed in shows a Save button at its end. Pressing it, or Enter, saves the value for every selected item. Leaving the row without saving, by Tab or by a click on a tile, puts back what the selection holds.</li></ol>
+  <li>A row that is typed in shows a Save button at its end. Pressing it, or Enter, saves the value for every selected item. Leaving the row without saving, by Tab or by a click on a tile, puts back what the selection holds.</li>
+  <li>A tag entered here is added to every selected item.</li></ol>
 </section>
 <section><h3>GNOME: Selecting in a narrow window<small>gnome/selection-narrow.html</small></h3>
 <div class="pic"><img src="gnome/selection-narrow.png" alt="GNOME: Selecting in a narrow window" loading="lazy"></div>

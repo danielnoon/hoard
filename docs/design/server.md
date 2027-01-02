@@ -1932,8 +1932,11 @@ changes of `PATCH /api/items`, one to a request like the others, each needing
   `same` with `value`, or `mixed`.
 
 It names no item and no tag that only some carry, so its size does not grow with the
-selection ([decision
-0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)).
+selection. **Designed, not built** (`summary-some-tags`; [decision
+0217](../decisions/0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md)):
+it also names the tags only some carry, each with how many items do, those most carry
+first and no more than a limit, and says how many there are in all. The limit and the
+cost over 100,000 items are that slice's to settle, within the budget below.
 `selection::summarise` reads it in one read transaction: the built-in fields and the count
 in one pass over the items, then the custom fields' values, then, of the tags one of the
 items carries, those that as many pairs name as there are items. A field is `same` when

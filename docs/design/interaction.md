@@ -425,14 +425,18 @@ no other app shows either.
   and every custom field. Not the title and
   not the description, which are one item's
   ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
-- **It shows what the selected items have in common, and nothing else**
-  ([decision 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)):
-  the tags every one of them carries, and each field's value where they all hold the
-  same. A field they differ in shows no value and says only that they differ. The
-  tags that some carry are not listed, so what is shown stays small however many
-  items are selected. The library works this out; an app loads no item for it.
+- **It tells apart the tags every selected item carries and those only some do**
+  ([decision 0217](../decisions/0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md)),
+  each of the second with how many carry it. Those most items carry come first, and
+  there is a limit to how many are named, so what is shown stays small however many
+  items are selected. A field shows its value where all hold the same; one they differ in
+  shows no value and says only that they differ. The library works this out; an app loads
+  no item for it. Not built: the tags only some carry (`summary-some-tags`,
+  `gnome-selection-tags`); until then the app lists only those every item carries, and
+  removes any other by its name.
 - **Four edits.** Add a tag to every selected item. Remove a tag from every selected
-  item that carries it: one shown, by its chip, or any other, by its name. Set a
+  item that carries it. A tag only some carry can be given to the rest or taken off
+  those that have it, each in one press. Set a
   field's value on every selected item. Clear a field on every one.
 - **Each edit is one change, saved when it is made**, as in one item's details, and
   taken by the library whole or not at all, as a selection's every change is. Text

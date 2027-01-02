@@ -73,7 +73,7 @@ in its own session; how many run at once is the owner's call.
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
-| `gnome-selection-fields` | `gnome-selection-fields` | `gnome-selection` |
+| `gnome-selection-fields` | `summary-some-tags`, `gnome-selection-tags`, `gnome-selection-fields` | `gnome-selection` |
 | `server-collections` | `file-items`, `arrange-collections` | `design-gnome-organising`, `server-selection` |
 | `core-collections` | `vm-filing`, `vm-item-order`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
 | `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
@@ -228,7 +228,8 @@ Built from `design-gnome-selection`
 Built from `design-gnome-selection-edits`
 ([interaction.md](design/interaction.md#edits-over-a-selection),
 [gnome-screens.md](design/gnome-screens.md#the-details-of-a-selection)), each the last
-slice of its track above, but `gnome-selection-fields`, which is a track of its own:
+slice of its track above, but the last three, which are the track
+`gnome-selection-fields`:
 
 - [x] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
   /api/items` with what each answers, `restore`, and `POST /api/items/summary`
@@ -243,7 +244,15 @@ slice of its track above, but `gnome-selection-fields`, which is a track of its 
   `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
   the sheet, with its tags, added to and removed from every selected item, and their
   toasts and Undo. Measures issue #442.
-- [ ] `gnome-selection-fields` (medium; after `gnome-selection-details`): the fields in the
+- [ ] `summary-some-tags` (medium; after `gnome-selection-details`): `POST
+  /api/items/summary` and the core's summary name the tags only some of the items carry,
+  each with how many, up to a limit ([server.md](design/server.md#many-items-at-once)),
+  measured at 100,000 items, and during an import as issue #442 was.
+- [ ] `gnome-selection-tags` (medium; after `summary-some-tags`): the details of a
+  selection show those tags as rows under the chips, each given to the rest or taken off
+  in one press ([decision
+  0217](decisions/0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md)).
+- [ ] `gnome-selection-fields` (medium; after `gnome-selection-tags`): the fields in the
   details of a selection, on the rows of one item's form: Mixed, the Save button of a
   typed row, and their toasts and Undo.
 

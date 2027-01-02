@@ -6,7 +6,7 @@ use hoard_core::http::HttpError;
 use hoard_core::shell::Abilities;
 use hoard_core::viewer::{ViewerFile, ViewerItem, ViewerState, ViewerStatus};
 
-use crate::item_states::{Change, Run, StateActions};
+use crate::item_states::{self, Change, Run, StateActions};
 use crate::strings;
 
 /// Where the fetch and decoding of the picture's file has got to, or the playing of a
@@ -120,8 +120,14 @@ pub enum Page {
 
 /// Which of the header's buttons and the menu's entries there are: what the item read
 /// says it is, and none on a state page.
-/// Delete Permanently is there in the Trash alone, the `run` of its viewer.
-pub fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
+/// Delete Permanently is there in the Trash alone, the `run` of its viewer, and the marks
+/// of sensitivity nowhere in it, nor where sensitive items do not show (`shows`).
+pub fn state_actions(
+    state: &ViewerState,
+    abilities: Abilities,
+    shows: bool,
+    run: Run,
+) -> StateActions {
     let item = state
         .item
         .as_ref()
@@ -136,7 +142,12 @@ pub fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> Sta
         trash: triage && trashed == Some(false),
         restore: triage && trashed == Some(true),
         delete: abilities.delete_for_good && run == Run::Trash && trashed == Some(true),
+        ..StateActions::default()
     }
+    .with_marks(
+        triage && shows && run != Run::Trash && trashed == Some(false),
+        item_states::known(item.and_then(|item| item.sensitive)),
+    )
 }
 
 /// The change the Delete key asks for where `offered` is what the keys do.
@@ -168,9 +179,11 @@ pub fn key_actions(
             trash: abilities.triage && run != Run::Trash,
             restore: false,
             delete: abilities.delete_for_good && run == Run::Trash && !left,
+            ..StateActions::default()
         }
     } else {
-        state_actions(state, abilities, run)
+        // No key marks sensitive.
+        state_actions(state, abilities, false, run)
     }
 }
 
@@ -652,7 +665,38 @@ mod tests {
             trash,
             restore: false,
             delete: false,
+            ..StateActions::default()
         }
+    }
+
+    /// Without the marks of sensitivity, which have a test of their own.
+    fn state_actions(state: &ViewerState, abilities: Abilities, run: Run) -> StateActions {
+        super::state_actions(state, abilities, false, run)
+    }
+
+    #[test]
+    fn the_viewers_marks_are_by_run_role_what_shows_and_what_the_item_says() {
+        let marks = |state: &ViewerState, who, shows, run| {
+            let o = super::state_actions(state, who, shows, run);
+            (o.mark_sensitive, o.mark_not_sensitive)
+        };
+        let mut state = ready(ItemKind::Image);
+        let (may, may_not) = (triager(true), triager(false));
+        for (sensitive, seen) in [
+            (Some(false), (true, false)),
+            (Some(true), (false, true)),
+            (None, (true, true)),
+        ] {
+            state.item.as_mut().unwrap().sensitive = sensitive;
+            for run in [Run::Inbox, Run::Elsewhere] {
+                assert_eq!(marks(&state, may, true, run), seen);
+                assert_eq!(marks(&state, may, false, run), (false, false));
+                assert_eq!(marks(&state, may_not, true, run), (false, false));
+            }
+            assert_eq!(marks(&state, may, true, Run::Trash), (false, false));
+        }
+        state.item.as_mut().unwrap().trashed = Some(true);
+        assert_eq!(marks(&state, may, true, Run::Elsewhere), (false, false));
     }
 
     fn restore_alone() -> StateActions {

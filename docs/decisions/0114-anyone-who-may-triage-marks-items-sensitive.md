@@ -1,7 +1,7 @@
 # 0114: Anyone who may triage marks items sensitive, and is asked first when they will not see them again
 
 - Date: 2026-12-28
-- Status: Accepted
+- Status: Superseded by 0215
 
 ## Context
 

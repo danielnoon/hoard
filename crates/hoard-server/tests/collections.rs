@@ -1069,6 +1069,40 @@ async fn a_smart_collections_items_and_count_are_its_querys_matches() {
 }
 
 #[tokio::test]
+async fn a_smart_collections_range_says_the_query_it_was_read_by_and_no_other_range_does() {
+    let server = TestServer::start().await;
+    let item = server.add_item(ItemSpec::titled("a").added_at(10)).await;
+    tag(&server, item, "cat").await;
+    let tag_id = server.get(&format!("/api/items/{item}")).await.json()["tags"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let cats = make_smart_with(&server, "Cats", "cat").await;
+    let none = make_smart_with(&server, "None", "title:absent").await;
+    let regular = make(&server, "Regular", None).await;
+    file(&server, regular, &[item]).await;
+
+    for (id, total, query) in [(cats, 1, "cat"), (none, 0, "title:absent")] {
+        let range = server.get(&items_path(id)).await.json();
+        assert_eq!(
+            (&range["total"], &range["query"]),
+            (&json!(total), &json!(query))
+        );
+    }
+    for path in [
+        items_path(regular),
+        "/api/places/all/items".to_owned(),
+        format!("/api/tags/{tag_id}/items"),
+        "/api/search?q=cat".to_owned(),
+    ] {
+        let range = server.get(&path).await;
+        assert_eq!(range.status, 200, "{range:?}");
+        let range = range.json();
+        assert_eq!(range["total"], 1, "{path}");
+        assert!(range.get("query").is_none(), "{path}: {range}");
+    }
+}
+
+#[tokio::test]
 async fn a_smart_collection_whose_query_has_mistakes_now_answers_them() {
     let server = TestServer::start().await;
     let item = server.add_item(ItemSpec::titled("a")).await;

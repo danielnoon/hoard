@@ -391,6 +391,7 @@ fn answer(total: u64, tiles: Vec<Tile>) -> Result<crate::grid::Answer, crate::ap
         tiles,
         orders: None,
         unseen: None,
+        query: None,
     })
 }
 

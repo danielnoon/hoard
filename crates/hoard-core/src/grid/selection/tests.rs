@@ -68,6 +68,8 @@ pub(in crate::grid) struct World {
     pub(in crate::grid) reads: Vec<(u64, Job)>,
     /// The ranges asked for and not answered.
     pub(in crate::grid) ranges: Vec<Weak<RangeRead>>,
+    /// The query a smart collection's items are read by.
+    query: Option<String>,
 }
 
 impl World {
@@ -77,6 +79,11 @@ impl World {
 
     /// `data` over `count` items, whose first pages are loaded.
     fn of(data: Data, count: usize) -> World {
+        World::read_by(data, count, None)
+    }
+
+    /// As [`World::of`], the items read by a smart collection's `query`.
+    fn read_by(data: Data, count: usize, query: Option<String>) -> World {
         let mut world = World {
             data,
             items: (0..count).collect(),
@@ -84,6 +91,7 @@ impl World {
             run: Vec::new(),
             reads: Vec::new(),
             ranges: Vec::new(),
+            query,
         };
         world.show(0);
         world
@@ -147,6 +155,7 @@ impl World {
                 .collect(),
             orders: Some((sort, "added:desc".into())),
             unseen: None,
+            query: self.query.clone(),
         };
         let first = generation == self.data.generation && !self.data.items.learned;
         let asked = (generation, departures);
@@ -211,9 +220,14 @@ impl World {
 
     /// Moves the item to the Trash by a command of this device's.
     fn trash(&mut self, n: usize) {
-        self.data.command_taken(id(n), Change::MoveToTrash);
+        self.take_out(n, Change::MoveToTrash);
+    }
+
+    /// The same by a `change` that takes an item out.
+    fn take_out(&mut self, n: usize, change: Change) {
+        self.data.command_taken(id(n), change);
         self.items.retain(|item| *item != n);
-        (self.data).command_answered(id(n), Change::MoveToTrash, &Ok(()));
+        (self.data).command_answered(id(n), change, &Ok(()));
         self.data
             .items_changed(&[id(n)], &[ApiPlace::All], Some(MINE), MINE);
         self.follow();
@@ -289,6 +303,93 @@ fn loaded_tiles_are_selected_and_taken_out_in_the_call() {
     assert_eq!(world.data.state.selection, None);
     assert!(world.all_selected().is_empty());
     assert!(world.ranges.is_empty(), "all was loaded");
+}
+
+#[test]
+fn taking_the_last_item_out_ends_the_selection() {
+    let mut world = World::new(50);
+    let over = |world: &mut World| {
+        world.follow();
+        world.data.state.selection.is_none()
+    };
+    // Begun with nothing selected it waits, and a call that changes nothing leaves it so.
+    world.data.begin_selecting();
+    world.select(3, 6, false);
+    assert!(!over(&mut world));
+
+    let before = world.data.selection_version;
+    world.data.toggle(4);
+    world.data.toggle(9);
+    world.data.toggle(4);
+    assert!(!over(&mut world), "one is left");
+    world.data.toggle(9);
+    assert!(over(&mut world));
+    assert_eq!(world.data.selection_version, before + 4);
+    assert!(world.all_selected().is_empty());
+
+    world.select(3, 6, true);
+    world.select(0, 20, false);
+    assert!(over(&mut world));
+
+    // Everything, less every item.
+    world.data.select_all();
+    world.select(0, 48, false);
+    assert!(!over(&mut world));
+    let version = world.data.selection_version;
+    world.data.toggle(49);
+    assert!(over(&mut world));
+    assert!(world.data.selection_version > version);
+}
+
+#[test]
+fn a_range_taken_out_whole_ends_the_selection_and_one_given_up_does_not() {
+    let mut world = World::new(1000);
+    world.select(300, 499, true);
+    world.select(300, 499, false);
+    assert_eq!(world.data.state.selection, None);
+    assert!(world.ranges.iter().all(|range| range.strong_count() == 0));
+
+    world.select(300, 499, true);
+    world.items.pop();
+    let stood = (0..world.ranges.len()).map(|_| world.answer(0)).last();
+    assert_eq!(stood, Some(None));
+    assert_eq!((world.count(), world.state().range_lost), (0, true));
+}
+
+#[test]
+fn the_last_item_this_device_takes_out_of_the_grid_ends_the_selection() {
+    for watched in [false, true] {
+        for everything in [false, true] {
+            let mut world = World::new(if everything { 2 } else { 50 });
+            if watched {
+                world.data.viewers.insert(VIEWER);
+            }
+            if everything {
+                world.data.select_all();
+            } else {
+                world.select(0, 1, true);
+            }
+            world.trash(1);
+            world.land_all();
+            assert_eq!(world.count(), 1, "one is left");
+            let version = world.data.selection_version;
+            world.trash(0);
+            assert_eq!(world.data.state.selection, None);
+            assert!(world.data.selection_version > version);
+        }
+    }
+    // What takes out an item that has departed already takes nothing from the one left.
+    let mut world = World::new(2);
+    world.data.viewers.insert(VIEWER);
+    world.data.select_all();
+    world.trash(1);
+    world.take_out(1, Change::MarkSensitive);
+    assert_eq!(world.count(), 1);
+    // One of none selected takes nothing out.
+    let mut world = World::new(50);
+    world.data.begin_selecting();
+    world.trash(3);
+    assert_eq!(world.count(), 0);
 }
 
 #[test]
@@ -694,17 +795,27 @@ fn everything_is_of_the_grid_as_it_was_last_read_through_a_new_order() {
 }
 
 #[test]
-fn everything_of_a_smart_collection_waits_for_the_query_it_is_read_by() {
-    let mut world = World::of(Data::new(Place::Collection { id: 4 }, None), 300);
-    world.land_all();
+fn everything_of_a_smart_collection_is_named_with_the_query_its_items_were_read_by() {
+    let smart = ShellCollectionKind::Smart;
+    let place = || Data::new(Place::Collection { id: 4 }, None);
+    let read_by = Some("title:red".to_owned());
+    let other = Some("title:blue".to_owned());
+
+    // The items answer, and then the collection, whose query another device has changed.
+    let mut world = World::read_by(place(), 300, read_by.clone());
     world.data.select_all();
     // Its items were read, and not what kind it is.
     assert!(world.data.selected().is_none());
-    let smart = ShellCollectionKind::Smart;
-    (world.data).learn_collection(smart, Some("title:red".into()));
+    (world.data).learn_collection(smart, other.clone());
     world.data.note_everything();
-    let read = everything(&world.data).unwrap();
-    assert_eq!(read.query.as_deref(), Some("title:red"));
+    assert_eq!(everything(&world.data).unwrap().query, read_by);
+
+    // The other order.
+    let mut data = place();
+    data.learn_collection(smart, other);
+    let mut world = World::read_by(data, 300, read_by.clone());
+    world.data.select_all();
+    assert_eq!(everything(&world.data).unwrap().query, read_by);
 }
 
 /// A library whose requests the test sees as they come, and answers one by one.
@@ -828,6 +939,7 @@ fn a_new_search_ends_the_selection_and_a_new_order_does_not() {
             tiles: (0..9).map(|n| tile(n, false)).collect(),
             orders: None,
             unseen: None,
+            query: None,
         };
         data.search_answered(job.seq, SearchOutcome::Found(read, answer));
     };
@@ -896,8 +1008,9 @@ fn sensitive_is_as_far_as_the_tiles_have_told() {
     world.data.toggle(0);
     world.follow();
     assert_eq!(told(&world), SomeOrUnknown);
-    world.select(0, 2, false);
+    world.select(1, 2, false);
     assert_eq!(told(&world), No);
+    world.select(0, 0, false);
 
     // Of a range, once every tile of it has been seen, before its answer or after.
     world.select(300, 300, true);
@@ -1183,14 +1296,17 @@ struct Both {
     /// How often a selection with ranges held as asked was held against the model: its
     /// count, its tiles.
     told: (usize, usize),
+    /// How often the selection ended with its last item.
+    ends: usize,
 }
 
 const COUNT: usize = 900;
 
 /// Goes through random calls and answers. Where `calm`, no order is new and nothing leaves
 /// the library, so that every range stands and the model can always say what is asked.
-/// Returns how often it could with ranges held as asked.
-fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize) {
+/// Returns how often it could with ranges held as asked, its count and its tiles, and how
+/// often the selection ended with its last item.
+fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize, usize) {
     let _seed = Seed(seed);
     let mut random = Random(seed);
     let mut both = Both {
@@ -1198,6 +1314,7 @@ fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize) {
         model: Model::new(false),
         taken: None,
         told: (0, 0),
+        ends: 0,
     };
     both.model.begun = false;
     let mut seen = (0, 0, Vec::new());
@@ -1219,6 +1336,16 @@ fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize) {
                 let call = both.expected((at, at), selected);
                 both.world.data.toggle(at);
                 both.note(call);
+            }
+            5 if random.below(3) == 0 => {
+                // All that is selected is taken out again, a run at a time.
+                let runs = world.all_selected();
+                for run in runs.into_iter().take(3) {
+                    let (first, last) = (run.first, run.first + run.count - 1);
+                    let call = both.expected((first, last), false);
+                    both.world.data.select(first, last, false);
+                    both.note(call);
+                }
             }
             5 if random.below(5) == 0 => {
                 let nothing_out = model.held_as_asked().next().is_none();
@@ -1285,8 +1412,19 @@ fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize) {
                 // On an item the grid holds, as a tile's or a viewer's is.
                 let n = world.items[random.below(world.items.len())];
                 if world.data.fresh_position_of(id(n)).is_some() && world.data.items.learned {
+                    let total = world.data.library_total().unwrap();
+                    let known = model.known().contains(&n) != model.everything;
                     world.trash(n);
                     model.take_out(n);
+                    both.follow_end(known.then_some(true), total - 1);
+                    if random.below(3) == 0 {
+                        // By another command of this device's, under a viewer on the
+                        // departed.
+                        let world = &mut both.world;
+                        world.take_out(n, Change::MarkSensitive);
+                        let total = world.data.library_total().unwrap();
+                        both.follow_end(None, total);
+                    }
                 }
             }
             18 => {
@@ -1319,7 +1457,7 @@ fn whatever_is_done(seed: u64, calm: bool) -> (usize, usize) {
         both.land(0);
     }
     both.check(0, calm);
-    both.told
+    (both.told.0, both.told.1, both.ends)
 }
 
 impl Both {
@@ -1360,20 +1498,23 @@ impl Both {
         let (world, model) = (&mut self.world, &mut self.model);
         let out = world.ranges.len();
         world.follow();
+        let ended = world.data.selection.is_none();
         model.begun = true;
         let adds = |said: &Said| said.selected != model.everything;
         if !adds(&call) && model.known().is_empty() && !model.held_as_asked().any(adds) {
             assert_eq!(world.ranges.len(), out, "nothing can change");
             return;
         }
+        // Of a selection that ended nothing is read.
         assert_eq!(
             world.ranges.len() - out,
-            usize::from(!call.range.is_empty())
+            usize::from(!call.range.is_empty() && !ended)
         );
-        if !call.range.is_empty() {
+        if !call.range.is_empty() && !ended {
             call.read = Read::Out(world.ranges[out].clone());
         }
-        model.lost = match (model.lost, model.changes(&call)) {
+        let changes = model.changes(&call);
+        model.lost = match (model.lost, changes) {
             (Some(false), _) | (_, Some(true)) => Some(false),
             (lost, Some(false)) => lost,
             (_, None) => None,
@@ -1383,6 +1524,28 @@ impl Both {
             model.displace(Placed::Moved);
         }
         model.said.push(call);
+        let total = self.world.data.library_total().unwrap();
+        self.follow_end(changes, total);
+    }
+
+    /// The model ends with the grid's selection: a call that `changed` it, where that can
+    /// be told, has left nothing of the library's `total` items selected.
+    fn follow_end(&mut self, changed: Option<bool>, total: u64) {
+        let (world, model) = (&self.world, &mut self.model);
+        let ended = model.begun && world.data.selection.is_none();
+        if model.begun && model.tells_count() {
+            let set = model.set(|_| true).len() as u64;
+            let left = if model.everything { total - set } else { set };
+            if ended {
+                assert_eq!(left, 0, "it ended with some left");
+            } else if changed == Some(true) {
+                assert!(left > 0, "it went on with none left");
+            }
+        }
+        if ended {
+            self.ends += 1;
+            *model = Model::new(false);
+        }
     }
 
     /// A page is answered, which moves the items if it is a generation's first.
@@ -1478,16 +1641,15 @@ impl Both {
 
 #[test]
 fn whatever_is_called_and_answered_each_item_is_as_the_last_call_said() {
-    for seed in 0..50 {
-        whatever_is_done(seed, true);
-    }
+    let ends: usize = (0..50).map(|seed| whatever_is_done(seed, true).2).sum();
+    assert!(ends > 50, "too seldom: {ends}");
 }
 
 #[test]
 fn whatever_leaves_and_moves_each_item_is_as_the_last_call_said() {
     let mut told = (0, 0);
     for seed in 0..50 {
-        let (counts, tiles) = whatever_is_done(seed, false);
+        let (counts, tiles, _) = whatever_is_done(seed, false);
         told = (told.0 + counts, told.1 + tiles);
     }
     assert!(told.0 > 500 && told.1 > 500, "too seldom: {told:?}");

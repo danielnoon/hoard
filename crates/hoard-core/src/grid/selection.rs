@@ -108,6 +108,8 @@ pub(super) struct AskedOf {
     pub search: Option<SearchRead>,
     pub sort: Option<String>,
     pub until: Option<i64>,
+    /// A smart collection's query, by which the items were read.
+    pub query: Option<String>,
 }
 
 /// What "everything" names: a grid as it was last read.
@@ -292,6 +294,7 @@ impl RangeReader {
             search,
             sort,
             until,
+            query: _,
         } = of;
         if let Some(read) = search {
             let query = SearchQuery {
@@ -942,10 +945,26 @@ impl Data {
         }
         if selection.select(&picked, asked, selected) {
             self.selection_version += 1;
+            if !selected && self.end_if_none_left(0) {
+                return;
+            }
         }
+        let selection = self.selection.as_ref().expect("it was begun");
         if begun && let Some(range) = selection.unread.last() {
             self.range_reads.push_back(Arc::downgrade(&range.read));
         }
+    }
+
+    /// Ends a selection of which a change has left nothing, and returns whether it has.
+    /// `gone` of the items the grid still counts have left it.
+    fn end_if_none_left(&mut self, gone: u64) -> bool {
+        let left = (self.selection.as_ref())
+            .zip(self.library_total())
+            .map(|(selection, total)| selection.count(total.saturating_sub(gone)));
+        if left == Some(0) {
+            self.end_selecting();
+        }
+        left == Some(0)
     }
 
     /// What is to be read of the items at `span` that are not `picked`, with their
@@ -982,7 +1001,8 @@ impl Data {
         Some((read, runs))
     }
 
-    /// Selects the tile if it is not selected, and takes it out if it is.
+    /// Selects the tile if it is not selected, and takes it out if it is, which ends the
+    /// selection with the last one.
     pub(super) fn toggle(&mut self, position: u64) {
         let selected = self.selected_in(position, 1).is_empty();
         self.select(position, position, selected);
@@ -1083,7 +1103,7 @@ impl Data {
         };
         self.everything_of = of.until.map(|until| EverythingOf {
             search: of.search.clone(),
-            query: self.saved_query.clone(),
+            query: of.query.clone(),
             sort: of.sort.clone(),
             until,
         });
@@ -1141,10 +1161,15 @@ impl Data {
         selection.saw(pages.flat_map(|loaded| &loaded.tiles).filter_map(item_of));
     }
 
-    /// An item leaves the grid by a command of this device's.
-    pub(super) fn leave_selection(&mut self, item: ItemId, at: Option<u64>) {
-        if let Some(selection) = &mut self.selection {
-            self.selection_version += u64::from(selection.leave(item, at));
+    /// An item leaves the grid by a command of this device's, which ends the selection if
+    /// nothing else is selected. `at` is where the grid holds it, and `counted` whether it
+    /// still counts it.
+    pub(super) fn leave_selection(&mut self, item: ItemId, at: Option<u64>, counted: bool) {
+        if let Some(selection) = &mut self.selection
+            && selection.leave(item, at)
+        {
+            self.selection_version += 1;
+            self.end_if_none_left(u64::from(counted));
         }
     }
 

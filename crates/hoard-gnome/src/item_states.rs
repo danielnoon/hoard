@@ -5,6 +5,7 @@
 //!
 //! What decides is in functions without GTK; [`ItemStates`] sends the commands.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -13,11 +14,12 @@ use std::sync::Arc;
 use adw::prelude::*;
 use futures_channel::oneshot;
 use gtk::{gdk, glib};
-use hoard_core::grid::{GridState, SearchAnswer};
-use hoard_core::shell::{Abilities, Place, ShellModel, StateError, TrashEmptying};
+use hoard_core::grid::{GridState, SearchAnswer, SearchView, Selected, SelectedSensitive};
+use hoard_core::shell::{Abilities, Place, ShellModel, ShellState, StateError, TrashEmptying};
 
 use crate::pending;
 use crate::strings;
+use crate::toasts::Toasts;
 use crate::viewer::editing::ToastText;
 
 /// What is done to an item's state.
@@ -29,6 +31,9 @@ pub enum Change {
     ReturnToInbox,
     /// Sent only after [`ItemStates::ask_delete`]'s question, or as its Try Again.
     DeleteForGood,
+    /// Offered only where sensitive items show, so the item stays.
+    MarkSensitive,
+    MarkNotSensitive,
 }
 
 impl Change {
@@ -37,8 +42,51 @@ impl Change {
         match self {
             Change::Trash => Some(Change::Restore),
             Change::Triage => Some(Change::ReturnToInbox),
+            Change::MarkSensitive => Some(Change::MarkNotSensitive),
+            Change::MarkNotSensitive => Some(Change::MarkSensitive),
             Change::Restore | Change::ReturnToInbox | Change::DeleteForGood => None,
         }
+    }
+
+    /// Whether it marks sensitive, or not: after which the item is where it was, in
+    /// every run.
+    pub fn of_sensitive(self) -> bool {
+        matches!(self, Change::MarkSensitive | Change::MarkNotSensitive)
+    }
+
+    /// Whether it asks the library to mark the item sensitive; none for another change.
+    fn asks_sensitive(self) -> Option<bool> {
+        match self {
+            Change::MarkSensitive => Some(true),
+            Change::MarkNotSensitive => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// Whether sensitive items show on this computer: to someone granted them, who has
+/// turned them on here.
+pub fn shows_sensitive(state: &ShellState) -> bool {
+    state.sensitive_granted && state.shows_sensitive
+}
+
+/// Whether a toast may have its button: one of a mark, or of an unmark, only where
+/// sensitive items show, its Undo and Try Again being for someone who sees the items.
+pub fn keeps_button(of_mark: bool, shows: bool) -> bool {
+    !of_mark || shows
+}
+
+/// Whether the toast that stands is taken down as sensitive items go from `showed` to
+/// `shows`: one of a mark that has a button (`mark_button`).
+pub fn takes_down(mark_button: bool, showed: bool, shows: bool) -> bool {
+    showed && !keeps_button(mark_button, shows)
+}
+
+/// `text` of a failed `change` as it is said where sensitive items show or not.
+pub fn for_shown(text: ToastText, change: Change, shows: bool) -> ToastText {
+    ToastText {
+        retry: text.retry && keeps_button(change.of_sensitive(), shows),
+        ..text
     }
 }
 
@@ -67,6 +115,10 @@ pub fn done_toast(change: Change, name: Option<&str>) -> Option<String> {
         (Change::Trash, None) => Some(strings::item_moved_to_trash().to_owned()),
         (Change::Triage, Some(name)) => Some(strings::marked_triaged(name)),
         (Change::Triage, None) => Some(strings::item_marked_triaged().to_owned()),
+        (Change::MarkSensitive, Some(name)) => Some(strings::marked_sensitive(name)),
+        (Change::MarkSensitive, None) => Some(strings::item_marked_sensitive().to_owned()),
+        (Change::MarkNotSensitive, Some(name)) => Some(strings::marked_not_sensitive(name)),
+        (Change::MarkNotSensitive, None) => Some(strings::item_marked_not_sensitive().to_owned()),
         (Change::Restore | Change::ReturnToInbox | Change::DeleteForGood, _) => None,
     }
 }
@@ -98,6 +150,16 @@ pub fn failure_toast(error: &StateError, change: Change, name: Option<&str>) -> 
                 }
                 (Change::DeleteForGood, Some(name)) => strings::could_not_delete(name),
                 (Change::DeleteForGood, None) => strings::could_not_delete_item().to_owned(),
+                (Change::MarkSensitive, Some(name)) => strings::could_not_mark_sensitive(name),
+                (Change::MarkSensitive, None) => {
+                    strings::could_not_mark_item_sensitive().to_owned()
+                }
+                (Change::MarkNotSensitive, Some(name)) => {
+                    strings::could_not_mark_not_sensitive(name)
+                }
+                (Change::MarkNotSensitive, None) => {
+                    strings::could_not_mark_item_not_sensitive().to_owned()
+                }
             };
             let retry = matches!(
                 error,
@@ -133,12 +195,12 @@ pub fn undo_failure(
         .flatten()
 }
 
-/// What is asked before something is deleted for good.
+/// What is asked before something is done.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Question {
     pub heading: String,
-    pub body: &'static str,
-    /// The destructive response's label.
+    pub body: Cow<'static, str>,
+    /// The label of the response that does it.
     pub confirm: &'static str,
 }
 
@@ -148,15 +210,21 @@ pub fn delete_question(name: Option<&str>) -> Question {
             || strings::permanently_delete_item().to_owned(),
             strings::permanently_delete,
         ),
-        body: strings::permanently_delete_body(),
+        body: strings::permanently_delete_body().into(),
         confirm: strings::delete(),
     }
 }
 
-pub fn empty_trash_question() -> Question {
+/// `unseen` is whether the Trash holds items hidden from the person.
+pub fn empty_trash_question(unseen: bool) -> Question {
+    let body = strings::empty_the_trash_body();
     Question {
         heading: strings::empty_the_trash_question().to_owned(),
-        body: strings::empty_the_trash_body(),
+        body: if unseen {
+            format!("{body} {}", strings::empty_the_trash_hidden()).into()
+        } else {
+            body.into()
+        },
         confirm: strings::empty_trash(),
     }
 }
@@ -181,7 +249,7 @@ pub fn empty_refused(error: &StateError) -> ToastText {
 #[derive(Debug)]
 pub struct Responses {
     pub cancel: &'static str,
-    /// The destructive one.
+    /// The one that does what was asked about.
     pub confirm: &'static str,
     /// What Enter activates.
     pub default: &'static str,
@@ -243,7 +311,7 @@ impl QuestionKeys {
     }
 }
 
-/// Keeps a question's Enter and Space from the destructive button until the person has
+/// Keeps a question's Enter and Space from the button that acts until the person has
 /// moved the focus, and the focus ring on Cancel: `dialog`'s default response. Gives the
 /// handler on `window`, the one the dialog is presented on, to be let go when the question
 /// closes.
@@ -358,7 +426,7 @@ pub fn leaves(run: Run, change: Change) -> bool {
         Change::Trash => run != Run::Trash,
         Change::Restore => run == Run::Trash,
         Change::Triage => run == Run::Inbox,
-        Change::ReturnToInbox => false,
+        Change::ReturnToInbox | Change::MarkSensitive | Change::MarkNotSensitive => false,
         Change::DeleteForGood => true,
     }
 }
@@ -371,16 +439,61 @@ pub struct StateActions {
     pub restore: bool,
     /// Delete Permanently.
     pub delete: bool,
+    pub mark_sensitive: bool,
+    pub mark_not_sensitive: bool,
+}
+
+impl StateActions {
+    /// Whether any of the marks of sensitivity is offered.
+    pub fn marks(self) -> bool {
+        self.mark_sensitive || self.mark_not_sensitive
+    }
+
+    /// The marks of sensitivity alone.
+    pub fn marks_alone(self) -> StateActions {
+        StateActions {
+            mark_sensitive: self.mark_sensitive,
+            mark_not_sensitive: self.mark_not_sensitive,
+            ..StateActions::default()
+        }
+    }
+
+    /// With the marks that what is `known` of the items gives; none unless `may`.
+    pub fn with_marks(self, may: bool, known: SelectedSensitive) -> StateActions {
+        StateActions {
+            mark_sensitive: may && known != SelectedSensitive::All,
+            mark_not_sensitive: may && known != SelectedSensitive::None,
+            ..self
+        }
+    }
 }
 
 /// What a tile offers in a grid of `run`: it does not say whether its item is in the
 /// Inbox, so only the Inbox offers Mark as Triaged.
-pub fn offered(run: Run, abilities: Abilities) -> StateActions {
+/// `shown` is whether sensitive items show here, and `known` what is known of whether
+/// the items are sensitive.
+pub fn offered(
+    run: Run,
+    abilities: Abilities,
+    shown: bool,
+    known: SelectedSensitive,
+) -> StateActions {
     StateActions {
         triage: abilities.triage && run == Run::Inbox,
         trash: abilities.triage && run != Run::Trash,
         restore: abilities.triage && run == Run::Trash,
         delete: abilities.delete_for_good && run == Run::Trash,
+        ..StateActions::default()
+    }
+    .with_marks(abilities.triage && shown && run != Run::Trash, known)
+}
+
+/// What is known of whether one item is sensitive, where it has been read.
+pub fn known(sensitive: Option<bool>) -> SelectedSensitive {
+    match sensitive {
+        Some(true) => SelectedSensitive::All,
+        Some(false) => SelectedSensitive::None,
+        None => SelectedSensitive::SomeOrUnknown,
     }
 }
 
@@ -417,6 +530,10 @@ pub struct Leaving(HashMap<String, Vec<Taken>>);
 
 impl Leaving {
     pub fn stage(&mut self, command: &Command, stage: Stage) {
+        // Nothing leaves by it.
+        if command.change.of_sensitive() {
+            return;
+        }
         match stage {
             Stage::Begun => self.0.entry(command.id.clone()).or_default().push(Taken {
                 serial: command.serial,
@@ -468,7 +585,7 @@ impl Leaving {
                 Change::Restore => trashed = Some(false),
                 Change::Triage => triaged = true,
                 Change::ReturnToInbox => triaged = false,
-                Change::DeleteForGood => {}
+                Change::DeleteForGood | Change::MarkSensitive | Change::MarkNotSensitive => {}
             }
         }
         match run {
@@ -500,12 +617,131 @@ impl Leaving {
     }
 }
 
+/// What says which items a selection names.
+pub trait Holds {
+    fn holds_item(&self, id: &str) -> bool;
+}
+
+impl Holds for Arc<Selected> {
+    fn holds_item(&self, id: &str) -> bool {
+        self.holds(id.to_owned())
+    }
+}
+
+/// What a grid's tiles are of: its place, or the results of a search of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shows {
+    pub place: Place,
+    /// The search's text and whether it is of the whole library.
+    pub search: Option<(String, bool)>,
+}
+
+impl Shows {
+    /// What a grid of `place` with `search` set shows: until the results are shown, the
+    /// tiles are the place's.
+    pub fn of(place: Place, search: Option<&SearchView>) -> Shows {
+        Shows {
+            place,
+            search: search
+                .filter(|search| search.results_shown)
+                .map(|search| (search.text.clone(), search.everywhere)),
+        }
+    }
+}
+
+/// A selection whose action is sent: what the tiles of its items are dimmed by.
+#[derive(Clone)]
+pub struct SentSelection<T = Arc<Selected>> {
+    /// Higher for a later one.
+    pub serial: u64,
+    pub of: T,
+    pub change: Change,
+    /// What the grid it was taken from showed.
+    pub from: Shows,
+    /// Whether it is everything in that grid, less some: then it holds items the grid
+    /// never had, those of other places among them.
+    pub everything: bool,
+}
+
+/// The selections on their way, and those done whose items' tiles may not be gone yet.
+#[derive(Clone)]
+pub struct Selections<T = Arc<Selected>>(Vec<(SentSelection<T>, Option<u64>)>);
+
+impl<T> Default for Selections<T> {
+    fn default() -> Selections<T> {
+        Selections(Vec::new())
+    }
+}
+
+impl<T: Holds + Clone> Selections<T> {
+    /// `Begun` adds it; `Done`, answered at the grid's `tiles_version`, keeps it until the
+    /// grid has caught up; `Failed`, which is also an answer of nothing changed, an Undo
+    /// and a delete for good the library has taken, forgets it.
+    pub fn stage(&mut self, sent: &SentSelection<T>, stage: Stage, tiles_version: u64) {
+        match stage {
+            // Nothing leaves by a mark that stays.
+            Stage::Begun if sent.change.of_sensitive() => {}
+            Stage::Begun => self.0.push((sent.clone(), None)),
+            Stage::Done => {
+                for (held, answered) in &mut self.0 {
+                    if held.serial == sent.serial {
+                        *answered = Some(tiles_version);
+                    }
+                }
+            }
+            Stage::Failed => self.0.retain(|(held, _)| held.serial != sent.serial),
+        }
+    }
+
+    /// Keeps those on their way alone, for the pages made meanwhile to start from.
+    pub fn on_the_way(&mut self, sent: &SentSelection<T>, stage: Stage) {
+        match stage {
+            Stage::Begun => self.stage(sent, stage, 0),
+            Stage::Done | Stage::Failed => self.stage(sent, Stage::Failed, 0),
+        }
+    }
+
+    /// Whether the item `id` is on its way out of `run`, in a grid that shows `shows`.
+    /// Everything less some holds every other item too, so it says so only where what it
+    /// was taken from is shown.
+    pub fn out(&self, run: Run, shows: &Shows, id: &str) -> bool {
+        self.0.iter().any(|(sent, _)| {
+            leaves(run, sent.change)
+                && (!sent.everything || sent.from == *shows)
+                && sent.of.holds_item(id)
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Forgets the answered ones the grid has caught up with: a selection picked by hand
+    /// when no tile shown is held by it, and everything at a later `tiles_version` than
+    /// that of its answer, since it holds items added later too.
+    pub fn prune(&mut self, tiles_version: u64, shows_held: impl Fn(&T) -> bool) {
+        self.0.retain(|(sent, answered)| match answered {
+            None => true,
+            Some(at) if sent.everything => tiles_version <= *at,
+            Some(_) => shows_held(&sent.of),
+        });
+    }
+
+    /// Forgets the answered ones: the person reads the place again.
+    pub fn forget_answered(&mut self) {
+        self.0.retain(|(_, answered)| answered.is_none());
+    }
+}
+
 /// What a grid dims: the run of the tiles it shows, and what was done to their items.
 /// The page and its tiles share it.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Dimming {
     pub run: Cell<Run>,
+    /// What the grid shows, once it is known.
+    pub shows: RefCell<Option<Shows>>,
     pub leaving: RefCell<Leaving>,
+    pub selections: RefCell<Selections>,
     /// Whether the page has shown an item's tile.
     read: Cell<bool>,
 }
@@ -514,58 +750,124 @@ impl Dimming {
     /// Forgets the answered ids that no tile shows any more (`Leaving::prune`), once the
     /// page has shown an item's tile: until then its first read, which may be from before
     /// the change, is still to come.
-    pub fn prune(&self, shows_item: impl Fn() -> bool, still_shown: impl Fn(&str) -> bool) {
+    pub fn prune(
+        &self,
+        shows_item: impl Fn() -> bool,
+        still_shown: impl Fn(&str) -> bool,
+        tiles_version: u64,
+        shows_held: impl Fn(&Arc<Selected>) -> bool,
+    ) {
         if !self.read.get() {
             self.read.set(shows_item());
         }
         // With none on its way, the tiles are not looked through.
-        if self.read.get() && !self.leaving.borrow().is_empty() {
-            self.leaving.borrow_mut().prune(still_shown);
+        if self.read.get() {
+            if !self.leaving.borrow().is_empty() {
+                self.leaving.borrow_mut().prune(still_shown);
+            }
+            if !self.selections.borrow().is_empty() {
+                self.selections
+                    .borrow_mut()
+                    .prune(tiles_version, shows_held);
+            }
         }
     }
 
     pub fn dims(&self, id: &str) -> bool {
         self.leaving.borrow().out(self.run.get(), id)
+            || (self.shows.borrow().as_ref())
+                .is_some_and(|shows| self.selections.borrow().out(self.run.get(), shows, id))
     }
 }
 
-/// The action on the item a viewer shows that its state may not yet say: it is not acted
-/// on so again until another item is shown, or the action failed or was undone.
+/// What was done to the item a viewer shows that its state may not yet say: it is not
+/// acted on so again until another item is shown, or the action failed or was undone.
 #[derive(Debug, Default)]
-pub struct Acted(Option<Command>);
+pub struct Acted {
+    state: Option<Command>,
+    /// The last mark of sensitivity, kept apart: a triage sent meanwhile stays masked.
+    /// With it, whether it has been answered.
+    sensitive: Option<(Command, bool)>,
+}
 
 impl Acted {
     /// Takes `stage` of `command`, while the viewer shows the item `shown`.
     pub fn stage(&mut self, shown: Option<&str>, command: &Command, stage: Stage) {
+        if command.change.of_sensitive() {
+            match stage {
+                Stage::Begun => {
+                    if shown == Some(command.id.as_str()) {
+                        self.sensitive = Some((command.clone(), false));
+                    }
+                }
+                Stage::Failed => {
+                    self.sensitive
+                        .take_if(|(acted, _)| acted.serial == command.serial);
+                }
+                Stage::Done => {
+                    if let Some((acted, answered)) = &mut self.sensitive
+                        && acted.serial == command.serial
+                    {
+                        *answered = true;
+                    }
+                }
+            }
+            return;
+        }
         // A delete for good has no Undo and is not one.
         let undo = command.change.undo().is_none() && command.change != Change::DeleteForGood;
         match stage {
             Stage::Begun if !undo => {
                 if shown == Some(command.id.as_str()) {
-                    self.0 = Some(command.clone());
+                    self.state = Some(command.clone());
                 }
             }
             Stage::Begun => {
-                self.0.take_if(|acted| acted.id == command.id);
+                self.state.take_if(|acted| acted.id == command.id);
             }
             Stage::Failed => {
-                self.0.take_if(|acted| acted.serial == command.serial);
+                self.state.take_if(|acted| acted.serial == command.serial);
             }
             Stage::Done => {}
         }
     }
 
-    /// Another item is shown.
-    pub fn clear(&mut self) {
-        self.0 = None;
+    /// The item `id` is read to be `sensitive` or not: once the last mark has been
+    /// answered and the item says what it asked for, the mark is not needed. Before
+    /// the answer, a read may be from before an earlier mark.
+    pub fn read(&mut self, id: &str, sensitive: Option<bool>) {
+        self.sensitive.take_if(|(acted, answered)| {
+            *answered
+                && acted.id == id
+                && sensitive.is_some()
+                && acted.change.asks_sensitive() == sensitive
+        });
     }
 
-    /// What is left of `offered` for the item `id`: after a move to the Trash neither
-    /// action, after a mark the other one, after a delete for good none.
+    /// Another item is shown.
+    pub fn clear(&mut self) {
+        *self = Acted::default();
+    }
+
+    /// What is left of `offered` for the item `id`: after a mark of sensitivity the
+    /// opposite one, after a move to the Trash no action, after a mark as triaged the
+    /// other one, after a delete for good none.
     pub fn mask(&self, id: &str, mut offered: StateActions) -> StateActions {
-        if let Some(acted) = self.0.as_ref().filter(|acted| acted.id == id) {
+        if let Some((acted, _)) = self.sensitive.as_ref().filter(|(acted, _)| acted.id == id)
+            && offered.marks()
+        {
+            offered.mark_sensitive = acted.change == Change::MarkNotSensitive;
+            offered.mark_not_sensitive = acted.change == Change::MarkSensitive;
+        }
+        if let Some(acted) = self.state.as_ref().filter(|acted| acted.id == id) {
             offered.triage = false;
-            offered.trash &= acted.change != Change::Trash;
+            if acted.change == Change::Trash {
+                offered = StateActions {
+                    restore: offered.restore,
+                    delete: offered.delete,
+                    ..StateActions::default()
+                };
+            }
             if acted.change == Change::DeleteForGood {
                 offered = StateActions::default();
             }
@@ -629,7 +931,7 @@ pub type OnStage = Box<dyn Fn(&Command, Stage)>;
 /// The window's actions on an item's state.
 pub struct ItemStates {
     shell: Arc<ShellModel>,
-    toasts: adw::ToastOverlay,
+    toasts: Rc<Toasts>,
     /// The toast of the last action or failure.
     toast: RefCell<Option<adw::Toast>>,
     /// The item and the change the toast says were done, while it is one that does.
@@ -643,6 +945,10 @@ pub struct ItemStates {
     on_stage: OnStage,
     /// What the toast says failed, while a newer happening can put it out of date.
     failure: RefCell<Option<Failure>>,
+    /// Whether sensitive items show here, as the shell last said.
+    shows_sensitive: Cell<bool>,
+    /// Whether the toast is of a mark, or of an unmark, and has a button.
+    mark_button: Cell<bool>,
     /// Called as each question closes.
     on_question_closed: Box<dyn Fn()>,
 }
@@ -650,7 +956,7 @@ pub struct ItemStates {
 impl ItemStates {
     pub fn new(
         shell: Arc<ShellModel>,
-        toasts: adw::ToastOverlay,
+        toasts: Rc<Toasts>,
         on_stage: OnStage,
         on_question_closed: Box<dyn Fn()>,
     ) -> Rc<ItemStates> {
@@ -664,6 +970,8 @@ impl ItemStates {
             emptying: Cell::new(TrashEmptying::No),
             on_stage,
             failure: RefCell::new(None),
+            shows_sensitive: Cell::new(false),
+            mark_button: Cell::new(false),
             on_question_closed,
         })
     }
@@ -680,7 +988,11 @@ impl ItemStates {
         }
         if let Some(text) = done_toast(change, subject.name.as_deref()) {
             let toast = toast(&text);
-            if let Some(inverse) = change.undo() {
+            let of_mark = change.of_sensitive();
+            let inverse = change
+                .undo()
+                .filter(|_| keeps_button(of_mark, self.shows_sensitive()));
+            if let Some(inverse) = inverse {
                 toast.set_button_label(Some(strings::undo()));
                 let this = Rc::downgrade(self);
                 let undo_pressed = undo_pressed.clone();
@@ -698,7 +1010,12 @@ impl ItemStates {
                     }
                 });
             }
-            self.show(toast, Some((subject.id.clone(), change)));
+            if change == Change::Trash {
+                self.note_moved(&toast);
+            }
+            let undo = inverse.is_some();
+            self.show(toast, Some((subject.id.clone(), change)), undo);
+            self.mark_button.set(of_mark && undo);
         }
         let this = self.clone();
         self.send(change, subject.clone(), async move |result| {
@@ -710,11 +1027,14 @@ impl ItemStates {
                 let again = Rc::downgrade(&this);
                 let failure =
                     (change == Change::DeleteForGood).then(|| Failure::Delete(subject.id.clone()));
+                let text = for_shown(text, change, this.shows_sensitive());
+                let mark_button = change.of_sensitive() && text.retry;
                 this.failed(text, failure, move || {
                     if let Some(this) = again.upgrade() {
                         this.act(change, subject.clone(), undone.clone());
                     }
                 });
+                this.mark_button.set(mark_button);
             }
         });
     }
@@ -723,31 +1043,37 @@ impl ItemStates {
     /// with that subject, whose id is taken now and not looked up again.
     pub fn ask_delete(self: &Rc<Self>, subject: Subject, then: impl FnOnce(Subject) + 'static) {
         let question = delete_question(subject.name.as_deref());
-        self.ask(question, move |_| then(subject), || {});
+        let appearance = adw::ResponseAppearance::Destructive;
+        self.ask(question, appearance, move |_| then(subject), || {});
     }
 
-    /// Asks whether to empty the Trash, and on "Empty Trash" alone does. `closed` is
-    /// called once the question has closed, however it was answered.
-    pub fn ask_empty_trash(self: &Rc<Self>, closed: impl Fn() + 'static) {
-        self.ask(empty_trash_question(), |this| this.empty_trash(), closed);
+    /// Asks whether to empty the Trash, which holds items hidden from the person or not
+    /// (`unseen`), and on "Empty Trash" alone does. `closed` is called once the question
+    /// has closed, however it was answered.
+    pub fn ask_empty_trash(self: &Rc<Self>, unseen: bool, closed: impl Fn() + 'static) {
+        let appearance = adw::ResponseAppearance::Destructive;
+        let confirmed = |this: &Rc<ItemStates>| this.empty_trash();
+        self.ask(empty_trash_question(unseen), appearance, confirmed, closed);
     }
 
-    /// Presents `question` over the window, unless one is open already.
-    fn ask(
+    /// Presents `question` over the window, unless one is open already, with its other
+    /// response as `appearance`.
+    pub(crate) fn ask(
         self: &Rc<Self>,
         question: Question,
+        appearance: adw::ResponseAppearance,
         confirmed: impl FnOnce(&Rc<Self>) + 'static,
         closed: impl Fn() + 'static,
     ) {
         if self.asking.replace(true) {
             return;
         }
-        let dialog = adw::AlertDialog::new(Some(&question.heading), Some(question.body));
+        let dialog = adw::AlertDialog::new(Some(&question.heading), Some(&question.body));
         dialog.add_responses(&[
             (RESPONSES.cancel, strings::cancel()),
             (RESPONSES.confirm, question.confirm),
         ]);
-        dialog.set_response_appearance(RESPONSES.confirm, adw::ResponseAppearance::Destructive);
+        dialog.set_response_appearance(RESPONSES.confirm, appearance);
         // Enter and Escape give nothing up.
         dialog.set_default_response(Some(RESPONSES.default));
         dialog.set_close_response(RESPONSES.close);
@@ -765,6 +1091,7 @@ impl ItemStates {
         });
         let keys = self
             .toasts
+            .overlay()
             .root()
             .and_downcast::<gtk::Window>()
             .map(|window| (guard_focus(&dialog, &window), window));
@@ -783,7 +1110,7 @@ impl ItemStates {
                 closed();
             }
         });
-        dialog.present(Some(&self.toasts));
+        dialog.present(Some(self.toasts.overlay()));
     }
 
     /// Asks the library to empty the Trash, counted for quitting until it has taken the
@@ -820,6 +1147,29 @@ impl ItemStates {
         }
     }
 
+    pub(crate) fn shows_sensitive(&self) -> bool {
+        self.shows_sensitive.get()
+    }
+
+    /// The shell's state says whether sensitive items show here: once they stop, the
+    /// toast of a mark that has a button goes.
+    pub fn shows_sensitive_changed(&self, shows: bool) {
+        let showed = self.shows_sensitive.replace(shows);
+        if takes_down(self.mark_button.get(), showed, shows) {
+            self.mark_button.set(false);
+            self.failure.take();
+            let toast = self.toast.borrow().clone();
+            if let Some(toast) = toast {
+                toast.dismiss();
+            }
+        }
+    }
+
+    /// The toast just shown is of a mark, or of an unmark, and has a button.
+    pub(crate) fn note_mark_button(&self) {
+        self.mark_button.set(true);
+    }
+
     /// Sends the undo `change`. `was_carried` says whether the action it undoes was;
     /// none when it is known to have been.
     fn undo(
@@ -838,11 +1188,16 @@ impl ItemStates {
             let name = subject.name.as_deref();
             if let Some(text) = undo_failure(&error, change, name, carried_out) {
                 let again = Rc::downgrade(&this);
-                this.failed(text, None, move || {
+                // The inverse of a move to the Trash alone restores.
+                let moved = (change == Change::Restore).then(|| subject.id.clone());
+                let text = for_shown(text, change, this.shows_sensitive());
+                let mark_button = change.of_sensitive() && text.retry;
+                this.failed_undo(text, moved, move || {
                     if let Some(this) = again.upgrade() {
                         this.undo(change, subject.clone(), None);
                     }
                 });
+                this.mark_button.set(mark_button);
             }
         });
     }
@@ -872,6 +1227,8 @@ impl ItemStates {
                 Change::Triage => this.shell.mark_triaged(id.clone()).await,
                 Change::ReturnToInbox => this.shell.return_to_inbox(id.clone()).await,
                 Change::DeleteForGood => this.shell.delete_for_good(id.clone()).await,
+                Change::MarkSensitive => this.shell.set_sensitive(id.clone(), true).await,
+                Change::MarkNotSensitive => this.shell.set_sensitive(id.clone(), false).await,
             };
             drop(guard);
             let stage = match &result {
@@ -904,30 +1261,65 @@ impl ItemStates {
         failure: Option<Failure>,
         again: impl Fn() + 'static,
     ) {
-        let toast = toast(&text.text);
-        if text.retry {
-            toast.set_button_label(Some(strings::try_again()));
-            toast.connect_button_clicked(move |_| again());
-        }
-        self.show(toast, None);
+        self.show(failure_with_retry(&text, again), None, false);
         *self.failure.borrow_mut() = failure;
     }
 
+    /// An Undo's failure: Ctrl+Z presses its Try Again. That of a move to the Trash,
+    /// whose item's id is `moved`, goes as the move's own toast does.
+    fn failed_undo(
+        self: &Rc<Self>,
+        text: ToastText,
+        moved: Option<String>,
+        again: impl Fn() + 'static,
+    ) {
+        let toast = failure_with_retry(&text, again);
+        if moved.is_some() {
+            self.note_moved(&toast);
+        }
+        self.show(toast, moved.map(|id| (id, Change::Trash)), text.retry);
+    }
+
+    /// `toast`, about to be shown, is of a move to the Trash.
+    pub(crate) fn note_moved(&self, toast: &adw::Toast) {
+        self.toasts.of_a_move(toast);
+    }
+
+    /// Takes down the toast of the last move to the Trash, if it still shows.
+    pub(crate) fn drop_move_toast(&self) {
+        self.toasts.drop_move_toast();
+    }
+
     /// Shows `toast` at once, in place of the one before; `said` is what it says was
-    /// done.
-    fn show(&self, toast: adw::Toast, said: Option<(String, Change)>) {
+    /// done, and Ctrl+Z presses its button when `undo`.
+    pub(crate) fn show(&self, toast: adw::Toast, said: Option<(String, Change)>, undo: bool) {
         *self.said.borrow_mut() = said;
         self.failure.take();
+        self.mark_button.set(false);
         let before = self.toast.borrow_mut().replace(toast.clone());
         if let Some(before) = before {
             before.dismiss();
         }
-        self.toasts.add_toast(toast);
+        if undo {
+            self.toasts.add_with_undo(toast);
+        } else {
+            self.toasts.add(toast);
+        }
     }
 }
 
-/// A toast of `text`, which is not markup.
-fn toast(text: &str) -> adw::Toast {
+/// A failure's toast, with Try Again where it can help.
+fn failure_with_retry(text: &ToastText, again: impl Fn() + 'static) -> adw::Toast {
+    let toast = toast(&text.text);
+    if text.retry {
+        toast.set_button_label(Some(strings::try_again()));
+        toast.connect_button_clicked(move |_| again());
+    }
+    toast
+}
+
+/// A toast of `text`, which is not markup, shown ahead of any that wait.
+pub(crate) fn toast(text: &str) -> adw::Toast {
     adw::Toast::builder()
         .use_markup(false)
         .title(text)
@@ -942,7 +1334,9 @@ mod tests {
 
     use super::*;
 
-    const CHANGES: [Change; 5] = [
+    const CHANGES: [Change; 7] = [
+        Change::MarkSensitive,
+        Change::MarkNotSensitive,
         Change::DeleteForGood,
         Change::Trash,
         Change::Restore,
@@ -1021,13 +1415,17 @@ mod tests {
             delete_question(None).heading,
             "Permanently Delete This Item?"
         );
-        let empty = empty_trash_question();
+        let empty = empty_trash_question(false);
         assert_eq!(empty.heading, "Empty the Trash?");
         assert_eq!(
             empty.body,
             "Every item in the Trash will be permanently deleted with its files. This can't be undone."
         );
         assert_eq!(empty.confirm, "Empty Trash");
+        assert_eq!(
+            empty_trash_question(true).body,
+            "Every item in the Trash will be permanently deleted with its files. This can't be undone. This includes sensitive items, which are hidden."
+        );
     }
 
     #[test]
@@ -1140,11 +1538,11 @@ mod tests {
 
     #[test]
     fn delete_permanently_is_offered_to_an_admin_in_the_trash_alone() {
-        let trash = offered(Run::Trash, admin());
+        let trash = run_offered(Run::Trash, admin());
         assert!(trash.delete && trash.restore);
-        assert!(!offered(Run::Trash, abilities(true)).delete);
+        assert!(!run_offered(Run::Trash, abilities(true)).delete);
         for run in [Run::Inbox, Run::Elsewhere] {
-            assert!(!offered(run, admin()).delete);
+            assert!(!run_offered(run, admin()).delete);
         }
     }
 
@@ -1178,6 +1576,7 @@ mod tests {
             trash: true,
             restore: true,
             delete: true,
+            ..StateActions::default()
         };
         let mut acted = Acted::default();
         acted.stage(Some("a"), &command(1, Change::DeleteForGood), Begun);
@@ -1192,6 +1591,194 @@ mod tests {
 
     fn failed() -> StateError {
         StateError::Failed { detail: "x".into() }
+    }
+
+    /// What is offered without the marks of sensitivity, which have tests of their own.
+    fn run_offered(run: Run, abilities: Abilities) -> StateActions {
+        let mut offered = offered(run, abilities, true, SelectedSensitive::None);
+        offered.mark_sensitive = false;
+        offered
+    }
+
+    #[test]
+    fn the_marks_offered_are_by_run_role_what_shows_and_what_is_known() {
+        use SelectedSensitive::{All, None as Not, SomeOrUnknown};
+        let marks = |run, who, shown, known| {
+            let o = offered(run, who, shown, known);
+            (o.mark_sensitive, o.mark_not_sensitive)
+        };
+        for run in [Run::Inbox, Run::Elsewhere] {
+            for who in [abilities(true), admin()] {
+                assert_eq!(marks(run, who, true, Not), (true, false));
+                assert_eq!(marks(run, who, true, All), (false, true));
+                assert_eq!(marks(run, who, true, SomeOrUnknown), (true, true));
+            }
+        }
+        for known in [Not, All, SomeOrUnknown] {
+            for run in [Run::Inbox, Run::Elsewhere, Run::Trash] {
+                for who in [abilities(true), admin()] {
+                    assert_eq!(marks(run, who, false, known), (false, false));
+                }
+                assert_eq!(marks(run, abilities(false), true, known), (false, false));
+            }
+            assert_eq!(marks(Run::Trash, admin(), true, known), (false, false));
+        }
+    }
+
+    #[test]
+    fn a_mark_and_an_unmark_are_kept_nowhere_as_leaving() {
+        let all = [Run::Inbox, Run::Trash, Run::Elsewhere];
+        for change in [Change::MarkSensitive, Change::MarkNotSensitive] {
+            assert_eq!(all.map(|run| leaves(run, change)), [false; 3]);
+            // Answered or not.
+            let mut leaving = after(&[(1, change, Begun)]);
+            assert!(leaving.is_empty());
+            leaving.stage(&command(1, change), Done);
+            assert!(leaving.is_empty());
+            for of in selections() {
+                let mut held = Selections::default();
+                held.stage(&sent(1, of, change), Begun, 3);
+                assert!(held.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_mark_has_its_undo_and_says_what_was_done() {
+        assert_eq!(Change::MarkSensitive.undo(), Some(Change::MarkNotSensitive));
+        assert_eq!(Change::MarkNotSensitive.undo(), Some(Change::MarkSensitive));
+        assert_eq!(
+            done_toast(Change::MarkSensitive, Some("a.png")).as_deref(),
+            Some("“a.png” marked as sensitive")
+        );
+        assert_eq!(
+            done_toast(Change::MarkSensitive, None).as_deref(),
+            Some("Item marked as sensitive")
+        );
+        assert_eq!(
+            done_toast(Change::MarkNotSensitive, Some("a.png")).as_deref(),
+            Some("“a.png” marked as not sensitive")
+        );
+        assert_eq!(
+            done_toast(Change::MarkNotSensitive, None).as_deref(),
+            Some("Item marked as not sensitive")
+        );
+    }
+
+    #[test]
+    fn a_toast_of_a_mark_has_a_button_only_where_sensitive_items_show() {
+        assert!(keeps_button(true, true));
+        assert!(!keeps_button(true, false));
+        for shows in [false, true] {
+            assert!(keeps_button(false, shows), "another action's stays");
+        }
+        // Taken down as they stop showing, and only then.
+        assert!(takes_down(true, true, false));
+        assert!(!takes_down(false, true, false), "another action's stays");
+        for (showed, shows) in [(true, true), (false, true), (false, false)] {
+            assert!(!takes_down(true, showed, shows));
+        }
+        // A failure answered once they have stopped has no Try Again.
+        for change in CHANGES {
+            let text = failure_toast(&no_answer(), change, None).unwrap();
+            assert!(for_shown(text.clone(), change, true).retry);
+            let hidden = for_shown(text.clone(), change, false);
+            assert_eq!(hidden.retry, !change.of_sensitive(), "{change:?}");
+            assert_eq!(hidden.text, text.text);
+        }
+    }
+
+    #[test]
+    fn a_failed_mark_says_so_and_tries_again() {
+        for (change, named, unnamed) in [
+            (
+                Change::MarkSensitive,
+                "Couldn't mark “a.png” as sensitive",
+                "Couldn't mark the item as sensitive",
+            ),
+            (
+                Change::MarkNotSensitive,
+                "Couldn't mark “a.png” as not sensitive",
+                "Couldn't mark the item as not sensitive",
+            ),
+        ] {
+            for (name, text) in [(Some("a.png"), named), (None, unnamed)] {
+                assert_eq!(
+                    failure_toast(&no_answer(), change, name),
+                    Some(ToastText {
+                        text: text.into(),
+                        retry: true,
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_viewers_entry_is_the_opposite_once_a_mark_is_sent() {
+        let sees = |known| offered(Run::Elsewhere, abilities(true), true, known);
+        let (plain, sensitive) = (sees(SelectedSensitive::None), sees(SelectedSensitive::All));
+        let shown = Some("a");
+        let mut acted = Acted::default();
+        acted.stage(shown, &command(1, Change::MarkSensitive), Begun);
+        assert_eq!(acted.mask("a", plain), sensitive);
+        assert_eq!(acted.mask("b", plain), plain);
+        // Back after a failure.
+        acted.stage(shown, &command(1, Change::MarkSensitive), Failed);
+        assert_eq!(acted.mask("a", plain), plain);
+        // What the item says, once it has been read so.
+        acted.stage(shown, &command(2, Change::MarkSensitive), Begun);
+        acted.read("a", Some(true));
+        assert_eq!(acted.mask("a", plain), sensitive, "not answered yet");
+        acted.stage(shown, &command(2, Change::MarkSensitive), Done);
+        acted.read("a", Some(false));
+        assert_eq!(acted.mask("a", plain), sensitive);
+        acted.read("a", None);
+        assert_eq!(acted.mask("a", plain), sensitive);
+        acted.read("a", Some(true));
+        assert_eq!(acted.mask("a", sensitive), sensitive);
+        acted.stage(shown, &command(3, Change::MarkNotSensitive), Begun);
+        assert_eq!(acted.mask("a", sensitive), plain);
+        // A triage sent meanwhile stays masked, whichever came first.
+        let inbox = offered(Run::Inbox, abilities(true), true, SelectedSensitive::None);
+        let mut acted = Acted::default();
+        acted.stage(shown, &command(4, Triage), Begun);
+        acted.stage(shown, &command(5, Change::MarkSensitive), Begun);
+        assert!(!acted.mask("a", inbox).triage);
+        assert!(acted.mask("a", inbox).mark_not_sensitive);
+        acted.stage(shown, &command(5, Change::MarkSensitive), Failed);
+        assert!(!acted.mask("a", inbox).triage);
+        assert!(acted.mask("a", inbox).mark_sensitive);
+        // A move to the Trash leaves no mark to make.
+        acted.stage(shown, &command(6, Trash), Begun);
+        assert!(!acted.mask("a", inbox).marks());
+        // Another item.
+        acted.clear();
+        assert_eq!(acted.mask("a", inbox), inbox);
+        // Where sensitive items do not show, no mark, whatever was sent.
+        let hidden = offered(Run::Inbox, abilities(true), false, SelectedSensitive::None);
+        acted.stage(shown, &command(7, Change::MarkSensitive), Begun);
+        assert!(!acted.mask("a", hidden).marks());
+    }
+
+    #[test]
+    fn an_old_read_does_not_bring_back_the_entry_of_before_an_undo() {
+        let sees = |known| offered(Run::Elsewhere, abilities(true), true, known);
+        let (plain, sensitive) = (sees(SelectedSensitive::None), sees(SelectedSensitive::All));
+        let shown = Some("a");
+        let mut acted = Acted::default();
+        // Mark, Undo, and then a read from before either.
+        acted.stage(shown, &command(1, Change::MarkSensitive), Begun);
+        acted.stage(shown, &command(2, Change::MarkNotSensitive), Begun);
+        acted.read("a", Some(false));
+        assert_eq!(acted.mask("a", sensitive), plain, "the Undo is on its way");
+        acted.stage(shown, &command(1, Change::MarkSensitive), Done);
+        acted.read("a", Some(true));
+        assert_eq!(acted.mask("a", sensitive), plain);
+        // Answered, and then read: the item's own entry from here.
+        acted.stage(shown, &command(2, Change::MarkNotSensitive), Done);
+        acted.read("a", Some(false));
+        assert_eq!(acted.mask("a", sensitive), sensitive);
     }
 
     #[test]
@@ -1371,25 +1958,27 @@ mod tests {
             trash: true,
             restore: false,
             delete: false,
+            ..StateActions::default()
         };
         let trash = StateActions {
             triage: false,
             trash: true,
             restore: false,
             delete: false,
+            ..StateActions::default()
         };
-        assert_eq!(offered(Run::Inbox, abilities(true)), both);
-        assert_eq!(offered(Run::Elsewhere, abilities(true)), trash);
+        assert_eq!(run_offered(Run::Inbox, abilities(true)), both);
+        assert_eq!(run_offered(Run::Elsewhere, abilities(true)), trash);
         // In the Trash, Restore alone.
         assert_eq!(
-            offered(Run::Trash, abilities(true)),
+            run_offered(Run::Trash, abilities(true)),
             StateActions {
                 restore: true,
                 ..StateActions::default()
             }
         );
         for run in [Run::Inbox, Run::Trash, Run::Elsewhere] {
-            assert_eq!(offered(run, abilities(false)), StateActions::default());
+            assert_eq!(run_offered(run, abilities(false)), StateActions::default());
         }
     }
 
@@ -1449,12 +2038,12 @@ mod tests {
         page.leaving.replace(record.clone());
         page.leaving.borrow_mut().stage(&command(1, Trash), Done);
         // Nothing read: the first read may be from before the change.
-        page.prune(|| false, |_| false);
+        page.prune(|| false, |_| false, 0, |_| false);
         assert!(page.dims("a"));
-        page.prune(|| true, |id| id == "a");
+        page.prune(|| true, |id| id == "a", 0, |_| false);
         assert!(page.dims("a"));
         // Once it has shown an item, though it shows none now.
-        page.prune(|| false, |_| false);
+        page.prune(|| false, |_| false, 0, |_| false);
         assert!(!page.dims("a"));
     }
 
@@ -1544,6 +2133,7 @@ mod tests {
             trash: true,
             restore: true,
             delete: false,
+            ..StateActions::default()
         };
         let shown = Some("a");
         let mut acted = Acted::default();
@@ -1568,12 +2158,14 @@ mod tests {
             trash: true,
             restore: false,
             delete: false,
+            ..StateActions::default()
         };
         let only_trash = StateActions {
             triage: false,
             trash: true,
             restore: false,
             delete: false,
+            ..StateActions::default()
         };
         let shown = Some("a");
         let mut acted = Acted::default();
@@ -1622,5 +2214,155 @@ mod tests {
         assert_eq!(next_position(0, 1, left(&[0])), None);
         assert_eq!(next_position(1, 3, left(&[0, 1, 2])), None);
         assert_eq!(next_position(0, 0, left(&[])), None);
+    }
+    /// A selection naming the ids in `.0`, or everything but them.
+    #[derive(Clone)]
+    struct Names(Vec<&'static str>, bool);
+
+    impl Holds for Names {
+        fn holds_item(&self, id: &str) -> bool {
+            self.0.contains(&id) != self.1
+        }
+    }
+
+    fn sent(serial: u64, of: Names, change: Change) -> SentSelection<Names> {
+        let everything = of.1;
+        SentSelection {
+            serial,
+            of,
+            change,
+            from: Shows::of(Place::All, None),
+            everything,
+        }
+    }
+
+    /// The All grid, with no search.
+    fn all() -> Shows {
+        all_shown()
+    }
+
+    fn all_shown() -> Shows {
+        Shows::of(Place::All, None)
+    }
+
+    #[test]
+    fn everything_dims_only_where_the_same_place_and_search_are_shown() {
+        let search = |text: &str, everywhere| Shows {
+            place: Place::Inbox,
+            search: Some((text.to_owned(), everywhere)),
+        };
+        let inbox = Shows::of(Place::Inbox, None);
+        let [by_hand, everything] = selections();
+        let taken = search("cat", false);
+        let mut of_everything = sent(1, everything, Change::Trash);
+        of_everything.from = taken.clone();
+        let mut dimmed = Selections::default();
+        dimmed.stage(&of_everything, Begun, 3);
+        assert!(dimmed.out(Run::Inbox, &taken, "a"));
+        for other in [inbox.clone(), search("dog", false), search("cat", true)] {
+            assert!(!dimmed.out(Run::Inbox, &other, "a"), "{other:?}");
+        }
+        // Items picked by hand are dimmed wherever they show.
+        let mut picked = sent(2, by_hand, Change::Trash);
+        picked.from = taken;
+        let mut dimmed = Selections::default();
+        dimmed.stage(&picked, Begun, 3);
+        assert!(dimmed.out(Run::Inbox, &inbox, "a"));
+    }
+
+    #[test]
+    fn a_grid_shows_a_search_once_its_results_are_shown() {
+        let view = |results_shown| SearchView {
+            text: "cat".to_owned(),
+            everywhere: true,
+            check: QueryCheck {
+                state: QueryState::Good,
+                mistakes: Vec::new(),
+            },
+            answer: SearchAnswer::Results,
+            results_shown,
+        };
+        assert_eq!(
+            Shows::of(Place::Inbox, Some(&view(true))).search,
+            Some(("cat".to_owned(), true))
+        );
+        // Until then the tiles are the place's.
+        assert_eq!(Shows::of(Place::Inbox, Some(&view(false))).search, None);
+    }
+
+    /// By hand and everything less some: each dims `a` and not `b`.
+    fn selections() -> [Names; 2] {
+        [Names(vec!["a"], false), Names(vec!["b"], true)]
+    }
+
+    #[test]
+    fn the_tiles_of_a_selection_dim_from_its_action_until_it_fails_or_is_undone() {
+        for of in selections() {
+            let move_out = sent(1, of, Change::Trash);
+            let mut dimmed = Selections::default();
+            assert!(!dimmed.out(Run::Elsewhere, &all(), "a"));
+            dimmed.stage(&move_out, Begun, 3);
+            assert!(dimmed.out(Run::Elsewhere, &all(), "a"));
+            assert!(!dimmed.out(Run::Elsewhere, &all(), "b"));
+            // A failure, an answer of nothing changed and an Undo are the same to it.
+            dimmed.stage(&move_out, Failed, 3);
+            assert!(dimmed.is_empty());
+            // A change that keeps the item in the run dims nothing.
+            let mut kept = Selections::default();
+            kept.stage(&sent(2, move_out.of.clone(), Change::Triage), Begun, 3);
+            assert!(!kept.out(Run::Elsewhere, &all(), "a"));
+            assert!(kept.out(Run::Inbox, &all(), "a"));
+            // A delete for good takes its items out of the Trash.
+            let mut deleted = Selections::default();
+            deleted.stage(&sent(3, move_out.of, Change::DeleteForGood), Begun, 3);
+            assert!(deleted.out(Run::Trash, &all(), "a"));
+        }
+    }
+
+    #[test]
+    fn an_answered_selection_stays_dimmed_until_the_reload() {
+        let [by_hand, everything] = selections();
+        let mut dimmed = Selections::default();
+        let action = sent(1, by_hand, Change::Trash);
+        dimmed.stage(&action, Begun, 3);
+        dimmed.prune(9, |_| false);
+        assert!(!dimmed.is_empty(), "not answered");
+        dimmed.stage(&action, Done, 3);
+        dimmed.prune(3, |_| true);
+        assert!(dimmed.out(Run::Elsewhere, &all(), "a"));
+        // Picked by hand: once no tile shown is held by it.
+        dimmed.prune(3, |_| false);
+        assert!(dimmed.is_empty());
+
+        // Everything holds items added later too: once the grid has read again.
+        let action = sent(2, everything, Change::Trash);
+        dimmed.stage(&action, Begun, 3);
+        dimmed.stage(&action, Done, 3);
+        dimmed.prune(3, |_| false);
+        assert!(dimmed.out(Run::Elsewhere, &all(), "a"));
+        // Nor in the grid of another place, which it does not name.
+        assert!(!dimmed.out(Run::Elsewhere, &Shows::of(Place::Inbox, None), "a"));
+        dimmed.prune(4, |_| true);
+        assert!(dimmed.is_empty());
+    }
+
+    #[test]
+    fn a_page_made_meanwhile_starts_with_the_selections_not_answered() {
+        let [by_hand, everything] = selections();
+        let (first, second) = (
+            sent(1, by_hand, Change::Trash),
+            sent(2, everything, Change::Trash),
+        );
+        let mut held = Selections::default();
+        held.on_the_way(&first, Begun);
+        held.on_the_way(&second, Begun);
+        held.on_the_way(&first, Done);
+        held.on_the_way(&second, Failed);
+        assert!(held.is_empty());
+        // And the person's own reload forgets the answered.
+        held.stage(&first, Begun, 0);
+        held.stage(&first, Done, 0);
+        held.forget_answered();
+        assert!(held.is_empty());
     }
 }

@@ -18,6 +18,7 @@ use hoard_core::viewer::{EditError, ItemViewer};
 
 use crate::pending;
 use crate::strings;
+use crate::toasts::Toasts;
 
 use super::text_rows::{Change, dropped_toast};
 
@@ -200,7 +201,7 @@ pub type Answered = Box<dyn FnOnce(&Result<(), EditError>) -> bool>;
 /// The commands that edit the tags of an item, begun from the details.
 pub struct Edits {
     viewer: Arc<ItemViewer>,
-    toasts: adw::ToastOverlay,
+    toasts: Rc<Toasts>,
     /// The id of the item the viewer shows.
     shown: RefCell<Option<String>>,
     make_tags: Cell<bool>,
@@ -213,11 +214,7 @@ pub struct Edits {
 }
 
 impl Edits {
-    pub fn new(
-        viewer: Arc<ItemViewer>,
-        toasts: adw::ToastOverlay,
-        on_slow: Box<dyn Fn()>,
-    ) -> Rc<Edits> {
+    pub fn new(viewer: Arc<ItemViewer>, toasts: Rc<Toasts>, on_slow: Box<dyn Fn()>) -> Rc<Edits> {
         Rc::new(Edits {
             viewer,
             toasts,
@@ -252,7 +249,7 @@ impl Edits {
         if let Some(text) = dropped_toast(fields, item) {
             let toast = adw::Toast::new(&text);
             toast.set_use_markup(false);
-            self.toasts.add_toast(toast);
+            self.toasts.add(toast);
         }
     }
 
@@ -433,7 +430,7 @@ impl Edits {
             self.dismiss_retry();
             *self.retry.borrow_mut() = Some(toast.clone());
         }
-        self.toasts.add_toast(toast);
+        self.toasts.add(toast);
     }
 }
 

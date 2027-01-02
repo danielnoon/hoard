@@ -765,7 +765,7 @@ pub fn forget_body() -> &'static str {
     "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 }
 
-/// Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file
+/// Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file; GNOME header while selecting items, the button that stops selecting
 pub fn cancel() -> &'static str {
     "Cancel"
 }
@@ -3200,14 +3200,14 @@ pub fn empty_the_trash_body() -> &'static str {
     "Every item in the Trash will be permanently deleted with its files. This can't be undone."
 }
 
-/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet
-pub fn emptying() -> &'static str {
-    "Emptying…"
+/// GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted and nothing is counted yet
+pub fn deleting() -> &'static str {
+    "Deleting…"
 }
 
-/// GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many
-pub fn emptying_count(done: u64, total: u64) -> String {
-    format!("Emptying… {done} of {total}")
+/// GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted: how many are, of how many
+pub fn deleting_count(done: u64, total: u64) -> String {
+    format!("Deleting… {done} of {total}")
 }
 
 /// GNOME toast: the library did not take the request to empty the Trash
@@ -3215,9 +3215,9 @@ pub fn could_not_empty_trash() -> &'static str {
     "Couldn't empty the Trash"
 }
 
-/// GNOME toast: emptying the Trash began and then failed
+/// GNOME toast: deleting items of the Trash, or emptying it, began and then failed
 pub fn trash_not_emptied() -> &'static str {
-    "The Trash could not be emptied completely"
+    "Some items in the Trash could not be deleted"
 }
 
 /// GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it
@@ -3328,4 +3328,417 @@ pub fn could_not_save_field(field: &str) -> String {
 /// GNOME viewer, a toast: the same as could_not_save_field, after the viewer left the item, which is named by its title or its file name
 pub fn could_not_save_field_of_item(field: &str, item: &str) -> String {
     format!("Couldn't save “{field}” of “{item}”")
+}
+
+/// GNOME tile menu, last: selects the tile, which begins selecting items; and Keyboard Shortcuts, what Space does on a tile
+pub fn select() -> &'static str {
+    "Select"
+}
+
+/// GNOME content header, the tooltip of the button that begins selecting items with nothing selected; and the header's title while items are being selected and none is
+pub fn select_items() -> &'static str {
+    "Select Items"
+}
+
+/// GNOME header while selecting items, the button that selects everything in the grid (in a narrow window an icon with this as its tooltip); and Keyboard Shortcuts, what Ctrl+A does in the grid
+pub fn select_all() -> &'static str {
+    "Select All"
+}
+
+/// GNOME header while selecting items, its title: how many are selected, one or more
+pub fn selected_count(count: u64) -> String {
+    format!("{count} Selected")
+}
+
+/// GNOME toast after a selection was moved to the Trash: how many the library moved
+pub fn items_moved_to_trash(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item moved to Trash")
+    } else {
+        format!("{count} items moved to Trash")
+    }
+}
+
+/// GNOME toast after a selection was marked as triaged: how many the library marked
+pub fn items_marked_triaged(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item marked as triaged")
+    } else {
+        format!("{count} items marked as triaged")
+    }
+}
+
+/// GNOME toast after a selection was restored from the Trash: how many the library restored
+pub fn items_restored(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item restored")
+    } else {
+        format!("{count} items restored")
+    }
+}
+
+/// GNOME toast after an action on a selection, or its Undo, that the library had nothing to change by
+pub fn no_items_changed() -> &'static str {
+    "No items were changed"
+}
+
+/// GNOME toast: moving a selection to the Trash did not work
+pub fn could_not_trash_selected() -> &'static str {
+    "Couldn't move the selected items to the Trash"
+}
+
+/// GNOME toast: marking a selection as triaged did not work
+pub fn could_not_triage_selected() -> &'static str {
+    "Couldn't mark the selected items as triaged"
+}
+
+/// GNOME toast: restoring a selection from the Trash did not work
+pub fn could_not_restore_selected() -> &'static str {
+    "Couldn't restore the selected items"
+}
+
+/// GNOME toast: the library did not take the request to delete a selection of the Trash for good
+pub fn could_not_delete_selected() -> &'static str {
+    "Couldn't delete the selected items"
+}
+
+/// GNOME toast: the Undo of an action on a selection did not work
+pub fn could_not_undo() -> &'static str {
+    "Couldn't undo that"
+}
+
+/// GNOME toast: everything in a smart collection was to be acted on, and another device has changed the collection's query since
+pub fn collection_changed() -> &'static str {
+    "This collection has changed. Select the items again."
+}
+
+/// GNOME toast: more items were picked by hand than one action can take; the number is the library's limit
+pub fn too_many_selected(limit: u64) -> String {
+    format!("Too many items are selected. Use Select All, or select fewer than {limit}.")
+}
+
+/// GNOME dialog's heading before more items are moved to the Trash than can be undone
+pub fn move_items_question(count: u64) -> String {
+    if count == 1 {
+        format!("Move {count} Item to Trash?")
+    } else {
+        format!("Move {count} Items to Trash?")
+    }
+}
+
+/// GNOME dialog's heading before more items are marked as triaged than can be undone
+pub fn triage_items_question(count: u64) -> String {
+    if count == 1 {
+        format!("Mark {count} Item as Triaged?")
+    } else {
+        format!("Mark {count} Items as Triaged?")
+    }
+}
+
+/// GNOME dialog's heading before more items are restored than can be undone
+pub fn restore_items_question(count: u64) -> String {
+    if count == 1 {
+        format!("Restore {count} Item?")
+    } else {
+        format!("Restore {count} Items?")
+    }
+}
+
+/// GNOME dialog, under the heading that asks before acting on more items than can be undone
+pub fn too_many_to_undo_body() -> &'static str {
+    "This is too many items to undo at once. Each can still be changed back by hand."
+}
+
+/// GNOME dialog's heading before a selection of the Trash is deleted for good
+pub fn permanently_delete_items(count: u64) -> String {
+    if count == 1 {
+        format!("Permanently Delete {count} Item?")
+    } else {
+        format!("Permanently Delete {count} Items?")
+    }
+}
+
+/// GNOME dialog, under the heading that asks whether to delete a selection for good
+pub fn permanently_delete_items_body() -> &'static str {
+    "They will be removed from the library with their files. This can't be undone."
+}
+
+/// GNOME grid while selecting items, what a screen reader says of a tile that is selected
+pub fn tile_selected() -> &'static str {
+    "Selected"
+}
+
+/// GNOME grid while selecting items, what a screen reader says of a tile that is not selected
+pub fn tile_not_selected() -> &'static str {
+    "Not selected"
+}
+
+/// GNOME grid, a toast: the library changed while the app was reading which items a range covered, so those it had not read are not selected any more. No full stop
+pub fn selection_range_lost() -> &'static str {
+    "The library changed, so some items are no longer selected"
+}
+
+/// GNOME Keyboard Shortcuts dialog, the title of the section of keys that select items in the grid
+pub fn shortcuts_selection() -> &'static str {
+    "Selection"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Shift with an arrow key does in the grid: select the tiles the focus passes
+pub fn shortcut_select_range() -> &'static str {
+    "Select a Range"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Escape does while items are being selected
+pub fn shortcut_stop_selecting() -> &'static str {
+    "Stop Selecting"
+}
+
+/// GNOME menu entry, and the button of the question before it: mark an item or a selection sensitive
+pub fn mark_as_sensitive() -> &'static str {
+    "Mark as Sensitive"
+}
+
+/// GNOME menu entry, and a button: mark an item or a selection as not sensitive
+pub fn mark_as_not_sensitive() -> &'static str {
+    "Mark as Not Sensitive"
+}
+
+/// GNOME tooltip of the action bar's button that opens a menu of further actions
+pub fn more_actions() -> &'static str {
+    "More Actions"
+}
+
+/// GNOME name of the mark of a sensitive item: what a screen reader says of its tile, and the mark in the viewer's header and its tooltip
+pub fn sensitive() -> &'static str {
+    "Sensitive"
+}
+
+/// GNOME toast after an item was marked sensitive. The name is its title or file name
+pub fn marked_sensitive(name: &str) -> String {
+    format!("“{name}” marked as sensitive")
+}
+
+/// GNOME toast after an item with neither title nor file name was marked sensitive
+pub fn item_marked_sensitive() -> &'static str {
+    "Item marked as sensitive"
+}
+
+/// GNOME toast after an item was marked as not sensitive. The name is its title or file name
+pub fn marked_not_sensitive(name: &str) -> String {
+    format!("“{name}” marked as not sensitive")
+}
+
+/// GNOME toast after an item with neither title nor file name was marked as not sensitive
+pub fn item_marked_not_sensitive() -> &'static str {
+    "Item marked as not sensitive"
+}
+
+/// GNOME toast: marking an item sensitive did not work. The name is its title or file name
+pub fn could_not_mark_sensitive(name: &str) -> String {
+    format!("Couldn't mark “{name}” as sensitive")
+}
+
+/// GNOME toast: marking an item sensitive did not work, for an item with neither title nor file name
+pub fn could_not_mark_item_sensitive() -> &'static str {
+    "Couldn't mark the item as sensitive"
+}
+
+/// GNOME toast: marking an item as not sensitive did not work. The name is its title or file name
+pub fn could_not_mark_not_sensitive(name: &str) -> String {
+    format!("Couldn't mark “{name}” as not sensitive")
+}
+
+/// GNOME toast: marking an item as not sensitive did not work, for an item with neither title nor file name
+pub fn could_not_mark_item_not_sensitive() -> &'static str {
+    "Couldn't mark the item as not sensitive"
+}
+
+/// GNOME toast after a selection was marked sensitive: how many the library marked
+pub fn items_marked_sensitive(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item marked as sensitive")
+    } else {
+        format!("{count} items marked as sensitive")
+    }
+}
+
+/// GNOME toast after a selection was marked as not sensitive: how many the library marked
+pub fn items_marked_not_sensitive(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item marked as not sensitive")
+    } else {
+        format!("{count} items marked as not sensitive")
+    }
+}
+
+/// GNOME toast: marking a selection sensitive did not work
+pub fn could_not_mark_selected_sensitive() -> &'static str {
+    "Couldn't mark the selected items as sensitive"
+}
+
+/// GNOME toast: marking a selection as not sensitive did not work
+pub fn could_not_mark_selected_not_sensitive() -> &'static str {
+    "Couldn't mark the selected items as not sensitive"
+}
+
+/// GNOME dialog's heading before a selection is marked sensitive
+pub fn mark_items_sensitive_question(count: u64) -> String {
+    if count == 1 {
+        format!("Mark {count} Item as Sensitive?")
+    } else {
+        format!("Mark {count} Items as Sensitive?")
+    }
+}
+
+/// GNOME dialog's heading before more items than can be undone are marked as not sensitive
+pub fn mark_items_not_sensitive_question(count: u64) -> String {
+    if count == 1 {
+        format!("Mark {count} Item as Not Sensitive?")
+    } else {
+        format!("Mark {count} Items as Not Sensitive?")
+    }
+}
+
+/// GNOME Preferences, the title of the group about sensitive items
+pub fn preferences_sensitive() -> &'static str {
+    "Sensitive Items"
+}
+
+/// GNOME Preferences, a switch
+pub fn show_sensitive_items() -> &'static str {
+    "Show Sensitive Items"
+}
+
+/// GNOME Preferences, under the switch Show Sensitive Items
+pub fn show_sensitive_items_subtitle() -> &'static str {
+    "On this computer"
+}
+
+/// GNOME Preferences, a toast: turning sensitive items on or off did not work
+pub fn could_not_change_sensitive() -> &'static str {
+    "Couldn't change whether sensitive items are shown"
+}
+
+/// GNOME count above the Trash's grid, for an admin, when it also holds items hidden from them
+pub fn count_items_and_hidden(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item, and hidden items")
+    } else {
+        format!("{count} items, and hidden items")
+    }
+}
+
+/// GNOME count above the Trash's grid, for an admin, when it holds only items hidden from them
+pub fn hidden_items() -> &'static str {
+    "Hidden items"
+}
+
+/// GNOME grid of the Trash, a status page's title when all it holds is hidden from this admin
+pub fn nothing_to_show() -> &'static str {
+    "Nothing to Show"
+}
+
+/// GNOME grid of the Trash, under "Nothing to Show"
+pub fn trash_holds_hidden() -> &'static str {
+    "The Trash holds only sensitive items, which are hidden"
+}
+
+/// GNOME dialog before the Trash is emptied, a second sentence when it holds items hidden from this admin
+pub fn empty_the_trash_hidden() -> &'static str {
+    "This includes sensitive items, which are hidden."
+}
+
+/// GNOME the details of a selection, the dimmed line at the top: how many items are selected
+pub fn selection_count(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item selected")
+    } else {
+        format!("{count} items selected")
+    }
+}
+
+/// GNOME the details of a selection, the placeholder of the entry that takes a tag off every selected item
+pub fn remove_a_tag() -> &'static str {
+    "Remove a tag"
+}
+
+/// GNOME the details of a selection, a status page's title while nothing is selected
+pub fn no_items_selected() -> &'static str {
+    "No Items Selected"
+}
+
+/// GNOME the details of a selection, under "No Items Selected"
+pub fn no_items_selected_body() -> &'static str {
+    "Select items to edit their tags"
+}
+
+/// GNOME the details of a selection, a status page's title when more items are picked by hand than one change can take
+pub fn too_many_items_selected() -> &'static str {
+    "Too Many Items Selected"
+}
+
+/// GNOME the details of a selection, under "Too Many Items Selected"; the number is the library's limit
+pub fn too_many_items_selected_body(limit: u64) -> String {
+    format!("Use Select All, or select fewer than {limit}")
+}
+
+/// GNOME action bar, the tooltip of the button that shows and hides the details of the selection, with its key
+pub fn details_of_selection_tooltip() -> &'static str {
+    "Details (F9)"
+}
+
+/// GNOME toast after a tag was added to the selected items: the tag's name, and how many items the library changed
+pub fn tag_added_to_items(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("“{tag}” added to {count} item")
+    } else {
+        format!("“{tag}” added to {count} items")
+    }
+}
+
+/// GNOME toast after a tag was removed from the selected items: the tag's name, and how many items the library changed
+pub fn tag_removed_from_items(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("“{tag}” removed from {count} item")
+    } else {
+        format!("“{tag}” removed from {count} items")
+    }
+}
+
+/// GNOME dialog's heading before a tag is added to more items than can be undone
+pub fn add_tag_to_items_question(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("Add “{tag}” to {count} Item?")
+    } else {
+        format!("Add “{tag}” to {count} Items?")
+    }
+}
+
+/// GNOME dialog's heading before a tag is removed from more items than can be undone
+pub fn remove_tag_from_items_question(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("Remove “{tag}” From {count} Item?")
+    } else {
+        format!("Remove “{tag}” From {count} Items?")
+    }
+}
+
+/// GNOME toast: adding a tag to the selected items did not work. The name is the tag's
+pub fn could_not_add_tag_to_selected(tag: &str) -> String {
+    format!("Couldn't add “{tag}” to the selected items")
+}
+
+/// GNOME toast: removing a tag from the selected items did not work. The name is the tag's
+pub fn could_not_remove_tag_from_selected(tag: &str) -> String {
+    format!("Couldn't remove “{tag}” from the selected items")
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F9 does while items are being selected
+pub fn shortcut_selection_details() -> &'static str {
+    "Details of the Selection"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+T does while items are being selected
+pub fn shortcut_selection_tags() -> &'static str {
+    "Add Tags to the Selection"
 }

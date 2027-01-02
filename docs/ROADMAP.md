@@ -73,6 +73,7 @@ in its own session; how many run at once is the owner's call.
 | `server-selection` | `grid-answers`, `change-items`, `delete-items`, `edit-items` | `design-gnome-selection`, `backlog-server` |
 | `core-selection` | `vm-selection`, `vm-selection-commands`, `vm-selection-edits` | `server-selection`, `backlog-core` |
 | `gnome-selection` | `gnome-selection-mode`, `gnome-selection-actions`, `gnome-sensitive`, `gnome-selection-details` | `core-selection`, `backlog-gnome` |
+| `gnome-selection-fields` | `summary-some-tags`, `gnome-selection-tags`, `gnome-selection-fields` | `gnome-selection` |
 | `server-collections` | `file-items`, `arrange-collections` | `design-gnome-organising`, `server-selection` |
 | `core-collections` | `vm-filing`, `vm-item-order`, `vm-collections`, `vm-select-collections` | `server-collections`, `core-selection` |
 | `gnome-collections` | `gnome-collections-page`, `gnome-filing`, `gnome-collections-drag`, `gnome-select-collections` | `core-collections`, `gnome-selection` |
@@ -214,23 +215,24 @@ Built from `design-gnome-selection`
   one item sensitive, which can take it out of a run; the device's switch; the Trash's
   grid reloading when a `purge` job ends; their commands in the developer client. Large
   for the ordering and the departures.
-- [ ] `gnome-selection-mode` (large; after `vm-selection-commands`): the grid's selection
+- [x] `gnome-selection-mode` (large; after `vm-selection-commands`): the grid's selection
   model over the core's, every way into the mode and out of it, the header, the tiles'
   marks, the keys and the rubber band. Large because it first confirms what
   [gnome-screens.md](design/gnome-screens.md#not-confirmed) lists of `GtkGridView`, and
   comes back to the owner where the design does not hold.
-- [ ] `gnome-selection-actions` (medium; after `gnome-selection-mode`): the action bar,
+- [x] `gnome-selection-actions` (medium; after `gnome-selection-mode`): the action bar,
   the menu of a selected tile, the toasts with Undo and Ctrl+Z, failures, and a selection
   in the Trash with its question and its progress.
-- [ ] `gnome-sensitive` (medium; after `gnome-selection-actions`): marking one item and a
-  selection sensitive, the question for someone who will not see them again, the badge on
-  a tile and in the viewer, Show Sensitive Items in Preferences, and the Trash that holds
+- [x] `gnome-sensitive` (medium; after `gnome-selection-actions`): marking one item and a
+  selection sensitive, for someone who sees sensitive items, the badge on a tile and in
+  the viewer, Show Sensitive Items in Preferences, and the Trash that holds
   what its admin does not see. Takes issue #316.
 
 Built from `design-gnome-selection-edits`
 ([interaction.md](design/interaction.md#edits-over-a-selection),
 [gnome-screens.md](design/gnome-screens.md#the-details-of-a-selection)), each the last
-slice of its track above:
+slice of its track above, but the last three, which are the track
+`gnome-selection-fields`:
 
 - [x] `edit-items` (large; after `delete-items`): the tag and field changes of `PATCH
   /api/items` with what each answers, `restore`, and `POST /api/items/summary`
@@ -241,9 +243,21 @@ slice of its track above:
   change, and the edits over a selection with their undo
   ([core.md](design/core.md#a-selection)). Large for a read that must not answer for a
   selection that has changed since.
-- [ ] `gnome-selection-details` (medium; after `gnome-sensitive` and
+- [x] `gnome-selection-details` (medium; after `gnome-sensitive` and
   `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
-  the sheet, on the rows of one item's form, with its toasts and Undo.
+  the sheet, with its tags, added to and removed from every selected item, and their
+  toasts and Undo. Measures issue #442.
+- [ ] `summary-some-tags` (medium; after `gnome-selection-details`): `POST
+  /api/items/summary` and the core's summary name the tags only some of the items carry,
+  each with how many, up to a limit ([server.md](design/server.md#many-items-at-once)),
+  measured at 100,000 items, and during an import as issue #442 was.
+- [ ] `gnome-selection-tags` (medium; after `summary-some-tags`): the details of a
+  selection show those tags as rows under the chips, each given to the rest or taken off
+  in one press ([decision
+  0217](decisions/0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md)).
+- [ ] `gnome-selection-fields` (medium; after `gnome-selection-tags`): the fields in the
+  details of a selection, on the rows of one item's form: Mixed, the Save button of a
+  typed row, and their toasts and Undo.
 
 Built from `design-gnome-collections`
 ([interaction.md](design/interaction.md#collections),

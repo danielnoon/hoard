@@ -723,7 +723,7 @@ note = "Android dialog body under Forget <library>?"
 text = "This device will no longer be paired with it. Nothing in the library is deleted. To come back you need a new code."
 
 [cancel]
-note = "Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file"
+note = "Android dialog's text button that gives up what the dialog asks; GNOME New Collection, the button that closes it; GNOME toast's button that stops fetching an item's original; GNOME's list of files being added, the tooltip of a row's button that cancels adding that file; GNOME header while selecting items, the button that stops selecting"
 text = "Cancel"
 label = true
 
@@ -2963,22 +2963,22 @@ text = "Empty the Trash?"
 note = "GNOME dialog, under \"Empty the Trash?\""
 text = "Every item in the Trash will be permanently deleted with its files. This can't be undone."
 
-[emptying]
-note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied and nothing is counted yet"
-text = "Emptying…"
+[deleting]
+note = "GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted and nothing is counted yet"
+text = "Deleting…"
 
-[emptying_count]
-note = "GNOME above the Trash's grid, beside a spinner, while the Trash is emptied: how many items are deleted, of how many"
+[deleting_count]
+note = "GNOME above the Trash's grid, beside a spinner, while items of the Trash are deleted: how many are, of how many"
 args = { done = "number", total = "number" }
-text = "Emptying… {done} of {total}"
+text = "Deleting… {done} of {total}"
 
 [could_not_empty_trash]
 note = "GNOME toast: the library did not take the request to empty the Trash"
 text = "Couldn't empty the Trash"
 
 [trash_not_emptied]
-note = "GNOME toast: emptying the Trash began and then failed"
-text = "The Trash could not be emptied completely"
+note = "GNOME toast: deleting items of the Trash, or emptying it, began and then failed"
+text = "Some items in the Trash could not be deleted"
 
 [can_no_longer_delete]
 note = "GNOME toast: the library refused to delete an item for good, or to empty the Trash, because the role no longer allows it"
@@ -3084,3 +3084,358 @@ text = "Couldn't save “{field}”"
 note = "GNOME viewer, a toast: the same as could_not_save_field, after the viewer left the item, which is named by its title or its file name"
 args = { field = "text", item = "text" }
 text = "Couldn't save “{field}” of “{item}”"
+
+# Selecting items in a grid (GNOME; docs/design/gnome-screens.md, Selecting).
+
+[select]
+note = "GNOME tile menu, last: selects the tile, which begins selecting items; and Keyboard Shortcuts, what Space does on a tile"
+text = "Select"
+label = true
+
+[select_items]
+note = "GNOME content header, the tooltip of the button that begins selecting items with nothing selected; and the header's title while items are being selected and none is"
+text = "Select items"
+label = true
+
+[select_all]
+note = "GNOME header while selecting items, the button that selects everything in the grid (in a narrow window an icon with this as its tooltip); and Keyboard Shortcuts, what Ctrl+A does in the grid"
+text = "Select all"
+label = true
+
+[selected_count]
+note = "GNOME header while selecting items, its title: how many are selected, one or more"
+args = { count = "number" }
+text = "{count} selected"
+label = true
+
+# Acting on a selection (GNOME; docs/design/gnome-screens.md, What follows a selection's action).
+
+[items_moved_to_trash]
+note = "GNOME toast after a selection was moved to the Trash: how many the library moved"
+args = { count = "number" }
+one = "{count} item moved to Trash"
+other = "{count} items moved to Trash"
+
+[items_marked_triaged]
+note = "GNOME toast after a selection was marked as triaged: how many the library marked"
+args = { count = "number" }
+one = "{count} item marked as triaged"
+other = "{count} items marked as triaged"
+
+[items_restored]
+note = "GNOME toast after a selection was restored from the Trash: how many the library restored"
+args = { count = "number" }
+one = "{count} item restored"
+other = "{count} items restored"
+
+[no_items_changed]
+note = "GNOME toast after an action on a selection, or its Undo, that the library had nothing to change by"
+text = "No items were changed"
+
+[could_not_trash_selected]
+note = "GNOME toast: moving a selection to the Trash did not work"
+text = "Couldn't move the selected items to the Trash"
+
+[could_not_triage_selected]
+note = "GNOME toast: marking a selection as triaged did not work"
+text = "Couldn't mark the selected items as triaged"
+
+[could_not_restore_selected]
+note = "GNOME toast: restoring a selection from the Trash did not work"
+text = "Couldn't restore the selected items"
+
+[could_not_delete_selected]
+note = "GNOME toast: the library did not take the request to delete a selection of the Trash for good"
+text = "Couldn't delete the selected items"
+
+[could_not_undo]
+note = "GNOME toast: the Undo of an action on a selection did not work"
+text = "Couldn't undo that"
+
+[collection_changed]
+note = "GNOME toast: everything in a smart collection was to be acted on, and another device has changed the collection's query since"
+text = "This collection has changed. Select the items again."
+
+[too_many_selected]
+note = "GNOME toast: more items were picked by hand than one action can take; the number is the library's limit"
+args = { limit = "number" }
+text = "Too many items are selected. Use Select All, or select fewer than {limit}."
+
+[move_items_question]
+note = "GNOME dialog's heading before more items are moved to the Trash than can be undone"
+args = { count = "number" }
+one = "Move {count} item to Trash?"
+other = "Move {count} items to Trash?"
+label = true
+
+[triage_items_question]
+note = "GNOME dialog's heading before more items are marked as triaged than can be undone"
+args = { count = "number" }
+one = "Mark {count} item as triaged?"
+other = "Mark {count} items as triaged?"
+label = true
+
+[restore_items_question]
+note = "GNOME dialog's heading before more items are restored than can be undone"
+args = { count = "number" }
+one = "Restore {count} item?"
+other = "Restore {count} items?"
+label = true
+
+[too_many_to_undo_body]
+note = "GNOME dialog, under the heading that asks before acting on more items than can be undone"
+text = "This is too many items to undo at once. Each can still be changed back by hand."
+
+[permanently_delete_items]
+note = "GNOME dialog's heading before a selection of the Trash is deleted for good"
+args = { count = "number" }
+one = "Permanently delete {count} item?"
+other = "Permanently delete {count} items?"
+label = true
+
+[permanently_delete_items_body]
+note = "GNOME dialog, under the heading that asks whether to delete a selection for good"
+text = "They will be removed from the library with their files. This can't be undone."
+
+[tile_selected]
+note = "GNOME grid while selecting items, what a screen reader says of a tile that is selected"
+text = "Selected"
+
+[tile_not_selected]
+note = "GNOME grid while selecting items, what a screen reader says of a tile that is not selected"
+text = "Not selected"
+
+[selection_range_lost]
+note = "GNOME grid, a toast: the library changed while the app was reading which items a range covered, so those it had not read are not selected any more. No full stop"
+text = "The library changed, so some items are no longer selected"
+
+[shortcuts_selection]
+note = "GNOME Keyboard Shortcuts dialog, the title of the section of keys that select items in the grid"
+text = "Selection"
+label = true
+
+[shortcut_select_range]
+note = "GNOME Keyboard Shortcuts dialog, what Shift with an arrow key does in the grid: select the tiles the focus passes"
+text = "Select a range"
+label = true
+
+[shortcut_stop_selecting]
+note = "GNOME Keyboard Shortcuts dialog, what Escape does while items are being selected"
+text = "Stop selecting"
+label = true
+
+# Marking sensitive (GNOME; docs/design/gnome-screens.md, Marking sensitive, Preferences and The Trash).
+
+[mark_as_sensitive]
+note = "GNOME menu entry, and the button of the question before it: mark an item or a selection sensitive"
+text = "Mark as sensitive"
+label = true
+
+[mark_as_not_sensitive]
+note = "GNOME menu entry, and a button: mark an item or a selection as not sensitive"
+text = "Mark as not sensitive"
+label = true
+
+[more_actions]
+note = "GNOME tooltip of the action bar's button that opens a menu of further actions"
+text = "More actions"
+label = true
+
+[sensitive]
+note = "GNOME name of the mark of a sensitive item: what a screen reader says of its tile, and the mark in the viewer's header and its tooltip"
+text = "Sensitive"
+label = true
+
+[marked_sensitive]
+note = "GNOME toast after an item was marked sensitive. The name is its title or file name"
+args = { name = "text" }
+text = "“{name}” marked as sensitive"
+
+[item_marked_sensitive]
+note = "GNOME toast after an item with neither title nor file name was marked sensitive"
+text = "Item marked as sensitive"
+
+[marked_not_sensitive]
+note = "GNOME toast after an item was marked as not sensitive. The name is its title or file name"
+args = { name = "text" }
+text = "“{name}” marked as not sensitive"
+
+[item_marked_not_sensitive]
+note = "GNOME toast after an item with neither title nor file name was marked as not sensitive"
+text = "Item marked as not sensitive"
+
+[could_not_mark_sensitive]
+note = "GNOME toast: marking an item sensitive did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't mark “{name}” as sensitive"
+
+[could_not_mark_item_sensitive]
+note = "GNOME toast: marking an item sensitive did not work, for an item with neither title nor file name"
+text = "Couldn't mark the item as sensitive"
+
+[could_not_mark_not_sensitive]
+note = "GNOME toast: marking an item as not sensitive did not work. The name is its title or file name"
+args = { name = "text" }
+text = "Couldn't mark “{name}” as not sensitive"
+
+[could_not_mark_item_not_sensitive]
+note = "GNOME toast: marking an item as not sensitive did not work, for an item with neither title nor file name"
+text = "Couldn't mark the item as not sensitive"
+
+[items_marked_sensitive]
+note = "GNOME toast after a selection was marked sensitive: how many the library marked"
+args = { count = "number" }
+one = "{count} item marked as sensitive"
+other = "{count} items marked as sensitive"
+
+[items_marked_not_sensitive]
+note = "GNOME toast after a selection was marked as not sensitive: how many the library marked"
+args = { count = "number" }
+one = "{count} item marked as not sensitive"
+other = "{count} items marked as not sensitive"
+
+[could_not_mark_selected_sensitive]
+note = "GNOME toast: marking a selection sensitive did not work"
+text = "Couldn't mark the selected items as sensitive"
+
+[could_not_mark_selected_not_sensitive]
+note = "GNOME toast: marking a selection as not sensitive did not work"
+text = "Couldn't mark the selected items as not sensitive"
+
+[mark_items_sensitive_question]
+note = "GNOME dialog's heading before a selection is marked sensitive"
+args = { count = "number" }
+one = "Mark {count} item as sensitive?"
+other = "Mark {count} items as sensitive?"
+label = true
+
+[mark_items_not_sensitive_question]
+note = "GNOME dialog's heading before more items than can be undone are marked as not sensitive"
+args = { count = "number" }
+one = "Mark {count} item as not sensitive?"
+other = "Mark {count} items as not sensitive?"
+label = true
+
+[preferences_sensitive]
+note = "GNOME Preferences, the title of the group about sensitive items"
+text = "Sensitive items"
+label = true
+
+[show_sensitive_items]
+note = "GNOME Preferences, a switch"
+text = "Show sensitive items"
+label = true
+
+[show_sensitive_items_subtitle]
+note = "GNOME Preferences, under the switch Show Sensitive Items"
+text = "On this computer"
+
+[could_not_change_sensitive]
+note = "GNOME Preferences, a toast: turning sensitive items on or off did not work"
+text = "Couldn't change whether sensitive items are shown"
+
+[count_items_and_hidden]
+note = "GNOME count above the Trash's grid, for an admin, when it also holds items hidden from them"
+args = { count = "number" }
+one = "{count} item, and hidden items"
+other = "{count} items, and hidden items"
+
+[hidden_items]
+note = "GNOME count above the Trash's grid, for an admin, when it holds only items hidden from them"
+text = "Hidden items"
+
+[nothing_to_show]
+note = "GNOME grid of the Trash, a status page's title when all it holds is hidden from this admin"
+text = "Nothing to show"
+label = true
+
+[trash_holds_hidden]
+note = "GNOME grid of the Trash, under \"Nothing to Show\""
+text = "The Trash holds only sensitive items, which are hidden"
+
+[empty_the_trash_hidden]
+note = "GNOME dialog before the Trash is emptied, a second sentence when it holds items hidden from this admin"
+text = "This includes sensitive items, which are hidden."
+
+# The details of a selection (GNOME; docs/design/gnome-screens.md, The details of a
+# selection).
+
+[selection_count]
+note = "GNOME the details of a selection, the dimmed line at the top: how many items are selected"
+args = { count = "number" }
+one = "{count} item selected"
+other = "{count} items selected"
+
+[remove_a_tag]
+note = "GNOME the details of a selection, the placeholder of the entry that takes a tag off every selected item"
+text = "Remove a tag"
+
+[no_items_selected]
+note = "GNOME the details of a selection, a status page's title while nothing is selected"
+text = "No items selected"
+label = true
+
+[no_items_selected_body]
+note = "GNOME the details of a selection, under \"No Items Selected\""
+text = "Select items to edit their tags"
+
+[too_many_items_selected]
+note = "GNOME the details of a selection, a status page's title when more items are picked by hand than one change can take"
+text = "Too many items selected"
+label = true
+
+[too_many_items_selected_body]
+note = "GNOME the details of a selection, under \"Too Many Items Selected\"; the number is the library's limit"
+args = { limit = "number" }
+text = "Use Select All, or select fewer than {limit}"
+
+[details_of_selection_tooltip]
+note = "GNOME action bar, the tooltip of the button that shows and hides the details of the selection, with its key"
+text = "Details (F9)"
+label = true
+
+[tag_added_to_items]
+note = "GNOME toast after a tag was added to the selected items: the tag's name, and how many items the library changed"
+args = { tag = "text", count = "number" }
+one = "“{tag}” added to {count} item"
+other = "“{tag}” added to {count} items"
+
+[tag_removed_from_items]
+note = "GNOME toast after a tag was removed from the selected items: the tag's name, and how many items the library changed"
+args = { tag = "text", count = "number" }
+one = "“{tag}” removed from {count} item"
+other = "“{tag}” removed from {count} items"
+
+[add_tag_to_items_question]
+note = "GNOME dialog's heading before a tag is added to more items than can be undone"
+args = { tag = "text", count = "number" }
+one = "Add “{tag}” to {count} item?"
+other = "Add “{tag}” to {count} items?"
+label = true
+
+[remove_tag_from_items_question]
+note = "GNOME dialog's heading before a tag is removed from more items than can be undone"
+args = { tag = "text", count = "number" }
+one = "Remove “{tag}” from {count} item?"
+other = "Remove “{tag}” from {count} items?"
+label = true
+
+[could_not_add_tag_to_selected]
+note = "GNOME toast: adding a tag to the selected items did not work. The name is the tag's"
+args = { tag = "text" }
+text = "Couldn't add “{tag}” to the selected items"
+
+[could_not_remove_tag_from_selected]
+note = "GNOME toast: removing a tag from the selected items did not work. The name is the tag's"
+args = { tag = "text" }
+text = "Couldn't remove “{tag}” from the selected items"
+
+[shortcut_selection_details]
+note = "GNOME Keyboard Shortcuts dialog, what F9 does while items are being selected"
+text = "Details of the selection"
+label = true
+
+[shortcut_selection_tags]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+T does while items are being selected"
+text = "Add tags to the selection"
+label = true

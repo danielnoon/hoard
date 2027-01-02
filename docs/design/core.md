@@ -728,7 +728,7 @@ search it shows.
 pub struct GridState {
     // …
     /// `None` while nothing is being selected. `Some` with a count of 0 is the mode
-    /// with nothing selected yet.
+    /// begun with nothing selected yet.
     pub selection: Option<SelectionState>,
     /// In the Trash, for someone who may empty it: it holds items hidden from them.
     pub unseen: bool,
@@ -790,7 +790,8 @@ impl GridModel {
     /// selection if there is none. Positions are the grid's own; folder tiles among
     /// them are passed over.
     pub fn select(&self, first: u64, last: u64, selected: bool);
-    /// Selects the tile if it is not selected, and takes it out if it is.
+    /// Selects the tile if it is not selected, and takes it out if it is. Taking out the
+    /// last one ends the selection.
     pub fn toggle(&self, position: u64);
     /// Selects everything in the result, or every collection among the children
     /// ("A selection of collections", below).
@@ -892,8 +893,10 @@ impl Selected {
    `SomeOrUnknown` otherwise. A tile read again brings its item's value up to date.
 7. **It lasts**, whichever kind it holds, through a reload, whoever asked for it, a new
    order, and a viewer
-   opened and closed over the grid. It ends with `end_selecting`, with a new search
-   text or scope, with the end of a search, and when the model is dropped. One begun while
+   opened and closed over the grid. It ends with `end_selecting`, when a call that takes
+   items out (`toggle`, `select`) or rule 9 leaves a `count` of 0
+   ([decision 0213](../decisions/0213-selecting-ends-with-the-last-item-taken-out.md)), with a
+   new search text or scope, with the end of a search, and when the model is dropped. One begun while
    a new search's first read is out is of the items still shown, and ends when the
    results take their place.
 8. **Its size** is `TooMany` for a set of more IDs than a request can name
@@ -910,8 +913,11 @@ impl Selected {
 10. **Everything means the grid as it was last read.** `selected()` of "everything"
     takes the grid's place or search, its sort and the snapshot of its last first read
     that answered, and for a
-    smart collection the query the grid was read by, so what the last reload brought
-    in is named and what was added since is not. While a new order has not answered, they
+    smart collection the query the items of that read were read by, which the range
+    says (`GridRange.query`) and never the one the collection's own read answered, which
+    another device may have changed in between; so what the last reload brought
+    in is named and what was added since is not. A library too old to say the query
+    is named without one, which it refuses. While a new order has not answered, they
     are the old order's, which names the same items. It is `None` until the grid has been
     read once, a collection's kind and query included.
 
@@ -1119,6 +1125,17 @@ impl Edited {
 - **`Reading` after `Ready`** only when the selection changed: a read for any other
   reason keeps showing the summary it has until the new one answers, so the rows do
   not empty under a person who is editing.
+- **It is read again as often as the library changes**, with no pacing: the owner accepted what
+  that costs on 2027-01-02, and issue 442 closed.
+  Measured on 2027-01-01 on GNOME: 100,000 items and all of them selected, the server in
+  release, the app in debug, the library in memory, the owner's machine in use. While
+  300 small files were added by another client and the grid caught up, about 30 s, the
+  summary was read about 330 times, 66 ms each at the median and 122 ms at most in the
+  last series. The window redrew as fast as without the details. The import took longer
+  with them shown, by medians of three series, of 3, 5 and 5 runs each way: 14.8% (9.9 s
+  and 11.3 s, single runs from 9.7 to 15.7 s), 9.1% (11.0 s and 12.0 s) and 5.2% (11.0 s
+  and 11.5 s). The first two were timed to about a second, the last to a hundredth. Over
+  all 13 runs each way it is 8% (11.0 s and 11.9 s).
 - **`edit_selected`** is `PATCH /api/items` with the edit's change; `undo_edit` is the
   opposite tag change for the items answered, or `restore` with the values answered.
   They follow the rules of the commands above: in order with every other command,
@@ -1453,8 +1470,8 @@ impl GridModel {
 
 - It is a set of collection IDs, of at most `hoard_api::SELECTION_IDS`: a range or
   `select_all` that would pass it stops there, with the first of its tiles in the grid's
-  order. `holds` goes back to `Nothing` when the last thing is taken out; the mode stays,
-  and either kind can be selected. `select_all` selects every collection among the children
+  order. `holds` goes back to `Nothing` when the last collection is taken out; the mode
+  stays, and either kind can be selected. The last item taken out ends it (rule 7). `select_all` selects every collection among the children
   while `holds` is `Collections`, or while it is `Nothing` in a place with children and no
   items; every item otherwise. Until it is known whether the place has children and no
   items, it only begins the mode. With each ID the core keeps the position its tile was last

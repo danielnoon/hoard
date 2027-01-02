@@ -131,6 +131,7 @@ impl World {
             tiles,
             orders: None,
             unseen: None,
+            query: None,
         };
         let failure = || ClientError::Http(HttpError::Timeout { detail: "x".into() });
         let answer = if failed { Err(failure()) } else { Ok(answer) };
@@ -229,8 +230,9 @@ fn a_selection_holds_one_kind_until_the_last_is_taken_out() {
     assert_eq!(world.state(), before);
     assert!(world.all_selected().is_empty());
 
+    // The last item taken out ends the selection; the last collection leaves it begun.
     world.change(|data| data.select(4, 5, false));
-    assert_eq!(world.holds(), (Selecting::Nothing, 0));
+    assert!(world.data.selection_state().is_none());
     world.toggle(1);
     assert_eq!(world.holds(), (Selecting::Collections, 1));
     let before = world.state();
@@ -247,7 +249,7 @@ fn a_selection_holds_one_kind_until_the_last_is_taken_out() {
     // Everything, less each item.
     world.change(Data::select_all);
     world.change(|data| data.select(4, 8, false));
-    assert_eq!(world.holds(), (Selecting::Nothing, 0));
+    assert!(world.data.selection_state().is_none());
     world.toggle(0);
     assert_eq!(world.holds(), (Selecting::Collections, 1));
     assert!(!world.state().everything);

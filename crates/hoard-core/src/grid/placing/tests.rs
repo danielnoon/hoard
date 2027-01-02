@@ -49,6 +49,7 @@ fn grid(total: u64, pages: impl IntoIterator<Item = u32>) -> Data {
         search: None,
         sort: None,
         until: Some(9),
+        query: None,
     });
     for page in pages {
         let first = u64::from(page) * PAGE;
@@ -86,6 +87,7 @@ fn answer(items: impl IntoIterator<Item = u64>, total: u64) -> Answer {
         tiles: items.into_iter().map(tile).collect(),
         orders: None,
         unseen: None,
+        query: None,
     }
 }
 

@@ -111,6 +111,52 @@ pub fn fit(width: i32, full: i32, size: TileSize, text_scale: f64) -> Fit {
     }
 }
 
+/// Whether the view's position `value` is a scroll from `set`, the one last set: GTK
+/// sets whole pixels, and near the top can hand one back a pixel lower.
+pub fn scrolled(value: f64, set: f64) -> bool {
+    (value - set).abs() > 1.0
+}
+
+/// The position nearest `value` that shows all of the row at `row`, of a grid of `rows`
+/// rows `upper` high seen through `page`.
+pub fn keep_row_in_view(value: f64, row: u64, upper: f64, page: f64, rows: u64) -> f64 {
+    if rows == 0 {
+        return value;
+    }
+    let height = upper / rows as f64;
+    let top = row as f64 * height;
+    // The top last: a row higher than the view shows its top.
+    value.max(top + height - page).min(top)
+}
+
+/// What a folder tile shows above its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FolderFit {
+    /// The icon's side.
+    pub icon: i32,
+    /// Whether the count is under the name.
+    pub count: bool,
+}
+
+/// What a folder tile `side` wide has room for, its text `text_scale` times as high.
+pub fn folder_fit(side: i32, text_scale: f64) -> FolderFit {
+    let side = f64::from(side);
+    // The name's line and the count's, and the 4 px above each.
+    let (name, count) = (19.0 * text_scale, 16.0 * text_scale);
+    if side >= 48.0 + 4.0 + name + 4.0 + count {
+        return FolderFit {
+            icon: 48,
+            count: true,
+        };
+    }
+    // The largest icon that leaves 4 px above it and below the name.
+    let icon = [32, 24]
+        .into_iter()
+        .find(|icon| side >= f64::from(*icon) + 4.0 + name + 8.0)
+        .unwrap_or(16);
+    FolderFit { icon, count: false }
+}
+
 /// How many rows are above the view's top, of a grid of `rows` rows scrolled to `value`
 /// of `upper`: by the view's own height, which a row's whole pixels do not add up to.
 pub fn rows_above(value: f64, upper: f64, rows: u64) -> f64 {
@@ -385,6 +431,49 @@ mod tests {
         assert_eq!(scroll_to_rows(2.0, 500.0, 600.0, 4), 0.0);
         assert_eq!(rows_above(0.0, 0.0, 0), 0.0);
         assert_eq!(scroll_to_rows(0.0, 0.0, 600.0, 0), 0.0);
+    }
+
+    #[test]
+    fn a_position_handed_back_a_pixel_lower_is_no_scroll() {
+        // What was set, cut to a whole pixel, and the pixel GTK loses near the top.
+        assert!(!scrolled(72.0, 72.75));
+        assert!(!scrolled(166.0, 167.0));
+        assert!(!scrolled(167.0, 167.0));
+        assert!(scrolled(165.0, 167.0));
+        assert!(scrolled(169.0, 167.0));
+    }
+
+    #[test]
+    fn a_row_kept_in_view_moves_the_view_no_further_than_it_must() {
+        // 100 rows of 150, 600 of them in view.
+        let keep = |value, row| keep_row_in_view(value, row, 15_000.0, 600.0, 100);
+        assert_eq!(keep(0.0, 2), 0.0);
+        // Below the view: its foot comes to the view's.
+        assert_eq!(keep(0.0, 4), 150.0);
+        // Above it: its top comes to the view's.
+        assert_eq!(keep(900.0, 3), 450.0);
+        // A row higher than the view shows its top.
+        assert_eq!(keep_row_in_view(0.0, 3, 15_000.0, 100.0, 100), 450.0);
+        assert_eq!(keep_row_in_view(0.0, 0, 0.0, 600.0, 0), 0.0);
+    }
+
+    #[test]
+    fn a_folder_tile_too_small_for_its_count_shows_a_smaller_icon_and_its_name() {
+        let fit = |side| folder_fit(side, 1.0);
+        let shows = |icon, count| FolderFit { icon, count };
+        // The icon, the name and the count are 91 high.
+        assert_eq!(fit(192), shows(48, true));
+        assert_eq!(fit(91), shows(48, true));
+        assert_eq!(fit(90), shows(32, false));
+        assert_eq!(fit(68), shows(32, false));
+        assert_eq!(fit(63), shows(32, false));
+        assert_eq!(fit(62), shows(24, false));
+        assert_eq!(fit(55), shows(24, false));
+        assert_eq!(fit(54), shows(16, false));
+        assert_eq!(fit(20), shows(16, false));
+        // Larger text takes more room.
+        assert_eq!(folder_fit(100, 1.5), shows(32, false));
+        assert_eq!(folder_fit(109, 1.5), shows(48, true));
     }
 
     #[test]

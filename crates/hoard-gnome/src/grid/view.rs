@@ -575,13 +575,15 @@ pub struct GridPage {
     everywhere: gtk::Button,
     size: Cell<TileSize>,
     /// A tile's side as laid out.
-    side: Cell<i32>,
+    side: Rc<Cell<i32>>,
     /// A tile's side with nothing beside the grid, which the tiles' thumbnails are
     /// chosen by: the details pane shrinks a tile and changes no thumbnail.
     full_side: Rc<Cell<i32>>,
     columns: Cell<u32>,
     /// The thumbnails' size the tiles were last filled for.
     thumbnail: Cell<Option<ThumbnailSize>>,
+    /// What a folder's tile has room for at the size laid out.
+    folder_fit: Cell<Option<layout::FolderFit>>,
     status: RefCell<GridStatus>,
     /// The last state taken.
     state: RefCell<Option<GridState>>,
@@ -607,6 +609,13 @@ pub struct GridPage {
     laid_width: Cell<i32>,
     /// The width it would have had then with nothing beside it.
     laid_full: Cell<i32>,
+    /// Whether the last layout found the details pane on its way in or out.
+    sliding: Cell<bool>,
+    /// Whether the focus has been put on a tile since a layout found the pane in place:
+    /// that tile is kept in view while the pane slides.
+    follow_focus: Cell<bool>,
+    /// The window the focus is followed in.
+    focus_followed: RefCell<Option<(gtk::Window, glib::SignalHandlerId)>>,
     /// The rows above the view's top, with the scroll value that says so: what a change
     /// of the width beside a pane keeps.
     anchor: Cell<(f64, f64)>,
@@ -666,6 +675,7 @@ impl GridPage {
     ) -> Rc<GridPage> {
         let list = GridListModel::new(grid.clone());
         let full_side = Rc::new(Cell::new(size.side()));
+        let side = Rc::new(Cell::new(size.side()));
         let (watch, mut states) = model::watch(&grid);
         let guard = gtk::Settings::default()
             .map_or(400, |settings| settings.gtk_double_click_time())
@@ -713,7 +723,10 @@ impl GridPage {
                 .model(&selection)
                 .factory(&tile::factory(
                     loader.clone(),
-                    full_side.clone(),
+                    tile::Sides {
+                        drawn: side.clone(),
+                        full: full_side.clone(),
+                    },
                     dimming.clone(),
                     selecting.clone(),
                     tile_events,
@@ -870,10 +883,11 @@ impl GridPage {
                 no_matches,
                 everywhere,
                 size: Cell::new(size),
-                side: Cell::new(size.side()),
+                side: side.clone(),
                 full_side: full_side.clone(),
                 columns: Cell::new(1),
                 thumbnail: Cell::new(None),
+                folder_fit: Cell::new(None),
                 status: RefCell::new(GridStatus::Loading),
                 state: RefCell::new(None),
                 changes: RefCell::new(Changes::default()),
@@ -889,6 +903,9 @@ impl GridPage {
                 held: Cell::new(None),
                 laid_width: Cell::new(0),
                 laid_full: Cell::new(0),
+                sliding: Cell::new(false),
+                follow_focus: Cell::new(false),
+                focus_followed: RefCell::new(None),
                 anchor: Cell::new((0.0, 0.0)),
                 after_layout: RefCell::new(None),
                 layout_queued: Cell::new(false),
@@ -2094,19 +2111,78 @@ impl GridPage {
             // After GTK's own layout, which has given the grid its width.
             true,
             glib::closure_local!(move |_: gdk::FrameClock| {
-                if let Some(page) = page.upgrade()
-                    && page.scrolled.width() != page.laid_width.get()
-                {
+                let Some(page) = page.upgrade() else {
+                    return;
+                };
+                let sliding = page.sliding();
+                // A fling would go on in the old rows' height.
+                if !page.sliding.replace(sliding) && sliding {
+                    page.stop_fling();
+                }
+                if page.scrolled.width() != page.laid_width.get() {
                     page.lay_out();
+                }
+                if !sliding {
+                    page.follow_focus.set(false);
                 }
             }),
         );
         *self.after_layout.borrow_mut() = Some((clock, handler));
+        self.follow_the_focus();
+    }
+
+    /// Notes that the focus has been put on a tile, by a key or by the window.
+    fn follow_the_focus(self: &Rc<Self>) {
+        let Some(window) = (self.scrolled.root()).and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let page = Rc::downgrade(self);
+        let handler = window.connect_focus_widget_notify(move |window| {
+            if let Some(page) = page.upgrade()
+                && let Some(focus) = GtkWindowExt::focus(window)
+                && focus.is_ancestor(&page.view)
+            {
+                page.follow_focus.set(true);
+                // So that a layout comes to end it, with the pane in place.
+                page.view.queue_allocate();
+            }
+        });
+        *self.focus_followed.borrow_mut() = Some((window, handler));
+    }
+
+    /// Whether the details pane beside the grid is on its way in or out: the grid is not
+    /// yet as wide as it will be.
+    fn sliding(&self) -> bool {
+        let Some(split) = (self.scrolled)
+            .ancestor(adw::OverlaySplitView::static_type())
+            .and_downcast::<adw::OverlaySplitView>()
+        else {
+            return false;
+        };
+        let beside = if split.shows_sidebar() && !split.is_collapsed() {
+            split.sidebar().map_or(0, |pane| pane.width())
+        } else {
+            0
+        };
+        let Widths { grid, full } = self.width();
+        grid != full - beside
+    }
+
+    /// Stops the scroll that goes on after a finger has left it.
+    fn stop_fling(&self) {
+        // Turning kinetic scrolling off is what cancels it.
+        if self.scrolled.is_kinetic_scrolling() {
+            self.scrolled.set_kinetic_scrolling(false);
+            self.scrolled.set_kinetic_scrolling(true);
+        }
     }
 
     fn unfollow_layout(&self) {
         if let Some((clock, handler)) = self.after_layout.take() {
             clock.disconnect(handler);
+        }
+        if let Some((window, handler)) = self.focus_followed.take() {
+            window.disconnect(handler);
         }
     }
 
@@ -2120,9 +2196,8 @@ impl GridPage {
     fn note_anchor(&self) {
         let adjustment = self.scrolled.vadjustment();
         let value = adjustment.value();
-        // The view sets whole pixels: less than one apart is the value last set.
         if self.scrolled.width() == self.laid_width.get()
-            && (value - self.anchor.get().1).abs() >= 1.0
+            && layout::scrolled(value, self.anchor.get().1)
         {
             self.take_anchor();
         }
@@ -2131,21 +2206,29 @@ impl GridPage {
     /// Takes the position the view stands at for the one to keep.
     fn take_anchor(&self) {
         let adjustment = self.scrolled.vadjustment();
-        let value = adjustment.value();
+        // The view sets whole pixels, after it has said the value it cuts to one.
+        let value = adjustment.value().floor();
         let above = layout::rows_above(value, adjustment.upper(), self.rows());
         self.anchor.set((above, value));
     }
 
-    /// Scrolls so that the row at the top stays there, by the same part of it.
+    /// Scrolls so that the row at the top stays there, by the same part of it, unless the
+    /// focus was put on a tile during the slide, which is then in view.
     fn keep_anchor(&self) {
         let adjustment = self.scrolled.vadjustment();
-        let above = self.anchor.get().0;
-        let value = layout::scroll_to_rows(
-            above,
-            adjustment.upper(),
-            adjustment.page_size(),
-            self.rows(),
-        );
+        let mut above = self.anchor.get().0;
+        let (upper, page, rows) = (adjustment.upper(), adjustment.page_size(), self.rows());
+        let mut value = layout::scroll_to_rows(above, upper, page, rows);
+        if self.follow_focus.get()
+            && let Some(position) = self.focused()
+        {
+            let list = self.list.spaced().to_list(position);
+            let row = u64::from(list / self.columns.get().max(1));
+            let shown = layout::keep_row_in_view(value, row, upper, page, rows);
+            if shown != value {
+                (above, value) = (layout::rows_above(shown, upper, rows), shown);
+            }
+        }
         // A whole pixel, as the view would cut it to one.
         let value = value.round();
         // Noted before it is set, so that the change it makes is not taken for another.
@@ -2179,18 +2262,21 @@ impl GridPage {
         self.row.set_narrow(narrow);
         self.side.set(fit.side);
         self.full_side.set(fit.full_side);
+        let folder = layout::folder_fit(fit.side, scale);
+        let refit = self.folder_fit.replace(Some(folder)) != Some(folder);
         // The fillers after the folder tiles follow the columns.
         self.list.set_columns(columns);
         if self.columns.replace(columns) != columns || self.view.max_columns() != columns {
             self.view.set_max_columns(columns);
         }
-        // The bound tiles change to the thumbnails of the new size.
+        // The bound tiles change to the thumbnails of the new size, and the folders'
+        // to what they now have room for.
         let thumbnail = layout::thumbnail_for(fit.full_side, self.view.scale_factor());
-        if self
+        let resized = self
             .thumbnail
             .replace(Some(thumbnail))
-            .is_some_and(|was| was != thumbnail)
-        {
+            .is_some_and(|was| was != thumbnail);
+        if resized || refit {
             self.list.refill();
         }
         self.laid_out.set(true);

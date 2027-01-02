@@ -238,18 +238,18 @@ impl TileWidget {
     }
 
     /// Follows `object` and shows its tile.
-    fn bind(&self, object: &TileObject, loader: &Rc<Thumbnails>, side: &Rc<Cell<i32>>) {
+    fn bind(&self, object: &TileObject, loader: &Rc<Thumbnails>, sides: &Sides) {
         let handler = object.connect_changed({
-            let (tile, loader, side) = (self.downgrade(), loader.clone(), side.clone());
+            let (tile, loader, sides) = (self.downgrade(), loader.clone(), sides.clone());
             move |object| {
                 if let Some(tile) = tile.upgrade() {
-                    tile.fill(object, &loader, side.get());
+                    tile.fill(object, &loader, &sides);
                 }
             }
         });
         *self.imp().bound.borrow_mut() = Some((object.clone(), handler));
         self.set_filler(object.is_filler());
-        self.fill(object, loader, side.get());
+        self.fill(object, loader, sides);
     }
 
     /// Stops following its object, drops the texture and withdraws the request.
@@ -275,7 +275,7 @@ impl TileWidget {
     }
 
     /// Shows the tile `object` holds now.
-    fn fill(&self, object: &TileObject, loader: &Rc<Thumbnails>, side: i32) {
+    fn fill(&self, object: &TileObject, loader: &Rc<Thumbnails>, sides: &Sides) {
         let imp = self.imp();
         if matches!(
             object.tile(),
@@ -289,13 +289,13 @@ impl TileWidget {
         imp.sensitive.set_visible(self.is_sensitive());
         if object.is_filler() {
             self.clear_thumbnail(loader);
-            self.show_folder(None);
+            self.show_folder(None, sides);
             self.show_badge(None);
             self.set_tooltip_text(None);
             return;
         }
         if !matches!(object.tile(), Some(Tile::Child { .. })) {
-            self.show_folder(None);
+            self.show_folder(None, sides);
         }
         match object.tile() {
             None | Some(Tile::Waiting) => {
@@ -305,7 +305,7 @@ impl TileWidget {
             }
             Some(Tile::Child { child }) => {
                 self.clear_thumbnail(loader);
-                self.show_folder(Some(&child));
+                self.show_folder(Some(&child), sides);
                 self.show_badge(None);
                 self.set_tooltip_text(Some(&child.name));
             }
@@ -317,7 +317,7 @@ impl TileWidget {
                     self.show_icon(Some(layout::kind_icon(item.kind, false)));
                     return;
                 };
-                let request = match layout::thumbnail_for(side, self.scale_factor()) {
+                let request = match layout::thumbnail_for(sides.full.get(), self.scale_factor()) {
                     ThumbnailSize::Small => thumbnails.small,
                     ThumbnailSize::Large => thumbnails.large,
                 };
@@ -381,8 +381,9 @@ impl TileWidget {
         self.show_icon(None);
     }
 
-    /// Shows a folder's icon, name and count in the well, or hides them.
-    fn show_folder(&self, child: Option<&GridChild>) {
+    /// Shows a folder's icon, name and count in the well, as far as a tile of its size
+    /// has room for them, or hides them.
+    fn show_folder(&self, child: Option<&GridChild>, sides: &Sides) {
         let imp = self.imp();
         imp.mark.set_visible(child.is_none());
         let Some(child) = child else {
@@ -394,7 +395,9 @@ impl TileWidget {
         imp.folder_icon
             .set_icon_name(Some(layout::folder_icon(child.kind)));
         imp.folder_name.set_label(&child.name);
-        let count = layout::folder_count(child.item_count);
+        let fit = layout::folder_fit(sides.drawn.get(), Sides::text_scale());
+        imp.folder_icon.set_pixel_size(fit.icon);
+        let count = layout::folder_count(child.item_count).filter(|_| fit.count);
         imp.folder_count
             .set_label(count.as_deref().unwrap_or_default());
         imp.folder_count.set_visible(count.is_some());
@@ -515,12 +518,28 @@ const FOLDER: &str = "hoard-tile-folder";
 /// The class of a tile the rubber band takes, before it is released.
 const TAKEN: &str = "hoard-tile-taken";
 
-/// The factory of a grid's tiles. `dimming` says which it dims; `side` is a tile's side as the grid lays it out, which
-/// chooses the thumbnail's size; `selecting` says what a click does; `events` is what is
-/// done at the tiles' presses.
+/// The sides of a grid's tiles, shared with the grid, which sets them.
+#[derive(Clone)]
+pub struct Sides {
+    /// The side a tile is drawn at, which chooses what a folder's tile has room for.
+    pub drawn: Rc<Cell<i32>>,
+    /// The side it has with no details pane beside the grid, which chooses the
+    /// thumbnail's size: the pane shrinks the tiles and asks for no other pictures.
+    pub full: Rc<Cell<i32>>,
+}
+
+impl Sides {
+    /// The scale of the text a folder's tile shows.
+    fn text_scale() -> f64 {
+        gtk::Settings::default().map_or(1.0, |settings| super::view::text_scale(&settings))
+    }
+}
+
+/// The factory of a grid's tiles. `dimming` says which it dims; `selecting` says what a
+/// click does; `events` is what is done at the tiles' presses.
 pub fn factory(
     loader: Rc<Thumbnails>,
-    side: Rc<Cell<i32>>,
+    sides: Sides,
     dimming: Rc<Dimming>,
     selecting: Rc<Selecting>,
     events: TileEvents,
@@ -642,7 +661,7 @@ pub fn factory(
             item.set_focusable(real);
             item.set_activatable(real);
             item.set_selectable(false);
-            tile.bind(&object, &loader, &side);
+            tile.bind(&object, &loader, &sides);
         }
     });
     factory.connect_unbind(move |_, item| {

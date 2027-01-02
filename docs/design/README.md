@@ -78,6 +78,7 @@ Resolve each in the slice named, by asking the owner. Slices are named as the
 | Whether the C# bindings, a grid of 100k items and the Store's certification hold on Windows | The three Windows spikes left, M3 ([windows.md](windows.md#open)) |
 | Which networks the Windows firewall rules cover | `spike-windows-package`, M3 ([windows.md](windows.md#open)) |
 | What happens when an app and a library are of different versions, now that the Store updates a friend's app by itself and the Flatpak remote updates a desktop's library ahead of the phone's app | Not scheduled; before the first release to friends ([windows.md](windows.md#open), [tooling.md](tooling.md#the-flatpak-remote)) |
+| How many tags that only some selected items carry the library names, and how one beyond that is taken off | `summary-some-tags` and `gnome-selection-tags`, M3 ([server.md](server.md#many-items-at-once), [gnome-screens.md](gnome-screens.md#the-details-of-a-selection)) |
 | Whether a library should outlive the desktop app that hosts it | Not scheduled (issue #322) |
 | What the Windows app's grid looks like, beyond the intended look that is drawn | `spike-windows-grid`, M3 ([windows-screens.md](windows-screens.md#what-the-spikes-may-change)) |
 | Other languages: a file per locale, plural rules, how a translator works | Not scheduled ([strings.md](strings.md#open), issue #22) |

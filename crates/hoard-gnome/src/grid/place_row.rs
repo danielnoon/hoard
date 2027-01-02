@@ -35,14 +35,20 @@ pub enum End {
     Progress(String),
 }
 
-/// The end of the row above the Trash's grid, which is `empty` while it holds nothing
-/// or is not yet counted.
+/// Whether the Trash, `count` of whose items the person sees, is counted to hold
+/// nothing, hidden from them (`unseen`) or not, or is not yet counted.
+pub fn trash_is_empty(count: Option<u64>, unseen: bool) -> bool {
+    !unseen && count.is_none_or(|count| count == 0)
+}
+
+/// The end of the row above the Trash's grid, which is `empty` as [`trash_is_empty`]
+/// says.
 pub fn trash_end(emptying: &TrashEmptying, abilities: Abilities, empty: bool) -> End {
     match *emptying {
         TrashEmptying::Running { done, total } if abilities.see_trash => {
             End::Progress(total.map_or_else(
-                || strings::emptying().to_owned(),
-                |total| strings::emptying_count(done, total),
+                || strings::deleting().to_owned(),
+                |total| strings::deleting_count(done, total),
             ))
         }
         TrashEmptying::No | TrashEmptying::Failed if abilities.delete_for_good && !empty => {
@@ -703,6 +709,26 @@ mod tests {
     }
 
     #[test]
+    fn the_trashs_row_ends_by_what_it_holds_seen_and_hidden() {
+        let admin = abilities(true, true);
+        for (count, unseen, end) in [
+            (Some(0), false, End::None),
+            (Some(0), true, End::Button),
+            (Some(214), false, End::Button),
+            (Some(214), true, End::Button),
+            (None, false, End::None),
+            (None, true, End::Button),
+        ] {
+            let empty = trash_is_empty(count, unseen);
+            assert_eq!(
+                trash_end(&TrashEmptying::No, admin, empty),
+                end,
+                "{count:?} {unseen}"
+            );
+        }
+    }
+
+    #[test]
     fn the_button_is_an_admins_while_the_trash_holds_something_and_is_not_emptied() {
         let admin = abilities(true, true);
         for emptying in [TrashEmptying::No, TrashEmptying::Failed] {
@@ -730,11 +756,11 @@ mod tests {
             for empty in [false, true] {
                 assert_eq!(
                     trash_end(&counting, abilities, empty),
-                    End::Progress("Emptying…".to_owned())
+                    End::Progress("Deleting…".to_owned())
                 );
                 assert_eq!(
                     trash_end(&counted, abilities, empty),
-                    End::Progress("Emptying… 500 of 2140".to_owned())
+                    End::Progress("Deleting… 500 of 2140".to_owned())
                 );
             }
         }

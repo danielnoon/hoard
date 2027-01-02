@@ -16,6 +16,9 @@ pub mod thumbnails;
 /// The list model over the core's grid.
 pub mod model;
 
+/// The selection model over the core's selection, and who may select what.
+pub mod selection;
+
 /// A tile and its factory.
 pub mod tile;
 

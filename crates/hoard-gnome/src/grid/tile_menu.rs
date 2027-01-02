@@ -20,8 +20,9 @@ pub fn menu_item(label: &str, action: &str, accel: Option<&str>) -> gio::MenuIte
     item
 }
 
-/// Mark as Triaged, Move to Trash, Restore and Delete Permanently of the group `group`. With `offered`, those
-/// it offers; without, all, each there only while its action is enabled.
+/// Mark as Triaged, the marks of sensitivity, Move to Trash, Restore and Delete
+/// Permanently of the group `group`. With `offered`, those it offers; without, all, each
+/// there only while its action is enabled.
 pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     let section = gio::Menu::new();
     for (label, action, accel, there) in [
@@ -30,6 +31,18 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
             "triage",
             Some("<Control>m"),
             offered.is_none_or(|offered| offered.triage),
+        ),
+        (
+            strings::mark_as_sensitive(),
+            "mark-sensitive",
+            None,
+            offered.is_none_or(|offered| offered.mark_sensitive),
+        ),
+        (
+            strings::mark_as_not_sensitive(),
+            "mark-not-sensitive",
+            None,
+            offered.is_none_or(|offered| offered.mark_not_sensitive),
         ),
         (
             strings::move_to_trash(),
@@ -62,11 +75,21 @@ pub fn state_section(group: &str, offered: Option<StateActions>) -> gio::Menu {
     section
 }
 
+/// A selected tile's menu: what acts on the selection's state as `offered` now, alone.
+pub fn selection(offered: StateActions) -> gio::Menu {
+    let menu = gio::Menu::new();
+    let acting = state_section(GROUP, Some(offered));
+    if acting.n_items() > 0 {
+        menu.append_section(None, &acting);
+    }
+    menu
+}
+
 /// An item's menu: Open and Details, then Copy and Open in Another App, with Open
 /// Original in Another App when `has_original`, then what acts on its state as `offered`
-/// now: the popover keeps its former height when entries come
+/// now, and last Select when `select`: the popover keeps its former height when entries come
 /// and go in a model it has, so each opening makes its own.
-pub fn item(offered: StateActions, has_original: bool) -> gio::Menu {
+pub fn item(offered: StateActions, has_original: bool, select: bool) -> gio::Menu {
     let menu = gio::Menu::new();
     let opening = gio::Menu::new();
     opening.append_item(&menu_item(strings::open(), "tile.open", None));
@@ -95,6 +118,11 @@ pub fn item(offered: StateActions, has_original: bool) -> gio::Menu {
     if acting.n_items() > 0 {
         menu.append_section(None, &acting);
     }
+    if select {
+        let selecting = gio::Menu::new();
+        selecting.append_item(&menu_item(strings::select(), "tile.select", None));
+        menu.append_section(None, &selecting);
+    }
     menu
 }
 
@@ -115,8 +143,18 @@ pub fn left_to_menu(menu_open: bool, key: gtk::gdk::Key) -> bool {
 /// can put another item at its position, and the menu's actions are for this one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    Item { position: u64, id: String },
-    Folder { position: u64, id: i64 },
+    Item {
+        position: u64,
+        id: String,
+    },
+    Folder {
+        position: u64,
+        id: i64,
+    },
+    /// A selected tile: the menu is the selection's, not the tile's.
+    Selection {
+        position: u64,
+    },
 }
 
 impl Target {
@@ -138,7 +176,9 @@ impl Target {
 
     pub fn position(&self) -> u64 {
         match self {
-            Target::Item { position, .. } | Target::Folder { position, .. } => *position,
+            Target::Item { position, .. }
+            | Target::Folder { position, .. }
+            | Target::Selection { position } => *position,
         }
     }
 
@@ -206,7 +246,9 @@ mod tests {
                     trash,
                     restore: false,
                     delete: false,
+                    ..StateActions::default()
                 },
+                false,
                 false,
             ))
             .into_iter()
@@ -225,7 +267,7 @@ mod tests {
             ..StateActions::default()
         };
         assert_eq!(
-            actions(&super::item(restore, false)).pop(),
+            actions(&super::item(restore, false, false)).pop(),
             Some(vec!["tile.restore".to_owned()])
         );
         let admin = StateActions {
@@ -233,15 +275,90 @@ mod tests {
             ..restore
         };
         assert_eq!(
-            actions(&super::item(admin, false)).pop(),
+            actions(&super::item(admin, false, false)).pop(),
             Some(vec!["tile.restore".to_owned(), "tile.delete".to_owned()])
         );
     }
 
     #[test]
+    fn a_selected_tiles_menu_holds_the_selections_actions_alone_for_each_run_and_role() {
+        use hoard_core::shell::Abilities;
+
+        use crate::item_states::{Run, offered};
+        use hoard_core::grid::SelectedSensitive;
+
+        let role = |triage, delete| Abilities {
+            add: false,
+            make_collection: false,
+            see_trash: triage,
+            arrange_collections: false,
+            manage_tags: false,
+            administer: false,
+            edit: false,
+            make_tags: false,
+            triage,
+            delete_for_good: delete,
+        };
+        let (editor, admin, viewer) = (role(true, false), role(true, true), role(false, false));
+        for (run, who, expected) in [
+            (Run::Inbox, editor, &["tile.triage", "tile.trash"][..]),
+            (Run::Inbox, admin, &["tile.triage", "tile.trash"]),
+            (Run::Elsewhere, editor, &["tile.trash"]),
+            (Run::Elsewhere, admin, &["tile.trash"]),
+            (Run::Trash, editor, &["tile.restore"]),
+            (Run::Trash, admin, &["tile.restore", "tile.delete"]),
+            (Run::Inbox, viewer, &[]),
+            (Run::Elsewhere, viewer, &[]),
+            (Run::Trash, viewer, &[]),
+        ] {
+            // Without the marks, which have a test of their own.
+            let mut offered = offered(run, who, true, SelectedSensitive::None);
+            offered.mark_sensitive = false;
+            let menu = selection(offered);
+            assert_eq!(actions(&menu).concat(), expected, "{run:?} {who:?}");
+        }
+    }
+
+    #[test]
+    fn the_marks_stand_between_mark_as_triaged_and_move_to_trash() {
+        let all = StateActions {
+            triage: true,
+            trash: true,
+            mark_sensitive: true,
+            mark_not_sensitive: true,
+            ..StateActions::default()
+        };
+        assert_eq!(
+            actions(&selection(all)).concat(),
+            [
+                "tile.triage",
+                "tile.mark-sensitive",
+                "tile.mark-not-sensitive",
+                "tile.trash"
+            ]
+        );
+    }
+
+    #[test]
+    fn select_is_last_in_a_section_of_its_own_when_offered() {
+        let trash = StateActions {
+            trash: true,
+            ..StateActions::default()
+        };
+        for offered in [trash, StateActions::default()] {
+            let with = actions(&super::item(offered, true, true));
+            let without = actions(&super::item(offered, true, false));
+            assert_eq!(with.last(), Some(&vec!["tile.select".to_owned()]));
+            assert_eq!(with[..with.len() - 1], without);
+            assert!(!without.concat().contains(&"tile.select".to_owned()));
+        }
+    }
+
+    #[test]
     fn open_original_is_there_only_for_an_item_with_one() {
-        let acting =
-            |has_original| actions(&super::item(StateActions::default(), has_original))[1].clone();
+        let acting = |has_original| {
+            actions(&super::item(StateActions::default(), has_original, false))[1].clone()
+        };
         assert_eq!(acting(false), ["tile.copy", "tile.open-with"]);
         assert_eq!(
             acting(true),

@@ -155,14 +155,14 @@ What this makes easy, what it makes hard, what must be watched.
 | [0111](0111-the-library-answers-what-it-changed-and-undo-reverses-exactly-that.md) | The library answers what a bulk change changed, and Undo reverses exactly that | Accepted |
 | [0112](0112-every-action-of-a-selection-that-destroys-nothing-has-an-undo.md) | Every action of a selection that destroys nothing has an Undo, for as long as its toast stays | Accepted; narrowed by 0119 |
 | [0113](0113-a-plain-click-toggles-a-tile-while-items-are-selected.md) | While items are selected, a plain click toggles the tile | Accepted |
-| [0114](0114-anyone-who-may-triage-marks-items-sensitive.md) | Anyone who may triage marks items sensitive, and is asked first when they will not see them again | Accepted |
+| [0114](0114-anyone-who-may-triage-marks-items-sensitive.md) | Anyone who may triage marks items sensitive, and is asked first when they will not see them again | Superseded by 0215 |
 | [0115](0115-a-tile-shows-that-its-item-is-sensitive.md) | A tile shows that its item is sensitive, to someone who sees sensitive items | Accepted |
 | [0116](0116-the-switch-that-shows-sensitive-items-is-designed-with-marking-them.md) | GNOME's switch that shows sensitive items is designed with marking them | Accepted |
 | [0117](0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md) | The library tells an admin when the Trash holds items they do not see | Accepted |
 | [0118](0118-the-librarys-owner-is-granted-sensitive-items-from-the-start.md) | The library's owner is granted sensitive items from the start | Accepted |
 | [0119](0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md) | A change of more items than a request can name asks first and has no Undo | Accepted |
 | [0120](0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) | A selection is edited in a details pane beside the grid | Accepted |
-| [0121](0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md) | The details of a selection show only what every selected item has in common | Accepted |
+| [0121](0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md) | The details of a selection show only what every selected item has in common | Superseded by 0217 |
 | [0122](0122-an-edit-over-a-selection-has-an-undo.md) | An edit over a selection has an Undo, for tags and for fields | Accepted |
 | [0123](0123-title-and-description-are-not-edited-over-a-selection.md) | Title and Description are not edited over a selection | Accepted |
 | [0124](0124-typed-text-over-a-selection-is-saved-by-a-button-on-its-row.md) | Typed text over a selection is saved by a button on its row | Accepted |
@@ -254,6 +254,10 @@ What this makes easy, what it makes hard, what must be watched.
 | [0210](0210-the-gnome-app-keeps-device-tokens-with-libsecret.md) | The GNOME app keeps device tokens with libsecret | Accepted |
 | [0211](0211-the-library-fetches-private-addresses-only-for-an-admin.md) | The library fetches private addresses only for an admin | Accepted |
 | [0212](0212-items-picked-by-hand-are-filed-though-their-grid-changed.md) | Items picked by hand are filed though their grid changed | Accepted |
+| [0213](0213-selecting-ends-with-the-last-item-taken-out.md) | Selecting ends when the last selected item is taken out again | Accepted |
 | [0214](0214-back-is-kept-by-the-app-not-the-core.md) | Back is kept by the app, not the core | Accepted |
+| [0215](0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md) | Marking sensitive is offered only where sensitive items show; the library still accepts it from anyone who may triage | Accepted |
+| [0216](0216-the-details-of-a-selection-shrink-the-grid-and-move-no-tile.md) | The details of a selection shrink the grid and move no tile | Accepted |
+| [0217](0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md) | The details of a selection name the tags only some items carry | Accepted |
 | [0218](0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md) | The Windows spikes generate C# from the generator's unreleased upgrade | Accepted |
 | [0219](0219-the-windows-apps-rust-is-built-before-its-bindings.md) | The Windows app's Rust is built before its bindings | Accepted |

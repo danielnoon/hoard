@@ -22,6 +22,7 @@ const VIEW: &str = "view";
 const BACKGROUND: &str = "background";
 const SHARING: &str = "sharing";
 const VIEWER: &str = "viewer";
+const SELECTION: &str = "selection";
 const PLAYBACK: &str = "playback";
 /// The development copy's own group.
 const DEVEL: &str = "devel";
@@ -74,6 +75,8 @@ pub struct Settings {
     tile_size: TileSize,
     /// Whether the viewer's details are open.
     viewer_details: bool,
+    /// Whether the details of a selection are shown while items are being selected.
+    selection_details: bool,
     /// Whether a video or a sound plays again from its start when it ends.
     playback_repeat: bool,
     /// What the viewer's plain scroll wheel does.
@@ -91,6 +94,7 @@ impl Settings {
             sharing: keys.boolean(SHARING, "on").unwrap_or(false),
             tile_size: read_tile_size(&keys),
             viewer_details: keys.boolean(VIEWER, "details").unwrap_or(false),
+            selection_details: keys.boolean(SELECTION, "details").unwrap_or(false),
             playback_repeat: keys.boolean(PLAYBACK, "repeat").unwrap_or(false),
             scroll_wheel: read_scroll_wheel(&keys),
             path,
@@ -158,6 +162,18 @@ impl Settings {
     pub fn set_viewer_details(&mut self, on: bool) -> std::io::Result<()> {
         self.viewer_details = on;
         self.keys.set_boolean(VIEWER, "details", on);
+        self.write()
+    }
+
+    /// Whether the details of a selection are left shown; off in a new install.
+    pub fn selection_details(&self) -> bool {
+        self.selection_details
+    }
+
+    /// Keeps `on` and writes the file.
+    pub fn set_selection_details(&mut self, on: bool) -> std::io::Result<()> {
+        self.selection_details = on;
+        self.keys.set_boolean(SELECTION, "details", on);
         self.write()
     }
 
@@ -511,6 +527,29 @@ mod tests {
         let read = Settings::load(path);
         assert!(!read.viewer_details());
         assert!(read.sharing());
+    }
+
+    #[test]
+    fn a_selections_details_default_to_off_and_read_back_beside_the_other_groups() {
+        let dir = dir("selection-details");
+        let path = dir.join("settings.ini");
+        assert!(!Settings::load(path.clone()).selection_details());
+        std::fs::write(&path, "[selection]\ndetails=maybe\n").unwrap();
+        assert!(!Settings::load(path.clone()).selection_details());
+        let mut settings = Settings::load(path.clone());
+        settings.set_viewer_details(true).unwrap();
+        settings.set_selection_details(true).unwrap();
+        let read = Settings::load(path.clone());
+        assert!(read.selection_details());
+        assert!(read.viewer_details());
+        let mut settings = read;
+        settings.set_tile_size(TileSize::Small).unwrap();
+        assert!(Settings::load(path.clone()).selection_details());
+        settings.set_selection_details(false).unwrap();
+        let read = Settings::load(path);
+        assert!(!read.selection_details());
+        assert!(read.viewer_details());
+        assert_eq!(read.tile_size(), TileSize::Small);
     }
 
     #[test]

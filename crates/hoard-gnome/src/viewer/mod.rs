@@ -33,6 +33,7 @@ use crate::item_states::{
 };
 use crate::strings;
 use crate::tag_entry::DetailsEvents;
+use crate::toasts::Toasts;
 
 use self::animation::{Frame, Glycin, MainLoop, Playing};
 use self::controls::{Control, Controls};
@@ -140,7 +141,7 @@ pub struct EditSetup {
     /// Suggests the tags typed.
     pub editor: Arc<QueryEditor>,
     /// Where the toasts of a failed edit go.
-    pub toasts: adw::ToastOverlay,
+    pub toasts: Rc<Toasts>,
 }
 
 /// The wait for the media after which a spinner shows.
@@ -221,6 +222,10 @@ pub struct ViewerPage {
     restore_button: gtk::Button,
     state_action: Box<dyn Fn(Change, Subject, Undone)>,
     ask_delete: AskDelete,
+    /// Whether sensitive items show here.
+    shows_sensitive: Cell<bool>,
+    /// The header's mark of a sensitive item.
+    sensitive_mark: gtk::Image,
     is_repeat: Box<dyn Fn() -> bool>,
     /// What is being gone through, for which items leave it.
     run: Run,
@@ -357,6 +362,7 @@ impl ViewerPage {
         events: ViewerEvents,
         editing: Option<EditSetup>,
         abilities: Abilities,
+        shows_sensitive: bool,
         from: (Run, Leaving),
     ) -> Rc<ViewerPage> {
         let picture = Picture::new();
@@ -552,6 +558,11 @@ impl ViewerPage {
             .css_classes(["hoard-viewer-control"])
             .build();
         header.pack_start(&back);
+        let sensitive_mark = gtk::Image::from_icon_name("view-conceal-symbolic");
+        sensitive_mark.set_tooltip_text(Some(strings::sensitive()));
+        sensitive_mark.update_property(&[gtk::accessible::Property::Label(strings::sensitive())]);
+        sensitive_mark.set_visible(false);
+        header.pack_start(&sensitive_mark);
         let (item_menu, fullscreen_section) = item_menu(false);
         let item_button = gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
@@ -746,6 +757,8 @@ impl ViewerPage {
             restore_button,
             state_action: events.state_action,
             ask_delete: events.ask_delete,
+            shows_sensitive: Cell::new(shows_sensitive),
+            sensitive_mark,
             is_repeat: events.is_repeat,
             run,
             left: RefCell::new(left),
@@ -870,7 +883,8 @@ impl ViewerPage {
                 .is_some_and(|item| self.left.borrow().out(self.run, &item.id));
             shown::key_actions(state, self.abilities.get(), self.run, left)
         } else {
-            shown::state_actions(state, self.abilities.get(), self.run)
+            let shown = self.shows_sensitive.get();
+            shown::state_actions(state, self.abilities.get(), shown, self.run)
         };
         match &state.item {
             Some(item) => self.acted.borrow().mask(&item.id, offered),
@@ -907,6 +921,18 @@ impl ViewerPage {
         {
             action.set_enabled(offered.delete);
         }
+        for (name, on) in [
+            ("mark-sensitive", offered.mark_sensitive),
+            ("mark-not-sensitive", offered.mark_not_sensitive),
+        ] {
+            if let Some(action) = self
+                .item_group
+                .lookup_action(name)
+                .and_downcast::<gio::SimpleAction>()
+            {
+                action.set_enabled(on);
+            }
+        }
     }
 
     /// Does `change` to the item shown, if it is offered; then, if the item leaves what
@@ -926,6 +952,8 @@ impl ViewerPage {
                     || self.abilities.get().triage && state.status == ViewerStatus::Trashed
             }
             Change::DeleteForGood => self.state_actions(true).delete,
+            Change::MarkSensitive => self.state_actions(false).mark_sensitive,
+            Change::MarkNotSensitive => self.state_actions(false).mark_not_sensitive,
             Change::ReturnToInbox => false,
         };
         if !allowed {
@@ -1012,6 +1040,10 @@ impl ViewerPage {
         self.acted
             .borrow_mut()
             .stage(self.item.borrow().as_deref(), command, stage);
+        // The item may have been read before the command was answered.
+        if let Some(item) = self.state.borrow().as_ref().and_then(|s| s.item.as_ref()) {
+            self.acted.borrow_mut().read(&item.id, item.sensitive);
+        }
         self.update_state_actions();
     }
 
@@ -1439,17 +1471,23 @@ impl ViewerPage {
             });
             group.add_action(&action);
         }
-        // The item menu's alone: the header has no button for it.
-        let delete = gio::SimpleAction::new("delete", None);
-        delete.connect_activate({
-            let weak = Rc::downgrade(self);
-            move |_, _| {
-                if let Some(page) = weak.upgrade() {
-                    page.change_state(Change::DeleteForGood);
+        // The item menu's alone: the header has no buttons for them.
+        for (name, change) in [
+            ("delete", Change::DeleteForGood),
+            ("mark-sensitive", Change::MarkSensitive),
+            ("mark-not-sensitive", Change::MarkNotSensitive),
+        ] {
+            let action = gio::SimpleAction::new(name, None);
+            action.connect_activate({
+                let weak = Rc::downgrade(self);
+                move |_, _| {
+                    if let Some(page) = weak.upgrade() {
+                        page.change_state(change);
+                    }
                 }
-            }
-        });
-        group.add_action(&delete);
+            });
+            group.add_action(&action);
+        }
         self.page.insert_action_group("viewer", Some(group));
         self.update_item_actions();
     }
@@ -1729,6 +1767,12 @@ impl ViewerPage {
         self.pane.set_busy(&|key| edits.busy(key));
     }
 
+    /// Whether sensitive items show here changed, and with it whether marks are offered.
+    pub fn set_shows_sensitive(&self, shows: bool) {
+        self.shows_sensitive.set(shows);
+        self.update_state_actions();
+    }
+
     /// The role changed: the details turn into the other form, and Ctrl+T goes.
     pub fn set_abilities(self: &Rc<Self>, abilities: Abilities) {
         self.abilities.set(abilities);
@@ -1970,6 +2014,15 @@ impl ViewerPage {
         }
         self.fetch_if_needed(&state);
         self.play_if_needed(&state);
+        if let Some(item) = &state.item {
+            self.acted.borrow_mut().read(&item.id, item.sensitive);
+        }
+        self.sensitive_mark.set_visible(
+            state
+                .item
+                .as_ref()
+                .is_some_and(|item| item.sensitive == Some(true)),
+        );
         *self.state.borrow_mut() = Some(state);
         self.draw();
     }

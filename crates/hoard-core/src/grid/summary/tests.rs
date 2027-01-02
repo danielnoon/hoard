@@ -93,6 +93,9 @@ fn nobody_who_asks_or_nothing_selected_is_none_and_the_end_of_the_selection_ends
 
     let mut world = summarised();
     world.select(0, 9, false);
+    assert_eq!(world.data.state.selection, None);
+    world.after(Data::begin_selecting);
+    world.after(|data| data.summarise_selection(true));
     assert_eq!(shown(&world), Shown::None);
     assert!(world.data.next_summary().is_none());
     world.select(3, 3, true);

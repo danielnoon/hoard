@@ -9,8 +9,9 @@ const ISSUES: &str = "https://github.com/danielnoon/hoard/issues";
 /// The Keyboard Shortcuts dialog. Each slice that adds a key adds it here. `edit` is
 /// whether the user may edit items, which Add Tags is for; `triage` whether they may
 /// triage, which Move to Trash and Mark as Triaged are for; `delete` whether they may
-/// delete for good, which Delete does in the Trash.
-pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog {
+/// delete for good, which Delete does in the Trash. `select` is whether
+/// they may select items, which the section Selection is for.
+pub fn shortcuts(edit: bool, triage: bool, delete: bool, select: bool) -> adw::ShortcutsDialog {
     let general = adw::ShortcutsSection::new(Some(strings::shortcuts_general()));
     for (title, accelerator) in [
         (strings::shortcut_main_menu(), "F10"),
@@ -110,11 +111,42 @@ pub fn shortcuts(edit: bool, triage: bool, delete: bool) -> adw::ShortcutsDialog
     }
     let dialog = adw::ShortcutsDialog::new();
     dialog.add(library);
+    let selection = selection_keys(select, edit);
+    if !selection.is_empty() {
+        let section = adw::ShortcutsSection::new(Some(strings::shortcuts_selection()));
+        for (title, accelerator) in selection {
+            section.add(adw::ShortcutsItem::new(title, accelerator));
+        }
+        dialog.add(section);
+    }
     dialog.add(search);
     dialog.add(viewer);
     dialog.add(media);
     dialog.add(general);
     dialog
+}
+
+/// The rows of the section Selection, none for someone who may not select; those of the
+/// details for someone who may edit items.
+fn selection_keys(select: bool, edit: bool) -> Vec<(&'static str, &'static str)> {
+    if !select {
+        return Vec::new();
+    }
+    let mut rows = vec![
+        (strings::select(), "space"),
+        (
+            strings::shortcut_select_range(),
+            "<Shift>Left <Shift>Right <Shift>Up <Shift>Down",
+        ),
+        (strings::select_all(), "<Control>a"),
+        (strings::undo(), "<Control>z"),
+        (strings::shortcut_stop_selecting(), "Escape"),
+    ];
+    if edit {
+        rows.push((strings::shortcut_selection_details(), "F9"));
+        rows.push((strings::shortcut_selection_tags(), "<Control>t"));
+    }
+    rows
 }
 
 /// A row with a line under its name.
@@ -151,4 +183,29 @@ pub fn about(details: &str) -> adw::AboutDialog {
     dialog.set_license(strings::about_licence());
     dialog.set_debug_info(details);
     dialog
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_of_selecting_are_listed_for_whoever_may_select() {
+        assert!(selection_keys(false, true).is_empty());
+        let titles = |edit| -> Vec<_> {
+            (selection_keys(true, edit).into_iter())
+                .map(|(title, _)| title)
+                .collect()
+        };
+        let mut all = vec![
+            "Select",
+            "Select a Range",
+            "Select All",
+            "Undo",
+            "Stop Selecting",
+        ];
+        assert_eq!(titles(false), all);
+        all.extend(["Details of the Selection", "Add Tags to the Selection"]);
+        assert_eq!(titles(true), all);
+    }
 }

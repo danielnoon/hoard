@@ -110,6 +110,8 @@ struct Answer {
     orders: Option<(String, String)>,
     /// In the Trash, for someone who may empty it: it holds items they do not see.
     unseen: Option<bool>,
+    /// A smart collection's query, by which these items were read.
+    query: Option<String>,
 }
 
 impl Answer {
@@ -475,6 +477,7 @@ impl Inner {
                         .collect(),
                     orders: None,
                     unseen: None,
+                    query: None,
                 })
             }
             (ListKind::Children, place @ (Place::Tags | Place::Tag { .. })) => {
@@ -507,6 +510,7 @@ impl Inner {
                         .collect(),
                     orders: None,
                     unseen: None,
+                    query: None,
                 })
             }
             _ => Err(ClientError::Internal {
@@ -1310,6 +1314,7 @@ impl Data {
                     search: self.reading.clone(),
                     sort: (answer.orders.as_ref()).map(|(sort, _)| sort.clone()),
                     until: answer.until,
+                    query: answer.query,
                 });
                 self.note_everything();
             }
@@ -1365,6 +1370,7 @@ fn items_answer(range: hoard_api::GridRange, client: &ApiClient) -> Result<Answe
         total: range.total,
         until: range.until,
         unseen: range.unseen,
+        query: range.query,
         tiles: range
             .items
             .into_iter()
@@ -1632,7 +1638,8 @@ impl GridModel {
         self.inner.mutate(|data| data.select(first, last, selected));
     }
 
-    /// Selects the tile if it is not selected, and takes it out if it is.
+    /// Selects the tile if it is not selected, and takes it out if it is. Taking out the
+    /// last one ends the selection.
     pub fn toggle(&self, position: u64) {
         self.inner.mutate(|data| data.toggle(position));
     }

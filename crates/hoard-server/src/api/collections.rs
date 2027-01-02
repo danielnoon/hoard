@@ -289,7 +289,7 @@ pub async fn items(
         .read(move |connection| {
             if let Some((stored, saved_sort)) = collections::smart_query(connection, id)? {
                 let request = SearchRequest {
-                    query: stored,
+                    query: stored.clone(),
                     scope: SearchScope::All,
                     utc_offset: query.utc_offset,
                     sort,
@@ -299,7 +299,11 @@ pub async fn items(
                     until: query.until,
                     only: query.only,
                 };
-                return Ok::<_, ApiFailure>(search::search(connection, &request, actor)?);
+                let mut answer = search::search(connection, &request, actor)?;
+                if let GridAnswer::Range(range) = &mut answer {
+                    range.query = Some(stored);
+                }
+                return Ok::<_, ApiFailure>(answer);
             }
             let request = GridRequest {
                 place: GridPlace::Collection(id),

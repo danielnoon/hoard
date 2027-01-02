@@ -241,8 +241,6 @@ slice, which starts from these.
   - **Empty**, of the Trash: the same for everything in it.
 - **Only what destroys asks first.** Moving to the Trash, marking triaged and restoring
   act at once. Deleting for good and emptying ask, and say that it cannot be undone.
-  The one other thing that asks is [marking sensitive](#marking-sensitive) by someone
-  who will not see the item again.
 - **What a slip could do is followed by a way back.** After Move to Trash and Mark as
   triaged a short message says what was done and offers to undo it, for a few seconds.
   The undo of a mark puts that one item back in the Inbox. Only the latest action has
@@ -281,8 +279,9 @@ slice, which starts from these.
 The rules every app shares for acting on many items (owner, 2026-12-28, decisions
 [0108](../decisions/0108-a-selection-is-made-of-items.md) to
 [0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)). Designed by
-`design-gnome-selection` and not built. GNOME's screens are in
-[gnome-screens.md](gnome-screens.md#selecting); Android's and Windows' are M4's design
+`design-gnome-selection`. On GNOME the mode is built, with marking as triaged, moving to
+the Trash, restoring, deleting for good, marking sensitive and their Undo
+([gnome-screens.md](gnome-screens.md#selecting)); Android's and Windows' are M4's design
 slices, which start from these. What it asks of the library and of the core is in
 [server.md](server.md#many-items-at-once) and [core.md](core.md#a-selection).
 
@@ -299,8 +298,9 @@ slices, which start from these. What it asks of the library and of the core is i
   0113](../decisions/0113-a-plain-click-toggles-a-tile-while-items-are-selected.md)).
   While it lasts, a plain click or tap on a tile selects it or takes it out again, the
   screen says how many are selected, and the actions are within reach. A click does not
-  open an item meanwhile; an app keeps another way to look at one. The mode can hold
-  nothing selected, and then offers nothing to do but select.
+  open an item meanwhile; an app keeps another way to look at one. The mode can
+  begin with nothing selected, by a button that begins it, and then offers nothing to do
+  but select.
 - **What it is made of.** Items, not positions: either the items picked, or
   **everything in the result** less the items taken out again, which is what Select All
   makes ([decision 0108](../decisions/0108-a-selection-is-made-of-items.md)). So an
@@ -316,8 +316,9 @@ slices, which start from these. What it asks of the library and of the core is i
   changes: the message afterwards gives the number changed.
 - **It lasts** through a reload, the grid's own or the person's, through a new order,
   a new tile size and a resized window, and under a viewer opened from it.
-- **It ends** when the mode is left, when an action of the table below is taken, with
-  a new search (its text or its scope), and with leaving the place. An
+- **It ends** when the mode is left, when the last selected item is taken out again
+  ([decision 0213](../decisions/0213-selecting-ends-with-the-last-item-taken-out.md)), when
+  an action of the table below is taken, with a new search (its text or its scope), and with leaving the place. An
   [edit](#edits-over-a-selection) does not end it. Nothing asks first: a selection is
   cheap to make again, and nothing was done.
 - **An item this device takes out of the result by acting on that one item** (moved
@@ -334,7 +335,7 @@ slices, which start from these. What it asks of the library and of the core is i
 |---|---|---|
 | Move to Trash | Every grid but the Trash's | May triage |
 | Mark as triaged | The Inbox, and a search of it | May triage |
-| Mark as sensitive, and as not sensitive | Every grid but the Trash's | May triage ([Marking sensitive](#marking-sensitive)) |
+| Mark as sensitive, and as not sensitive | Every grid but the Trash's | May triage, and sees sensitive items on this device ([Marking sensitive](#marking-sensitive)) |
 | Restore | The Trash | May triage |
 | Delete for good | The Trash | An admin |
 | Combine into one item ([Combining](#combining)) | Every grid but the Trash's, with two items or more selected | May reshape |
@@ -355,9 +356,8 @@ place among the actions.
   pill, and a message says what was done to how many: the number the library changed.
   When it changed nothing, the message says that.
 - **Only what cannot be taken back asks first.** Deleting for good asks, with the
-  count, and says that it cannot be undone. So does marking sensitive by someone who
-  will not see the items afterwards ([Marking sensitive](#marking-sensitive)), and
-  so does any action on more items than have an Undo (below). Nothing else asks.
+  count, and says that it cannot be undone. So does any action on more items than have
+  an Undo (below). Nothing else asks.
 - **More items than one request can name** (a number the library sets, not under
   100,000; owner, 2026-12-28, [decision
   0119](../decisions/0119-a-change-of-more-items-than-a-request-can-name-asks-first-and-has-no-undo.md)).
@@ -395,7 +395,7 @@ place among the actions.
   a history, and nothing is redone. It is the app's, held in memory: it does not
   outlive the window it was offered in.
 - **The undo's key** (Ctrl+Z on a desktop) does what the message's Undo does, while
-  the message shows, for one item's message too.
+  the message shows, except in a text entry, for one item's message too.
 - **One item, outside the mode, is as it was:** a message for a few seconds after Move
   to Trash and Mark as triaged, and none after Restore
   ([above](#acting-on-an-items-state)).
@@ -410,8 +410,9 @@ place among the actions.
 Designed by `design-gnome-selection-edits` (owner, 2026-12-28, decisions
 [0120](../decisions/0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) to
 [0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)). The
-core's part is built ([core.md](core.md#a-selection)); no app shows it yet. GNOME's screen
-is in [gnome-screens.md](gnome-screens.md#the-details-of-a-selection), not built.
+core's part is built ([core.md](core.md#a-selection)). GNOME shows the tags
+([gnome-screens.md](gnome-screens.md#the-details-of-a-selection)) and not yet the fields;
+no other app shows either.
 
 - **Who.** Someone who may edit items. Not in the Trash: an item there is not edited,
   one or many.
@@ -424,14 +425,18 @@ is in [gnome-screens.md](gnome-screens.md#the-details-of-a-selection), not built
   and every custom field. Not the title and
   not the description, which are one item's
   ([decision 0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
-- **It shows what the selected items have in common, and nothing else**
-  ([decision 0121](../decisions/0121-the-details-of-a-selection-show-only-what-every-item-has-in-common.md)):
-  the tags every one of them carries, and each field's value where they all hold the
-  same. A field they differ in shows no value and says only that they differ. The
-  tags that some carry are not listed, so what is shown stays small however many
-  items are selected. The library works this out; an app loads no item for it.
+- **It tells apart the tags every selected item carries and those only some do**
+  ([decision 0217](../decisions/0217-the-details-of-a-selection-name-the-tags-only-some-items-carry.md)),
+  each of the second with how many carry it. Those most items carry come first, and
+  there is a limit to how many are named, so what is shown stays small however many
+  items are selected. A field shows its value where all hold the same; one they differ in
+  shows no value and says only that they differ. The library works this out; an app loads
+  no item for it. Not built: the tags only some carry (`summary-some-tags`,
+  `gnome-selection-tags`); until then the app lists only those every item carries, and
+  removes any other by its name.
 - **Four edits.** Add a tag to every selected item. Remove a tag from every selected
-  item that carries it: one shown, by its chip, or any other, by its name. Set a
+  item that carries it. A tag only some carry can be given to the rest or taken off
+  those that have it, each in one press. Set a
   field's value on every selected item. Clear a field on every one.
 - **Each edit is one change, saved when it is made**, as in one item's details, and
   taken by the library whole or not at all, as a selection's every change is. Text
@@ -462,29 +467,31 @@ Sensitive keeps an item out of sight of everyone who has not been granted it and
 turned it on for the device in hand ([auth.md](auth.md#sensitive-items)). The grant is
 an admin's, in Library settings; the device's switch is in App settings.
 
-- **Who marks.** Anyone who may triage, whether or not they see sensitive items
-  ([decision 0114](../decisions/0114-anyone-who-may-triage-marks-items-sensitive.md)).
-  One item from its place in a grid and from the viewer, or a selection.
-- **Someone who sees sensitive items** marks and unmarks freely. The items stay where
-  they are, a message says what was done and offers Undo, and each sensitive item's
+- **Who marks.** Someone who may triage and to whom sensitive items are shown on the
+  device in hand. Nobody else is offered it, so nobody hides items from themselves
+  ([decision
+  0215](../decisions/0215-marking-sensitive-is-offered-only-where-sensitive-items-show.md)).
+  The library itself accepts the change from anyone who may triage.
+- **What is marked.** One item from its place in a grid and from the viewer, or a
+  selection. Nothing is asked. The items stay where they are, a message says what was done and offers Undo, and each sensitive item's
   tile carries a small mark, so the grid shows what is marked
   ([decision 0115](../decisions/0115-a-tile-shows-that-its-item-is-sensitive.md)).
   What is offered follows what is selected: marking unless every item is already
   marked, unmarking unless none is, and both for a selection whose items the app does
   not all know.
-- **Someone who does not see them** is asked first, and told that the items will no
-  longer be shown on this device. Then they leave every grid, as items moved to the
-  Trash do, and there is no Undo: the app can no longer name them. Unmarking is not
-  offered to them.
 - **In the Trash** neither is offered: an item is restored first.
 - **The device's switch** shows only to someone who has been granted sensitive items.
   The library's owner is, from the start ([auth.md](auth.md#sensitive-items)). Turning
-  it on or off reloads what is shown.
+  it on or off reloads what is shown. When they stop being shown, a message about
+  marking that still offers Undo or Try Again is taken down, and one that comes later
+  offers neither.
 - **A Trash that holds what its admin does not see** says so, and can still be emptied
   ([decision
   0117](../decisions/0117-the-library-tells-an-admin-of-a-trash-they-do-not-see-all-of.md)):
   the library tells someone who may empty the Trash whether it holds anything hidden
   from them, never which or how many.
+
+GNOME has all of this but the granting, which waits for its Library settings.
 
 ### Collections
 
@@ -1438,7 +1445,7 @@ column "M3" is the basic app, built alongside M3, and "M4" is its parity with GN
 | Sharing | Opening the library to the network; adding a device | A switch and a code, in a dialog of their own: M2. Both in [library settings](#library-settings), and invites: M3 | Add a Device: M4 | A switch and a code, for the library on this PC: M3. Invites: M4 |
 | Libraries | Pairing with more than one library and switching ([Several libraries](#several-libraries)) | The library button at the head of the sidebar, pairing by link and a Libraries dialog: M3 | The account list: M2 | The list at the head of the navigation pane, and Settings: M3 |
 | Library settings | The library's name, people and roles, invites, devices, who may see sensitive items, sharing, problems ([Library settings](#library-settings)); custom fields ([Fields](#fields)); export and import, on the library's computer ([Export and import](#export-and-import)); the wtag import is a command | A dialog from the main menu, for everyone, cut to the role: M3 ([gnome-screens.md](gnome-screens.md#library-settings)) | What an admin needs away from the desk: M4 | M4 |
-| App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2 (sensitive M3) | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
+| App settings | This device: background running and start at login (GNOME, Windows); the device's name and forgetting a library (Android); showing sensitive items here | Preferences: M2; sensitive items: M3, built | Settings: M2 (sensitive M4) | Settings: the background, start at sign-in, keeping the PC awake, the paired libraries. M3 (sensitive M4) |
 
 ### Collections and the tag manager
 
@@ -1500,11 +1507,10 @@ Purpose: look through a place and open something.
   then items (4), with a count of each at the end of the path bar's row.
 - Back and forward walk the places and searches visited, each restored at its scroll
   position. The viewer is not one of them: going back from the viewer closes it.
-- **A click opens the item.** Selecting is a mode that M3 adds
+- **A click opens the item.** Selecting is a mode
   ([A selection](#a-selection); Ctrl+click, Shift+click, a rubber band, and more in
   [gnome-screens.md](gnome-screens.md#selecting)); the gaps between tiles are wide
-  enough to start a rubber band in. M2 has nothing to do with a selection and draws
-  none.
+  enough to start a rubber band in.
 - **A tile's menu** has Open, Details, Copy, Open in Another App, Open Original in Another
   App where there is one, and what acts on the item's state; a folder's has Open.
 - View options ([gnome/view-options](mockups/gnome/view-options.png)): the sort field,

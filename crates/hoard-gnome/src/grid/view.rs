@@ -11,24 +11,27 @@ use futures_util::StreamExt;
 use gtk::{gdk, gio, glib};
 use hoard_core::grid::{
     EmptyKind, GridChild, GridError, GridFailure, GridItem, GridModel, GridOrder, GridState,
-    GridStatus, Tile,
+    GridStatus, SelectedSensitive, SelectionState, Tile,
 };
 use hoard_core::query::QueryState;
 use hoard_core::shell::{Abilities, Place, ShellCollectionKind, TrashEmptying};
 use hoard_core::viewer::ItemViewer;
 
 use super::layout::{self, GAP, TileSize};
-use super::model::{self, GridListModel, Slot};
+use super::model::{self, GridListModel, Movement, Slot};
 use super::place_row::{self, End, PlaceRow};
+use super::selection::{self, GridSelection};
 use super::thumbnails::Thumbnails;
-use super::tile;
+use super::tile::{self, Click};
 use super::tile_menu;
 use crate::item_actions::Verb;
 use crate::item_states::{
-    self, Change as StateChange, Command, Dimming, Leaving, Run, Stage, Subject,
+    self, Change as StateChange, Command, Dimming, Leaving, Run, Selections, SentSelection, Shows,
+    Stage, StateActions, Subject,
 };
 use crate::navigation::{count_leads, count_text, path_parts};
 use crate::search::{self, ResultLine, Width};
+use crate::selection_actions::StateChangeAsked;
 use crate::strings;
 use hoard_core::api::ThumbnailSize;
 
@@ -48,6 +51,8 @@ pub enum Page {
     NothingHereYet,
     EmptyInbox,
     EmptyTrash,
+    /// A Trash that holds only what the person does not see.
+    HiddenTrash,
     /// An empty regular collection, with how to put items in it.
     EmptyCollection {
         name: String,
@@ -81,9 +86,17 @@ pub enum PageKind {
     All,
     Inbox,
     Tags,
-    Trash,
-    Collection { smart: bool, name: String },
-    Tag { name: String },
+    /// `unseen` is whether it holds items hidden from the person.
+    Trash {
+        unseen: bool,
+    },
+    Collection {
+        smart: bool,
+        name: String,
+    },
+    Tag {
+        name: String,
+    },
 }
 
 impl PageKind {
@@ -98,7 +111,9 @@ impl PageKind {
                 name: name(),
             },
             Place::Tag { .. } => PageKind::Tag { name: name() },
-            Place::Trash => PageKind::Trash,
+            Place::Trash => PageKind::Trash {
+                unseen: state.unseen,
+            },
             Place::All | Place::Collections => PageKind::All,
         }
     }
@@ -129,7 +144,8 @@ pub fn page_for(
         } => match kind {
             PageKind::All | PageKind::Inbox => Page::EmptyInbox,
             PageKind::Tags => Page::NoTags,
-            PageKind::Trash => Page::EmptyTrash,
+            PageKind::Trash { unseen: false } => Page::EmptyTrash,
+            PageKind::Trash { unseen: true } => Page::HiddenTrash,
             PageKind::Tag { name } => Page::NoItems { tag: name.clone() },
             PageKind::Collection { smart: true, .. } => Page::EmptySmartCollection,
             PageKind::Collection { name, .. } => match can_add {
@@ -182,6 +198,13 @@ pub fn shown_range(count: u64, columns: u64, row: f64, top: f64, page: f64) -> O
     let first = (first_row * columns).min(count - 1);
     let end = ((last_row + 1) * columns).min(count);
     Some((first, end - first))
+}
+
+/// A grid page's width, and the width it would have with nothing beside it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Widths {
+    pub grid: i32,
+    pub full: i32,
 }
 
 /// A grid as laid out, for the restore of its kept position.
@@ -307,6 +330,7 @@ const EMPTY_LIBRARY: &str = "empty-library";
 const NOTHING_HERE_YET: &str = "nothing-here-yet";
 const EMPTY_INBOX: &str = "empty-inbox";
 const EMPTY_TRASH: &str = "empty-trash";
+const HIDDEN_TRASH: &str = "hidden-trash";
 const EMPTY_COLLECTION: &str = "empty-collection";
 const EMPTY_SMART_COLLECTION: &str = "empty-smart-collection";
 const NO_ITEMS: &str = "no-items";
@@ -341,10 +365,121 @@ pub struct PageEvents {
     pub state_action: Box<dyn Fn(StateChange, Subject)>,
     /// Delete Permanently was chosen for an item, which is asked about first.
     pub ask_delete: Box<dyn Fn(Subject)>,
-    /// "Empty Trash…" above the Trash's grid was pressed.
-    pub empty_trash: Box<dyn Fn()>,
+    /// An action was taken on the selection, by a selected tile's menu or by a key.
+    pub selection_action: Box<dyn Fn(StateChangeAsked)>,
+    /// "Empty Trash…" above the Trash's grid was pressed; whether the Trash holds items
+    /// hidden from the person.
+    pub empty_trash: Box<dyn Fn(bool)>,
     /// Whether the key being pressed repeats because it is held.
     pub is_repeat: Box<dyn Fn() -> bool>,
+    /// The library changed under a range being selected, so part of it was given up.
+    pub range_lost: Box<dyn Fn()>,
+}
+
+/// The classes of the grid while items are being selected.
+const SELECTING: &str = "selecting";
+
+/// What of the selection the page showed last, for telling what is new.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Followed {
+    /// The selection's version and the tiles', while items are being selected.
+    versions: Option<(u64, u64)>,
+    range_lost: bool,
+}
+
+impl Followed {
+    fn of(selection: Option<&SelectionState>, tiles_version: u64) -> Followed {
+        Followed {
+            versions: selection.map(|selection| (selection.version, tiles_version)),
+            range_lost: selection.is_some_and(|selection| selection.range_lost),
+        }
+    }
+
+    /// Whether the view is to ask again which tiles are selected.
+    fn asks_again(self, before: Followed) -> bool {
+        self.versions != before.versions
+    }
+
+    /// Whether a range was given up since: it is told once.
+    fn lost_a_range(self, before: Followed) -> bool {
+        self.range_lost && !before.range_lost
+    }
+}
+
+/// Where `key` moves the focus, with a page of `rows`, in a layout from left to right or
+/// not; none for any other key.
+fn movement(key: gdk::Key, rows: i64, ltr: bool) -> Option<Movement> {
+    let forward = if ltr { 1 } else { -1 };
+    Some(match key {
+        gdk::Key::Right | gdk::Key::KP_Right => Movement::Along(forward),
+        gdk::Key::Left | gdk::Key::KP_Left => Movement::Along(-forward),
+        gdk::Key::Down | gdk::Key::KP_Down => Movement::Rows(1),
+        gdk::Key::Up | gdk::Key::KP_Up => Movement::Rows(-1),
+        gdk::Key::Page_Down | gdk::Key::KP_Page_Down => Movement::Rows(rows),
+        gdk::Key::Page_Up | gdk::Key::KP_Page_Up => Movement::Rows(-rows),
+        gdk::Key::Home | gdk::Key::KP_Home => Movement::First,
+        gdk::Key::End | gdk::Key::KP_End => Movement::Last,
+        _ => return None,
+    })
+}
+
+/// What a key does to the selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SelectionKey {
+    /// Selects the focused item, or takes it out.
+    Toggle,
+    All,
+    /// Moves the focus and selects what it passes.
+    Extend(Movement),
+    /// Opens the focused item, with its details shown or not.
+    Open {
+        details: bool,
+    },
+    /// Does a change to the selection, if the place and the role offer it: Delete and
+    /// Ctrl+M.
+    State(StateChange),
+    /// Does nothing while items are being selected.
+    Nothing,
+}
+
+/// What `key` does to the selection for someone who may select, while items are being
+/// selected (`selecting`) or not; none for a key that does what it always does.
+fn selection_key(
+    key: gdk::Key,
+    modifiers: gdk::ModifierType,
+    selecting: bool,
+    rows: i64,
+    ltr: bool,
+    run: Run,
+) -> Option<SelectionKey> {
+    use gdk::ModifierType as Held;
+    let held = modifiers & (Held::CONTROL_MASK | Held::ALT_MASK | Held::SHIFT_MASK);
+    match key {
+        gdk::Key::space | gdk::Key::KP_Space if held.is_empty() => {
+            return Some(SelectionKey::Toggle);
+        }
+        gdk::Key::a | gdk::Key::A if held == Held::CONTROL_MASK => return Some(SelectionKey::All),
+        _ if held == Held::SHIFT_MASK => {
+            if let Some(movement) = movement(key, rows, ltr) {
+                return Some(SelectionKey::Extend(movement));
+            }
+        }
+        _ => {}
+    }
+    if !selecting {
+        return None;
+    }
+    match key {
+        gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter
+            if held.is_empty() || held == Held::ALT_MASK =>
+        {
+            Some(SelectionKey::Open {
+                details: !held.is_empty(),
+            })
+        }
+        _ if search::typed_char(key, modifiers).is_some() => Some(SelectionKey::Nothing),
+        _ => state_key(key, modifiers, run).map(SelectionKey::State),
+    }
 }
 
 /// Where the focus goes when the list of `count` got shorter than the position it was
@@ -388,6 +523,19 @@ fn state_key(key: gdk::Key, modifiers: gdk::ModifierType, run: Run) -> Option<St
     }
 }
 
+/// What a key that changes an item's state asks of a selection.
+fn asked_by_key(change: StateChange) -> Option<StateChangeAsked> {
+    match change {
+        StateChange::Trash => Some(StateChangeAsked::Trash),
+        StateChange::Triage => Some(StateChangeAsked::Triage),
+        StateChange::Restore => Some(StateChangeAsked::Restore),
+        StateChange::DeleteForGood => Some(StateChangeAsked::DeleteForGood),
+        StateChange::MarkSensitive => Some(StateChangeAsked::MarkSensitive),
+        StateChange::MarkNotSensitive => Some(StateChangeAsked::MarkNotSensitive),
+        StateChange::ReturnToInbox => None,
+    }
+}
+
 /// The text scale: the `gtk-xft-dpi` setting over 96 dpi in thousandths, as libadwaita
 /// reads it; 1 when unset.
 pub fn text_scale(settings: &gtk::Settings) -> f64 {
@@ -408,6 +556,13 @@ pub struct GridPage {
     view: gtk::GridView,
     pill: gtk::Button,
     list: GridListModel,
+    /// What the view asks which tiles are selected.
+    selection: GridSelection,
+    selecting: Rc<tile::Selecting>,
+    followed: Cell<Followed>,
+    /// The tile that had the focus when the mouse's button last went down: a range runs
+    /// from it.
+    pressed_from: Cell<Option<u64>>,
     grid: Arc<GridModel>,
     watch: u64,
     loader: Rc<Thumbnails>,
@@ -421,9 +576,14 @@ pub struct GridPage {
     size: Cell<TileSize>,
     /// A tile's side as laid out.
     side: Rc<Cell<i32>>,
+    /// A tile's side with nothing beside the grid, which the tiles' thumbnails are
+    /// chosen by: the details pane shrinks a tile and changes no thumbnail.
+    full_side: Rc<Cell<i32>>,
     columns: Cell<u32>,
     /// The thumbnails' size the tiles were last filled for.
     thumbnail: Cell<Option<ThumbnailSize>>,
+    /// What a folder's tile has room for at the size laid out.
+    folder_fit: Cell<Option<layout::FolderFit>>,
     status: RefCell<GridStatus>,
     /// The last state taken.
     state: RefCell<Option<GridState>>,
@@ -447,6 +607,20 @@ pub struct GridPage {
     held: Cell<Option<(u64, f64)>>,
     /// The width the grid was last laid out at.
     laid_width: Cell<i32>,
+    /// The width it would have had then with nothing beside it.
+    laid_full: Cell<i32>,
+    /// Whether the last layout found the details pane on its way in or out.
+    sliding: Cell<bool>,
+    /// Whether the focus has been put on a tile since a layout found the pane in place:
+    /// that tile is kept in view while the pane slides.
+    follow_focus: Cell<bool>,
+    /// The window the focus is followed in.
+    focus_followed: RefCell<Option<(gtk::Window, glib::SignalHandlerId)>>,
+    /// The rows above the view's top, with the scroll value that says so: what a change
+    /// of the width beside a pane keeps.
+    anchor: Cell<(f64, f64)>,
+    /// The frame clock's layout phase, followed while the page is shown.
+    after_layout: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
     layout_queued: Cell<bool>,
     /// Whether the columns have been worked out from a real width.
     laid_out: Cell<bool>,
@@ -462,6 +636,11 @@ pub struct GridPage {
     /// factory dims.
     dimming: Rc<Dimming>,
     abilities: Cell<Abilities>,
+    /// Whether the person sees sensitive items here.
+    shows_sensitive: Cell<bool>,
+    /// The menu's Mark as Sensitive, Mark as Sensitive… and Mark as Not Sensitive.
+    mark_sensitive: gio::SimpleAction,
+    mark_not_sensitive: gio::SimpleAction,
     /// The menu's Mark as Triaged, Move to Trash, Restore and Delete Permanently.
     triage: gio::SimpleAction,
     trash: gio::SimpleAction,
@@ -489,11 +668,13 @@ impl GridPage {
         restore: Option<Kept>,
         size: TileSize,
         window: Width,
-        width: i32,
+        width: Widths,
         leaving: Leaving,
+        selections: Selections,
         events: PageEvents,
     ) -> Rc<GridPage> {
         let list = GridListModel::new(grid.clone());
+        let full_side = Rc::new(Cell::new(size.side()));
         let side = Rc::new(Cell::new(size.side()));
         let (watch, mut states) = model::watch(&grid);
         let guard = gtk::Settings::default()
@@ -501,34 +682,54 @@ impl GridPage {
             .max(0) as u64;
         let dimming: Rc<Dimming> = Rc::default();
         dimming.leaving.replace(leaving);
+        dimming.selections.replace(selections);
+        let state = grid.state();
+        dimming
+            .shows
+            .replace(Some(Shows::of(state.place, state.search.as_ref())));
         dimming
             .run
             .set(item_states::run_of(&grid.state(), Run::default()));
+        let selecting: Rc<tile::Selecting> = Rc::default();
+        let selection = GridSelection::new(&list, grid.clone());
         let page = Rc::new_cyclic(|weak: &std::rc::Weak<GridPage>| {
-            let open: Rc<dyn Fn(u64)> = Rc::new({
-                let page = weak.clone();
-                move |position| {
-                    if let Some(page) = page.upgrade() {
-                        page.open(position);
+            let tile_events = tile::TileEvents {
+                pressed: Box::new({
+                    let page = weak.clone();
+                    move || {
+                        if let Some(page) = page.upgrade() {
+                            page.pressed_from.set(page.focused());
+                        }
                     }
-                }
-            });
-            let menu: tile::MenuRequest = Rc::new({
-                let page = weak.clone();
-                move |tile, position, at| {
-                    if let Some(page) = page.upgrade() {
-                        page.open_menu(tile, position, at);
+                }),
+                clicked: Box::new({
+                    let page = weak.clone();
+                    move |position, click| {
+                        if let Some(page) = page.upgrade() {
+                            page.clicked(position, click);
+                        }
                     }
-                }
-            });
+                }),
+                menu: Box::new({
+                    let page = weak.clone();
+                    move |tile, position, at| {
+                        if let Some(page) = page.upgrade() {
+                            page.open_menu(tile, position, at);
+                        }
+                    }
+                }),
+            };
             let view = gtk::GridView::builder()
-                .model(&gtk::NoSelection::new(Some(list.clone())))
+                .model(&selection)
                 .factory(&tile::factory(
                     loader.clone(),
-                    side.clone(),
+                    tile::Sides {
+                        drawn: side.clone(),
+                        full: full_side.clone(),
+                    },
                     dimming.clone(),
-                    open,
-                    menu,
+                    selecting.clone(),
+                    tile_events,
                 ))
                 .enable_rubberband(false)
                 .single_click_activate(false)
@@ -536,6 +737,7 @@ impl GridPage {
                 .max_columns(1)
                 .css_classes(["hoard-grid"])
                 .build();
+            selection.set_view(&view);
             let scrolled = gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .vexpand(true)
@@ -587,6 +789,14 @@ impl GridPage {
                     strings::grid_empty_trash_body(),
                 ),
                 Some(EMPTY_TRASH),
+            );
+            stack.add_named(
+                &status_page(
+                    "user-trash-symbolic",
+                    strings::nothing_to_show(),
+                    strings::trash_holds_hidden(),
+                ),
+                Some(HIDDEN_TRASH),
             );
             let empty_collection =
                 status_page("collection-symbolic", strings::grid_empty_collection(), "");
@@ -658,6 +868,10 @@ impl GridPage {
                 view,
                 pill,
                 list: list.clone(),
+                selection: selection.clone(),
+                selecting: selecting.clone(),
+                followed: Cell::default(),
+                pressed_from: Cell::new(None),
                 grid: grid.clone(),
                 watch,
                 loader: loader.clone(),
@@ -670,8 +884,10 @@ impl GridPage {
                 everywhere,
                 size: Cell::new(size),
                 side: side.clone(),
+                full_side: full_side.clone(),
                 columns: Cell::new(1),
                 thumbnail: Cell::new(None),
+                folder_fit: Cell::new(None),
                 status: RefCell::new(GridStatus::Loading),
                 state: RefCell::new(None),
                 changes: RefCell::new(Changes::default()),
@@ -686,6 +902,12 @@ impl GridPage {
                 sizing: Cell::new(false),
                 held: Cell::new(None),
                 laid_width: Cell::new(0),
+                laid_full: Cell::new(0),
+                sliding: Cell::new(false),
+                follow_focus: Cell::new(false),
+                focus_followed: RefCell::new(None),
+                anchor: Cell::new((0.0, 0.0)),
+                after_layout: RefCell::new(None),
                 layout_queued: Cell::new(false),
                 laid_out: Cell::new(false),
                 guarded_until: Instant::now() + Duration::from_millis(guard),
@@ -695,6 +917,9 @@ impl GridPage {
                 folder_menu: tile_menu::folder(),
                 dimming: dimming.clone(),
                 abilities: Cell::new(NO_ABILITIES),
+                shows_sensitive: Cell::default(),
+                mark_sensitive: gio::SimpleAction::new("mark-sensitive", None),
+                mark_not_sensitive: gio::SimpleAction::new("mark-not-sensitive", None),
                 triage: gio::SimpleAction::new("triage", None),
                 trash: gio::SimpleAction::new("trash", None),
                 restore: gio::SimpleAction::new("restore", None),
@@ -710,7 +935,8 @@ impl GridPage {
             let page = Rc::downgrade(&page);
             move || {
                 if let Some(page) = page.upgrade() {
-                    (page.events.empty_trash)();
+                    let unseen = page.state.borrow().as_ref().is_some_and(|s| s.unseen);
+                    (page.events.empty_trash)(unseen);
                 }
             }
         });
@@ -747,6 +973,10 @@ impl GridPage {
             let page = weak.clone();
             move |_, list| {
                 let Some(page) = page.upgrade() else { return };
+                // Enter is the key handler's then, and a double-click is a click.
+                if page.selecting.on.get() {
+                    return;
+                }
                 if let Slot::Tile(core) = page.list.spaced().slot(list) {
                     page.open(core);
                 }
@@ -770,6 +1000,16 @@ impl GridPage {
                 // An open menu has the keys, Escape apart: typing in it is not a search.
                 if tile_menu::left_to_menu(page.menu.is_visible(), key) {
                     return glib::Propagation::Proceed;
+                }
+                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
+                let columns = page.columns.get();
+                let rows = page.page_step() / i64::from(columns.max(1));
+                let selecting = page.selecting.on.get();
+                if page.may_select()
+                    && let Some(key) = selection_key(key, state, selecting, rows, ltr, page.run())
+                {
+                    page.selection_key(key);
+                    return glib::Propagation::Stop;
                 }
                 // Alt+Enter opens the item under the focus with its details shown.
                 if matches!(
@@ -817,36 +1057,15 @@ impl GridPage {
                     page.menu_at_focus();
                     return glib::Propagation::Stop;
                 }
-                let ltr = page.view.direction() != gtk::TextDirection::Rtl;
-                let columns = i64::from(page.columns.get());
-                let step = match key {
-                    gtk::gdk::Key::Right => {
-                        if ltr {
-                            1
-                        } else {
-                            -1
+                let step = movement(key, rows, ltr).and_then(|by| by.step(columns));
+                let Some(step) = step else {
+                    return match search::typed_char(key, state) {
+                        Some(typed) => {
+                            (page.events.typed)(typed);
+                            glib::Propagation::Stop
                         }
-                    }
-                    gtk::gdk::Key::Left => {
-                        if ltr {
-                            -1
-                        } else {
-                            1
-                        }
-                    }
-                    gtk::gdk::Key::Down => columns,
-                    gtk::gdk::Key::Up => -columns,
-                    gtk::gdk::Key::Page_Down => page.page_step(),
-                    gtk::gdk::Key::Page_Up => -page.page_step(),
-                    _ => {
-                        return match search::typed_char(key, state) {
-                            Some(typed) => {
-                                (page.events.typed)(typed);
-                                glib::Propagation::Stop
-                            }
-                            None => glib::Propagation::Proceed,
-                        };
-                    }
+                        None => glib::Propagation::Proceed,
+                    };
                 };
                 if plain && page.step_over_fillers(step) {
                     glib::Propagation::Stop
@@ -869,7 +1088,16 @@ impl GridPage {
             let page = weak.clone();
             move |_| {
                 if let Some(page) = page.upgrade() {
+                    page.follow_layout();
                     page.queue_layout();
+                }
+            }
+        });
+        page.scrolled.connect_unmap({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.unfollow_layout();
                 }
             }
         });
@@ -905,6 +1133,7 @@ impl GridPage {
                         let held = layout::still_held(page.held.get(), adjustment.value());
                         page.held.set(held);
                     }
+                    page.note_anchor();
                     // Back at the top with the pill shown, the place is read again
                     // quietly and the pill goes.
                     if adjustment.value() <= 0.0
@@ -933,14 +1162,19 @@ impl GridPage {
                 page.take(state);
             }
         });
-        page.lay_out_at(width);
+        page.lay_out_at(width.grid, width.full);
         page.draw();
         page
     }
 
-    /// The width the page is laid out for; 0 before its first allocation.
-    pub fn width(&self) -> i32 {
-        self.scrolled.width()
+    /// The widths the page is laid out for; 0 before its first allocation.
+    pub fn width(&self) -> Widths {
+        let grid = self.scrolled.width();
+        // The details' split view, which keeps its width as their pane comes and goes.
+        let full = (self.scrolled)
+            .ancestor(adw::OverlaySplitView::static_type())
+            .map_or(grid, |split| split.width().max(grid));
+        Widths { grid, full }
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -973,6 +1207,7 @@ impl GridPage {
     /// pill): the answered items are forgotten.
     pub fn reload_asked(&self) {
         self.dimming.leaving.borrow_mut().forget_answered();
+        self.dimming.selections.borrow_mut().forget_answered();
         self.reload();
     }
 
@@ -996,6 +1231,191 @@ impl GridPage {
         self.abilities.set(abilities);
         self.offer();
         self.show_row();
+        self.offer_selecting();
+    }
+
+    /// Whether sensitive items show here, without which no mark is offered.
+    pub fn set_shows_sensitive(&self, shows: bool) {
+        self.shows_sensitive.set(shows);
+        self.offer();
+    }
+
+    /// What is offered in the place for items of which `known` is known.
+    pub fn offered(&self, known: SelectedSensitive) -> StateActions {
+        let shown = self.shows_sensitive.get();
+        item_states::offered(self.run(), self.abilities.get(), shown, known)
+    }
+
+    /// Whether the person may select the items here: their role, and the place.
+    pub fn may_select(&self) -> bool {
+        selection::may_select(self.abilities.get())
+            && self
+                .state
+                .borrow()
+                .as_ref()
+                .is_some_and(selection::has_selectable_tiles)
+    }
+
+    /// Whether there are items here to select.
+    pub fn has_items(&self) -> bool {
+        self.state
+            .borrow()
+            .as_ref()
+            .is_some_and(selection::has_items)
+    }
+
+    /// The selection as the core has it now; none while nothing is being selected.
+    pub fn selection(&self) -> Option<SelectionState> {
+        self.grid.state().selection
+    }
+
+    /// Begins selecting, with nothing selected.
+    pub fn begin_selecting(&self) {
+        if self.may_select() {
+            self.grid.begin_selecting();
+            self.follow_selection();
+        }
+    }
+
+    /// Selects everything in the grid; nothing in one with no items.
+    pub fn select_all(&self) {
+        if self.may_select() && self.has_items() {
+            self.grid.select_all();
+            self.follow_selection();
+        }
+    }
+
+    /// Stops selecting, and forgets what was selected.
+    pub fn end_selecting(&self) {
+        self.grid.end_selecting();
+        self.follow_selection();
+    }
+
+    /// Has the tiles and the rubber band offer selecting as the role and the place do;
+    /// a selection someone may no longer act on ends.
+    fn offer_selecting(&self) {
+        let allowed = self.may_select();
+        if self.selecting.allowed.replace(allowed) != allowed {
+            self.view.set_enable_rubberband(allowed);
+        }
+        if !allowed && self.selecting.on.get() {
+            self.end_selecting();
+        }
+    }
+
+    /// Shows the selection as the core has it now: at each state, and at once after a
+    /// call of the page's own, whose state comes a turn of the main loop later.
+    fn follow_selection(&self) {
+        let state = self.grid.state();
+        let now = Followed::of(state.selection.as_ref(), state.tiles_version);
+        let before = self.followed.replace(now);
+        let on = state.selection.is_some();
+        if self.selecting.on.replace(on) != on {
+            if on {
+                self.view.add_css_class(SELECTING);
+            } else {
+                self.view.remove_css_class(SELECTING);
+            }
+            // The tiles say whether they are selected, or no longer do.
+            self.list.refill();
+        }
+        if now.asks_again(before) {
+            self.selection.changed();
+        }
+        if now.lost_a_range(before) {
+            (self.events.range_lost)();
+        }
+    }
+
+    /// Does what a click on the tile at `position` asks.
+    fn clicked(&self, position: u64, click: Click) {
+        match click {
+            Click::Open => self.open(position),
+            Click::Toggle => self.toggle(position),
+            Click::Range if self.item_at(position).is_some() => {
+                self.select(self.pressed_from.get().unwrap_or(position), position);
+            }
+            Click::Range | Click::Nothing => {}
+        }
+    }
+
+    /// Selects the item at `position` of the core's, or takes it out; nothing at a
+    /// folder's or at a tile on its way out.
+    fn toggle(&self, position: u64) {
+        if self.item_at(position).is_some() {
+            self.grid.toggle(position);
+            self.follow_selection();
+        }
+    }
+
+    /// Selects the items from one tile of the core's positions to another, either first;
+    /// nothing when there are only folders.
+    fn select(&self, from: u64, to: u64) {
+        if from.max(to) >= u64::from(self.list.spaced().children) {
+            self.grid.select(from, to, true);
+            self.follow_selection();
+        }
+    }
+
+    /// Does what a key asks of the selection.
+    fn selection_key(&self, key: SelectionKey) {
+        match key {
+            SelectionKey::Toggle => {
+                if let Some(position) = self.focused()
+                    && !(self.events.is_repeat)()
+                {
+                    self.toggle(position);
+                }
+            }
+            SelectionKey::All => self.select_all(),
+            SelectionKey::Extend(movement) => self.extend(movement),
+            SelectionKey::Open { details } => {
+                if let Some(position) = self.focused()
+                    && self.item_at(position).is_some()
+                {
+                    self.open_with(position, details);
+                }
+            }
+            SelectionKey::State(change) => {
+                if !(self.events.is_repeat)() {
+                    self.selection_change(asked_by_key(change));
+                }
+            }
+            SelectionKey::Nothing => {}
+        }
+    }
+
+    /// Asks the window to do `asked` to the selection, if the place and the role offer
+    /// it and something is still being selected.
+    fn selection_change(&self, asked: Option<StateChangeAsked>) {
+        let offered = self.offered(self.selected_known());
+        if let Some(asked) = asked
+            && asked.offered(offered)
+            && self.selecting.on.get()
+        {
+            (self.events.selection_action)(asked);
+        }
+    }
+
+    /// What is known of whether the selected items are sensitive.
+    fn selected_known(&self) -> SelectedSensitive {
+        self.selection()
+            .map_or(SelectedSensitive::SomeOrUnknown, |selection| {
+                selection.sensitive
+            })
+    }
+
+    /// Moves the focus and selects the tiles it passes, both ends included.
+    fn extend(&self, movement: Movement) {
+        let Some(from) = self.focused() else { return };
+        let spaced = self.list.spaced();
+        let target = spaced.moved(spaced.to_list(from), movement, self.columns.get());
+        let Slot::Tile(to) = spaced.slot(target) else {
+            return;
+        };
+        self.view
+            .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+        self.select(from, to);
     }
 
     /// Whether the Trash is being emptied, which the row above its grid shows.
@@ -1008,7 +1428,11 @@ impl GridPage {
     /// Has the menu's actions on an item's state as the place and the role offer
     /// them.
     fn offer(&self) {
-        let offered = item_states::offered(self.run(), self.abilities.get());
+        // Every mark a tile or a selection could have: the menu holds those it has.
+        let offered = self.offered(SelectedSensitive::SomeOrUnknown);
+        self.mark_sensitive.set_enabled(offered.mark_sensitive);
+        self.mark_not_sensitive
+            .set_enabled(offered.mark_not_sensitive);
         self.triage.set_enabled(offered.triage);
         self.trash.set_enabled(offered.trash);
         self.restore.set_enabled(offered.restore);
@@ -1046,10 +1470,33 @@ impl GridPage {
         self.list.refill();
     }
 
+    /// A selection's action got to `stage`: its items' tiles dim, or are as they were.
+    pub fn selection_stage(&self, sent: &SentSelection, stage: Stage) {
+        // That of the state the page shows, so that the reload after the answer is later.
+        let version = self.tiles_version();
+        self.dimming
+            .selections
+            .borrow_mut()
+            .stage(sent, stage, version);
+        self.prune_leaving();
+        self.list.refill();
+    }
+
+    fn tiles_version(&self) -> u64 {
+        self.state
+            .borrow()
+            .as_ref()
+            .map_or(0, |state| state.tiles_version)
+    }
+
     /// Forgets the answered items no tile shows any more.
     fn prune_leaving(&self) {
-        self.dimming
-            .prune(|| self.list.shows_an_item(), |id| self.list.shows(id));
+        self.dimming.prune(
+            || self.list.shows_an_item(),
+            |id| self.list.shows(id),
+            self.tiles_version(),
+            |of| self.list.shows_any(|id| of.holds(id.to_owned())),
+        );
     }
 
     /// The item at `position` of the core's, unless it is on its way out: such a tile
@@ -1071,15 +1518,20 @@ impl GridPage {
 
     /// Does `change` to the item at `position`, if the place and the role offer it.
     fn state_change(&self, position: u64, change: StateChange) {
-        let offered = item_states::offered(self.run(), self.abilities.get());
+        let Some(item) = self.item_at(position) else {
+            return;
+        };
+        let offered = self.offered(item_states::known(Some(item.sensitive)));
         let allowed = match change {
             StateChange::Trash => offered.trash,
             StateChange::Triage => offered.triage,
             StateChange::Restore => offered.restore,
             StateChange::DeleteForGood => offered.delete,
+            StateChange::MarkSensitive => offered.mark_sensitive,
+            StateChange::MarkNotSensitive => offered.mark_not_sensitive,
             StateChange::ReturnToInbox => false,
         };
-        if allowed && let Some(item) = self.item_at(position) {
+        if allowed {
             let subject = Subject::new(item.id, item.title);
             if change == StateChange::DeleteForGood {
                 (self.events.ask_delete)(subject);
@@ -1123,12 +1575,7 @@ impl GridPage {
 
     /// Whether the keyboard's focus is in the grid.
     pub fn holds_focus(&self) -> bool {
-        self.view
-            .root()
-            .and_then(|root| gtk::prelude::RootExt::focus(&root))
-            .is_some_and(|focus| {
-                focus == *self.view.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.view)
-            })
+        selection::holds_focus(&self.view)
     }
 
     /// Shows the row again: the switch at its start may have appeared or gone.
@@ -1216,6 +1663,12 @@ impl GridPage {
             });
             group.add_action(&action);
         };
+        add("select", |page, target| {
+            let at = target.position();
+            if page.may_select() && page.item_at(at).is_some() && page.is_still_there(target) {
+                page.select(at, at);
+            }
+        });
         add("open", |page, target| page.open_target(target, false));
         add("details", |page, target| page.open_target(target, true));
         add("copy", |page, target| page.item_action(Verb::Copy, target));
@@ -1225,24 +1678,42 @@ impl GridPage {
         add("open-original", |page, target| {
             page.item_action(Verb::OpenOriginalWith, target);
         });
-        for (action, change) in [
-            (&self.triage, StateChange::Triage),
-            (&self.trash, StateChange::Trash),
-            (&self.restore, StateChange::Restore),
-            (&self.delete, StateChange::DeleteForGood),
+        for (action, change, asked) in [
+            (
+                &self.mark_sensitive,
+                StateChange::MarkSensitive,
+                StateChangeAsked::MarkSensitive,
+            ),
+            (
+                &self.mark_not_sensitive,
+                StateChange::MarkNotSensitive,
+                StateChangeAsked::MarkNotSensitive,
+            ),
+            (&self.triage, StateChange::Triage, StateChangeAsked::Triage),
+            (&self.trash, StateChange::Trash, StateChangeAsked::Trash),
+            (
+                &self.restore,
+                StateChange::Restore,
+                StateChangeAsked::Restore,
+            ),
+            (
+                &self.delete,
+                StateChange::DeleteForGood,
+                StateChangeAsked::DeleteForGood,
+            ),
         ] {
+            let asked = Some(asked);
             let weak = weak.clone();
             action.connect_activate(move |_, _| {
                 let Some(page) = weak.upgrade() else { return };
                 let target = page.menu_for.borrow().clone();
-                if let Some(target) = target
-                    && page
-                        .grid
-                        .tiles(target.position(), 1)
-                        .pop()
-                        .is_some_and(|tile| target.is_still(&tile))
-                {
-                    page.state_change(target.position(), change);
+                match target {
+                    // Nothing once the mode has ended under the menu.
+                    Some(tile_menu::Target::Selection { .. }) => page.selection_change(asked),
+                    Some(target) if page.is_still_there(&target) => {
+                        page.state_change(target.position(), change);
+                    }
+                    _ => {}
                 }
             });
             group.add_action(action);
@@ -1253,15 +1724,15 @@ impl GridPage {
 
     /// Opens what the menu opened on, if it is still where it was.
     fn open_target(&self, target: &tile_menu::Target, details: bool) {
-        let at = target.position();
-        if self
-            .grid
-            .tiles(at, 1)
-            .pop()
-            .is_some_and(|tile| target.is_still(&tile))
-        {
-            self.open_with(at, details);
+        if self.is_still_there(target) {
+            self.open_with(target.position(), details);
         }
+    }
+
+    /// Whether what the menu opened on is still where it was.
+    fn is_still_there(&self, target: &tile_menu::Target) -> bool {
+        let tile = self.grid.tiles(target.position(), 1).pop();
+        tile.is_some_and(|tile| target.is_still(&tile))
     }
 
     /// Asks the window to do `verb` to the item the menu opened on.
@@ -1295,15 +1766,37 @@ impl GridPage {
         let Some(loaded) = self.grid.tiles(position, 1).pop() else {
             return;
         };
-        let Some(target) = tile_menu::Target::of(position, &loaded) else {
+        let Some(mut target) = tile_menu::Target::of(position, &loaded) else {
             return;
         };
+        // A selected tile's menu is the selection's.
+        if matches!(target, tile_menu::Target::Item { .. })
+            && !self.grid.selected_in(position, 1).is_empty()
+        {
+            target = tile_menu::Target::Selection { position };
+        }
+        // A folder's menu is Open alone, which a folder does not do while items are being
+        // selected.
+        let selecting = self.selecting.on.get();
+        if selecting && matches!(target, tile_menu::Target::Folder { .. }) {
+            return;
+        }
         self.offer();
         let model = match target {
             tile_menu::Target::Item { .. } => {
-                let offered = item_states::offered(self.run(), self.abilities.get());
-                let has_original = matches!(&loaded, Tile::Item { item } if item.has_original);
-                tile_menu::item(offered, has_original)
+                let (has_original, sensitive) = match &loaded {
+                    Tile::Item { item } => (item.has_original, Some(item.sensitive)),
+                    _ => (false, None),
+                };
+                let offered = self.offered(item_states::known(sensitive));
+                tile_menu::item(offered, has_original, self.may_select())
+            }
+            tile_menu::Target::Selection { .. } => {
+                let menu = tile_menu::selection(self.offered(self.selected_known()));
+                if menu.n_items() == 0 {
+                    return;
+                }
+                menu
             }
             tile_menu::Target::Folder { .. } => self.folder_menu.clone(),
         };
@@ -1392,11 +1885,17 @@ impl GridPage {
         // Before the tiles are filled, which the run dims by.
         let run = item_states::run_of(&state, self.run());
         let run_changed = self.dimming.run.replace(run) != run;
+        let shows = Some(Shows::of(state.place, state.search.as_ref()));
+        let shows_changed =
+            *self.dimming.shows.borrow() != shows && !self.dimming.selections.borrow().is_empty();
+        self.dimming.shows.replace(shows);
         self.list.update(&state);
         self.prune_leaving();
         if run_changed {
-            self.list.refill();
             self.offer();
+        }
+        if run_changed || shows_changed {
+            self.list.refill();
         }
         // The list got shorter than the tile the focus was on: the focus goes to the
         // last one.
@@ -1434,6 +1933,8 @@ impl GridPage {
         *self.status.borrow_mut() = state.status.clone();
         let may_have_changed = state.may_have_changed;
         *self.state.borrow_mut() = Some(state.clone());
+        self.offer_selecting();
+        self.follow_selection();
         self.draw();
         self.show_row();
         // At its top a grid that may have changed reads again at once; scrolled down
@@ -1480,7 +1981,7 @@ impl GridPage {
         let read = matches!(state.place, Place::Tags | Place::Trash) || state.name.is_some();
         self.row.set_count_leads(count_leads(state.place));
         self.set_row_end(if state.place == Place::Trash {
-            let empty = state.item_count.is_none_or(|count| count == 0);
+            let empty = place_row::trash_is_empty(state.item_count, state.unseen);
             place_row::trash_end(&self.emptying.get(), self.abilities.get(), empty)
         } else {
             End::None
@@ -1495,6 +1996,7 @@ impl GridPage {
                     state.place,
                     state.children_count,
                     state.item_count,
+                    state.unseen,
                     self.window.get() != Width::Wide,
                 ),
             );
@@ -1536,6 +2038,7 @@ impl GridPage {
             Page::NothingHereYet => NOTHING_HERE_YET,
             Page::EmptyInbox => EMPTY_INBOX,
             Page::EmptyTrash => EMPTY_TRASH,
+            Page::HiddenTrash => HIDDEN_TRASH,
             Page::EmptyCollection { name } => {
                 self.empty_collection
                     .set_description(Some(&strings::grid_empty_collection_body(&name)));
@@ -1591,21 +2094,165 @@ impl GridPage {
 
     /// The columns, margins and tile side for the present width.
     fn lay_out(self: &Rc<Self>) {
-        self.lay_out_at(self.scrolled.width());
+        let Widths { grid, full } = self.width();
+        self.lay_out_at(grid, full);
     }
 
-    /// The same for `width`, none if it is not above 0.
-    fn lay_out_at(self: &Rc<Self>, width: i32) {
+    /// Lays the grid out as soon as a frame's layout has given it another width, ahead of
+    /// the frame's drawing: the pane beside it slides, and every step keeps the rows.
+    fn follow_layout(self: &Rc<Self>) {
+        self.unfollow_layout();
+        let Some(clock) = self.scrolled.frame_clock() else {
+            return;
+        };
+        let page = Rc::downgrade(self);
+        let handler = clock.connect_closure(
+            "layout",
+            // After GTK's own layout, which has given the grid its width.
+            true,
+            glib::closure_local!(move |_: gdk::FrameClock| {
+                let Some(page) = page.upgrade() else {
+                    return;
+                };
+                let sliding = page.sliding();
+                // A fling would go on in the old rows' height.
+                if !page.sliding.replace(sliding) && sliding {
+                    page.stop_fling();
+                }
+                if page.scrolled.width() != page.laid_width.get() {
+                    page.lay_out();
+                }
+                if !sliding {
+                    page.follow_focus.set(false);
+                }
+            }),
+        );
+        *self.after_layout.borrow_mut() = Some((clock, handler));
+        self.follow_the_focus();
+    }
+
+    /// Notes that the focus has been put on a tile, by a key or by the window.
+    fn follow_the_focus(self: &Rc<Self>) {
+        let Some(window) = (self.scrolled.root()).and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let page = Rc::downgrade(self);
+        let handler = window.connect_focus_widget_notify(move |window| {
+            if let Some(page) = page.upgrade()
+                && let Some(focus) = GtkWindowExt::focus(window)
+                && focus.is_ancestor(&page.view)
+            {
+                page.follow_focus.set(true);
+                // So that a layout comes to end it, with the pane in place.
+                page.view.queue_allocate();
+            }
+        });
+        *self.focus_followed.borrow_mut() = Some((window, handler));
+    }
+
+    /// Whether the details pane beside the grid is on its way in or out: the grid is not
+    /// yet as wide as it will be.
+    fn sliding(&self) -> bool {
+        let Some(split) = (self.scrolled)
+            .ancestor(adw::OverlaySplitView::static_type())
+            .and_downcast::<adw::OverlaySplitView>()
+        else {
+            return false;
+        };
+        let beside = if split.shows_sidebar() && !split.is_collapsed() {
+            split.sidebar().map_or(0, |pane| pane.width())
+        } else {
+            0
+        };
+        let Widths { grid, full } = self.width();
+        grid != full - beside
+    }
+
+    /// Stops the scroll that goes on after a finger has left it.
+    fn stop_fling(&self) {
+        // Turning kinetic scrolling off is what cancels it.
+        if self.scrolled.is_kinetic_scrolling() {
+            self.scrolled.set_kinetic_scrolling(false);
+            self.scrolled.set_kinetic_scrolling(true);
+        }
+    }
+
+    fn unfollow_layout(&self) {
+        if let Some((clock, handler)) = self.after_layout.take() {
+            clock.disconnect(handler);
+        }
+        if let Some((window, handler)) = self.focus_followed.take() {
+            window.disconnect(handler);
+        }
+    }
+
+    /// The grid's rows.
+    fn rows(&self) -> u64 {
+        u64::from(self.list.spaced().n_items()).div_ceil(u64::from(self.columns.get().max(1)))
+    }
+
+    /// Takes the scroll position for the one to keep, unless it is the one last set to
+    /// keep it, or GTK's own while the width it is laid out for is another.
+    fn note_anchor(&self) {
+        let adjustment = self.scrolled.vadjustment();
+        let value = adjustment.value();
+        if self.scrolled.width() == self.laid_width.get()
+            && layout::scrolled(value, self.anchor.get().1)
+        {
+            self.take_anchor();
+        }
+    }
+
+    /// Takes the position the view stands at for the one to keep.
+    fn take_anchor(&self) {
+        let adjustment = self.scrolled.vadjustment();
+        // The view sets whole pixels, after it has said the value it cuts to one.
+        let value = adjustment.value().floor();
+        let above = layout::rows_above(value, adjustment.upper(), self.rows());
+        self.anchor.set((above, value));
+    }
+
+    /// Scrolls so that the row at the top stays there, by the same part of it, unless the
+    /// focus was put on a tile during the slide, which is then in view.
+    fn keep_anchor(&self) {
+        let adjustment = self.scrolled.vadjustment();
+        let mut above = self.anchor.get().0;
+        let (upper, page, rows) = (adjustment.upper(), adjustment.page_size(), self.rows());
+        let mut value = layout::scroll_to_rows(above, upper, page, rows);
+        if self.follow_focus.get()
+            && let Some(position) = self.focused()
+        {
+            let list = self.list.spaced().to_list(position);
+            let row = u64::from(list / self.columns.get().max(1));
+            let shown = layout::keep_row_in_view(value, row, upper, page, rows);
+            if shown != value {
+                (above, value) = (layout::rows_above(shown, upper, rows), shown);
+            }
+        }
+        // A whole pixel, as the view would cut it to one.
+        let value = value.round();
+        // Noted before it is set, so that the change it makes is not taken for another.
+        self.anchor.set((above, value));
+        adjustment.set_value(value);
+    }
+
+    /// The same for a grid `width` wide that is `full` wide with nothing beside it, none
+    /// if `width` is not above 0.
+    fn lay_out_at(self: &Rc<Self>, width: i32, full: i32) {
         if width <= 0 {
             return;
         }
         let was = self.laid_width.replace(width);
+        let was_full = self.laid_full.replace(full);
         self.held
             .set(layout::held_at_width(self.held.get(), was, width));
         let scale = gtk::Settings::default().map_or(1.0, |settings| text_scale(&settings));
-        let margin = layout::margin(width, scale);
-        let inside = width - 2 * margin;
-        let columns = layout::columns(inside, self.size.get());
+        let fit = layout::fit(width, full, self.size.get(), scale);
+        let (margin, columns) = (fit.margin, fit.columns);
+        // Whether the width changed and left the rows as they were, and whether that was
+        // only what is beside the grid coming, going or moving.
+        let same_rows = was != width && self.columns.get() == columns;
+        let slid = same_rows && was_full == full;
         let narrow = margin < layout::margin(i32::MAX, scale);
         if narrow {
             self.view.add_css_class("narrow");
@@ -1613,24 +2260,36 @@ impl GridPage {
             self.view.remove_css_class("narrow");
         }
         self.row.set_narrow(narrow);
-        let side = (inside + GAP) / columns.max(1) as i32 - GAP;
-        self.side.set(side);
+        self.side.set(fit.side);
+        self.full_side.set(fit.full_side);
+        let folder = layout::folder_fit(fit.side, scale);
+        let refit = self.folder_fit.replace(Some(folder)) != Some(folder);
         // The fillers after the folder tiles follow the columns.
         self.list.set_columns(columns);
         if self.columns.replace(columns) != columns || self.view.max_columns() != columns {
             self.view.set_max_columns(columns);
         }
-        // The bound tiles change to the thumbnails of the new size.
-        let thumbnail = layout::thumbnail_for(side, self.view.scale_factor());
-        if self
+        // The bound tiles change to the thumbnails of the new size, and the folders'
+        // to what they now have room for.
+        let thumbnail = layout::thumbnail_for(fit.full_side, self.view.scale_factor());
+        let resized = self
             .thumbnail
             .replace(Some(thumbnail))
-            .is_some_and(|was| was != thumbnail)
-        {
+            .is_some_and(|was| was != thumbnail);
+        if resized || refit {
             self.list.refill();
         }
         self.laid_out.set(true);
         self.scrolled.set_opacity(1.0);
+        if self.scroll_to.get().is_none() {
+            if slid {
+                self.keep_anchor();
+            } else if same_rows {
+                // The window's own change of width, where GTK has placed the view: the
+                // change of value it made was passed over.
+                self.take_anchor();
+            }
+        }
         self.queue_scroll();
         self.show_shown();
     }
@@ -1727,6 +2386,7 @@ impl GridPage {
 
 impl Drop for GridPage {
     fn drop(&mut self) {
+        self.unfollow_layout();
         self.menu.unparent();
         self.grid.unwatch(self.watch);
         if let Some(timer) = self.counting.borrow_mut().take() {
@@ -1845,7 +2505,10 @@ mod tests {
                 }
             );
             assert_eq!(page(&PageKind::Tags, can_add), Page::NoTags);
-            assert_eq!(page(&PageKind::Trash, can_add), Page::EmptyTrash);
+            assert_eq!(
+                page(&PageKind::Trash { unseen: false }, can_add),
+                Page::EmptyTrash
+            );
         }
     }
 
@@ -1906,6 +2569,7 @@ mod tests {
             unseen: false,
         };
         assert_eq!(PageKind::of(&state), collection(true));
+        assert!(selection::has_selectable_tiles(&state));
         state.collection_kind = Some(ShellCollectionKind::Regular);
         assert_eq!(PageKind::of(&state), collection(false));
         state.name = None;
@@ -1921,12 +2585,33 @@ mod tests {
         assert_eq!(PageKind::of(&state), tag());
         state.place = Place::Tags;
         assert_eq!(PageKind::of(&state), PageKind::Tags);
+        // Everything in a place with no items is nothing to select.
+        assert!(!selection::has_items(&state));
+        state.item_count = Some(0);
+        assert!(!selection::has_items(&state));
+        state.item_count = Some(3);
+        assert!(selection::has_items(&state));
+        // The tiles of Tags are folders, until a search begun there shows items.
+        assert!(!selection::has_selectable_tiles(&state));
         state.place = Place::Inbox;
         assert_eq!(PageKind::of(&state), PageKind::Inbox);
         state.place = Place::All;
         assert_eq!(PageKind::of(&state), PageKind::All);
         state.place = Place::Trash;
-        assert_eq!(PageKind::of(&state), PageKind::Trash);
+        assert_eq!(PageKind::of(&state), PageKind::Trash { unseen: false });
+        state.unseen = true;
+        assert_eq!(PageKind::of(&state), PageKind::Trash { unseen: true });
+        assert_eq!(
+            page_for(
+                &GridStatus::Empty {
+                    kind: EmptyKind::Place
+                },
+                &PageKind::of(&state),
+                None,
+                false
+            ),
+            Page::HiddenTrash
+        );
     }
 
     #[test]
@@ -2187,6 +2872,163 @@ mod tests {
         assert_eq!(focus_past_end(Some(8), 9), None);
         assert_eq!(focus_past_end(Some(0), 0), None);
         assert_eq!(focus_past_end(None, 9), None);
+    }
+
+    #[test]
+    fn a_range_given_up_is_told_once() {
+        let at = |version, range_lost| Followed {
+            versions: Some((version, 1)),
+            range_lost,
+        };
+        assert!(at(2, true).lost_a_range(at(1, false)));
+        // The states after it still say so.
+        assert!(!at(2, true).lost_a_range(at(2, true)));
+        assert!(!at(3, false).lost_a_range(at(2, true)));
+        // Another range given up later.
+        assert!(at(4, true).lost_a_range(at(3, false)));
+        assert!(!Followed::default().lost_a_range(at(2, true)));
+    }
+
+    #[test]
+    fn the_view_asks_again_when_the_selection_or_its_tiles_change() {
+        let at = |version, tiles| Followed {
+            versions: Some((version, tiles)),
+            range_lost: false,
+        };
+        assert!(at(2, 1).asks_again(at(1, 1)));
+        assert!(at(1, 2).asks_again(at(1, 1)));
+        assert!(!at(1, 1).asks_again(at(1, 1)));
+        // The mode begins, and ends.
+        assert!(at(0, 1).asks_again(Followed::default()));
+        assert!(Followed::default().asks_again(at(1, 1)));
+        // Out of it a tile that loads changes no selection.
+        assert_eq!(Followed::of(None, 1), Followed::of(None, 2));
+    }
+
+    #[test]
+    fn the_keys_that_select() {
+        use gdk::{Key, ModifierType as Held};
+        let key = |key, held, selecting| selection_key(key, held, selecting, 3, true, Run::Inbox);
+        let none = Held::empty();
+        for selecting in [false, true] {
+            assert_eq!(key(Key::space, none, selecting), Some(SelectionKey::Toggle));
+            assert_eq!(
+                key(Key::a, Held::CONTROL_MASK, selecting),
+                Some(SelectionKey::All)
+            );
+            for (pressed, movement) in [
+                (Key::Right, Movement::Along(1)),
+                (Key::Left, Movement::Along(-1)),
+                (Key::Down, Movement::Rows(1)),
+                (Key::Up, Movement::Rows(-1)),
+                (Key::Page_Down, Movement::Rows(3)),
+                (Key::Page_Up, Movement::Rows(-3)),
+                (Key::Home, Movement::First),
+                (Key::End, Movement::Last),
+            ] {
+                assert_eq!(
+                    key(pressed, Held::SHIFT_MASK, selecting),
+                    Some(SelectionKey::Extend(movement))
+                );
+                // Without Shift, and with more, the key moves the focus or is another's.
+                assert_eq!(key(pressed, none, selecting), None);
+                let more = Held::SHIFT_MASK | Held::CONTROL_MASK;
+                assert_eq!(key(pressed, more, selecting), None);
+            }
+            // Escape, the menu's keys, Copy and Reload are not the selection's.
+            assert_eq!(key(Key::Escape, none, selecting), None);
+            assert_eq!(key(Key::F10, Held::SHIFT_MASK, selecting), None);
+            assert_eq!(key(Key::c, Held::CONTROL_MASK, selecting), None);
+            assert_eq!(key(Key::r, Held::CONTROL_MASK, selecting), None);
+        }
+        // A right-to-left layout turns Left and Right round.
+        assert_eq!(
+            selection_key(Key::Left, Held::SHIFT_MASK, false, 3, false, Run::Inbox),
+            Some(SelectionKey::Extend(Movement::Along(1)))
+        );
+        assert_eq!(movement(Key::Right, 3, false), Some(Movement::Along(-1)));
+        assert_eq!(movement(Key::Up, 3, false), Some(Movement::Rows(-1)));
+    }
+
+    #[test]
+    fn the_state_keys_act_on_a_selection_where_the_place_offers_it() {
+        use gdk::{Key, ModifierType as Held};
+        use hoard_core::shell::Abilities;
+
+        let admin = Abilities {
+            add: true,
+            make_collection: true,
+            see_trash: true,
+            arrange_collections: true,
+            manage_tags: true,
+            administer: true,
+            edit: true,
+            make_tags: true,
+            triage: true,
+            delete_for_good: true,
+        };
+        // What the key asks of the selection, if the window is asked at all.
+        let asks = |key, held, run| {
+            let Some(SelectionKey::State(change)) = selection_key(key, held, true, 3, true, run)
+            else {
+                return None;
+            };
+            asked_by_key(change).filter(|asked| {
+                asked.offered(item_states::offered(
+                    run,
+                    admin,
+                    true,
+                    SelectedSensitive::None,
+                ))
+            })
+        };
+        let (none, ctrl) = (Held::empty(), Held::CONTROL_MASK);
+        assert_eq!(
+            asks(Key::Delete, none, Run::Trash),
+            Some(StateChangeAsked::DeleteForGood)
+        );
+        assert_eq!(
+            asks(Key::Delete, none, Run::Elsewhere),
+            Some(StateChangeAsked::Trash)
+        );
+        assert_eq!(
+            asks(Key::m, ctrl, Run::Inbox),
+            Some(StateChangeAsked::Triage)
+        );
+        assert_eq!(asks(Key::m, ctrl, Run::Elsewhere), None);
+        assert_eq!(asks(Key::m, ctrl, Run::Trash), None);
+    }
+
+    #[test]
+    fn some_keys_change_while_items_are_being_selected() {
+        use gdk::{Key, ModifierType as Held};
+        let none = Held::empty();
+        for (pressed, held, does) in [
+            (Key::Return, none, SelectionKey::Open { details: false }),
+            (Key::KP_Enter, none, SelectionKey::Open { details: false }),
+            (
+                Key::Return,
+                Held::ALT_MASK,
+                SelectionKey::Open { details: true },
+            ),
+            (Key::Delete, none, SelectionKey::State(StateChange::Trash)),
+            (
+                Key::m,
+                Held::CONTROL_MASK,
+                SelectionKey::State(StateChange::Triage),
+            ),
+            (Key::x, none, SelectionKey::Nothing),
+            (Key::X, Held::SHIFT_MASK, SelectionKey::Nothing),
+        ] {
+            assert_eq!(
+                selection_key(pressed, held, true, 3, true, Run::Inbox),
+                Some(does)
+            );
+            assert_eq!(
+                selection_key(pressed, held, false, 3, true, Run::Inbox),
+                None
+            );
+        }
     }
 
     #[test]

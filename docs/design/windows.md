@@ -119,7 +119,8 @@ and not touched since 2026-12-10, its tests not yet run by the project.
   `cargo install --git` with `--rev` does, and is never a dependency of a crate:
   `Cargo.lock` holds crates.io packages only, which cargo-deny and the Flatpak's check
   both require ([tooling.md](tooling.md#ci)). What they generate is thrown away with
-  them, and so is the `windows` job's step that generates: each spike's pull request
+  them, and so is the CI that generates, which `spike-windows-bindings` has in a workflow
+  of its own beside the `windows` job (owner, 2027-01-02): each spike's pull request
   removes it with its programs. A fault met in the generator is reported, not patched.
   What a spike reports says which generator it used.
 
@@ -137,7 +138,8 @@ program, make a core, connect to a server and follow a grid's listener. In order
 finds:
 
 1. How the core is made from C#: through a second exporting crate, as
-   [proposed](#the-parts), or with the HTTP traits implemented in C#.
+   [proposed](#the-parts); if that fails, by a constructor `hoard-core` exports itself;
+   and only then with the HTTP traits implemented in C# (owner, 2027-01-02).
 2. Whether every exported shape generates and runs.
 3. What the program talks to: the server on Windows over its pipe, through the core's
    client of it, which needs no token.

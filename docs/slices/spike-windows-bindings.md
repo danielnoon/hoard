@@ -129,12 +129,20 @@ package is used.
 
 ## Decisions made here
 
-None yet.
+- If the second crate fails, `hoard-core` exports the constructor itself; HTTP in C# is the
+  last resort (owner, 2027-01-02; windows.md).
+- The spike's CI is a workflow of its own (owner, 2027-01-02; windows.md).
+- The Windows virtual machine is used between pushes, with the .NET 10 SDK and the
+  generator downloaded into it (owner, 2027-01-02). The owner is away until the morning of
+  2027-01-02 and allows their browser, Zen, to be closed if the machine needs its memory:
+  ask the orchestrator, who decides.
 
 ## State
 
-Planned; not yet approved.
+Approved by the owner, 2027-01-02.
+
+Nothing is built.
 
 ## Next step
 
-The owner approves the plan.
+The implementer builds step 1.

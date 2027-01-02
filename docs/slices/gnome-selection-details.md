@@ -30,7 +30,7 @@ Tests:
 
 Seen in the real app over a scratch library, under a nested compositor, each with a screenshot:
 
-- [ ] At 1200 sp: Details and F9 show and hide the pane; the grid lays out again beside it; the window controls are the
+- [ ] At 1200 sp: Details and F9 show and hide the pane; every tile keeps its row and column beside it and shrinks; the window controls are the
       pane's; the setting holds through the mode's end and a restart; with it on, the pane comes as the mode begins, and
       after a rubber band only once the pointer is released.
 - [ ] The pane follows clicks, a range, Select All and the last tile taken out; "No Items Selected" after Select Items.
@@ -58,6 +58,7 @@ Seen in the real app over a scratch library, under a nested compositor, each wit
   2027-01-01).
 - Add to Collection, Play and Combine in the bar: their own slices.
 - Pacing the summary's reads in the core, if step 9 shows a need: it stays #442.
+- Showing the tags that only some items carry: `gnome-selection-tags`, in the next track (owner, 2027-01-02).
 - #454, #456, #458, #422: open issues, unchanged.
 - `BeyondUndo` and `TooMany` in the running app: functions and their tests alone.
 
@@ -119,6 +120,9 @@ Everything is in `crates/hoard-gnome`; the core has what this needs (`summarise_
 - The slice was split (owner, 2027-01-01): tags here, the fields in a track of their own after this one
   ([ROADMAP.md](../ROADMAP.md)).
 
+- The grid keeps its columns when the pane opens, and its tiles shrink (owner, 2027-01-02).
+- #442 closes: three series gave 14.8%, 9.1% and 5.2%, 8% over all runs, and the owner accepts that (2027-01-02).
+
 ## State
 
 Approved by the owner, 2027-01-01. The orchestrator shows the owner the development copy before the slice is closed.
@@ -139,14 +143,26 @@ failure without Try Again were not reached. Seeing the least height found two fa
 at once kept the old sheet's height and pushed the action bar off, and the 45% limit did not hold on the status pages.
 
 The review's fixes are in f974b0d8, pushed; CI run 53228813803 on it passed on every job. The owner tried the development
-copy on 2027-01-02 and raised two points, not yet decided:
-
-- The grid must not lay out again when the pane opens: it should shrink so that the selected items keep their place. Possible in
-  the app: `GridPage::lay_out_at` sets the columns itself and a tile has no least width, so it can count them for the width without the pane.
-- Decision 0121 (tags only some items carry are not listed) may be changed. Three concepts are in a clickable mockup,
-  `tags-of-a-selection.html`, in the session's shared notes folder. Any of them needs the summary of `POST /api/items/summary`
-  to name those tags with their counts, up to a limit; its cost over 100,000 items is not measured.
+copy on 2027-01-02, and decided: the grid as in "Next step"; tags that only some items carry shown in the next track, as
+concept 2 of `tags-of-a-selection.html` (in the session's shared notes folder); #442 closes.
 
 ## Next step
 
-The owner's answers on the two points and on #442, then the `pivot` skill for what changes a decision, then the close-out.
+The implementer's, in `crates/hoard-gnome` alone (the orchestrator writes the documents):
+
+1. **The columns are counted for the width the grid has without the pane**, whether the pane is there or not: the width of the
+   details' `AdwOverlaySplitView`, which does not change as the pane slides. The tiles share what width is left, so each
+   keeps its row and column and shrinks, at every step of the slide. In `grid/layout.rs` as a function of the two widths, with its
+   test: at 1200 sp with the sidebar, 5 columns at medium with and without the pane; without the pane everything is as before.
+   In the sheet's place (under 1000 sp) nothing changes, for the sheet takes no width.
+2. **The scroll keeps its place**: the row at the top stays at the top, by the same part of it, when the pane comes and goes, in the
+   middle of a long grid and at its end as far as the grid reaches. Opening and closing it again leaves the grid where it was.
+   Ctrl++ and Ctrl+- still work with the pane open and keep the tile they keep now.
+3. **The folder fillers, the rubber band, the arrow keys and Page Up and Down** go by the same columns as before with the pane open.
+4. **See it** under the nested compositor, with screenshots in `details/shots3/`: before, with and after the pane, at 1200 sp for each of the
+   four sizes, scrolled to the middle of a long grid, and in a tag's place with folder tiles; the small size at 1000 sp,
+   where a tile comes to about 54 px: say whether the mark and the badge still fit. Take frames during the slide: no tile
+   may change its column in any, and no tile may go blank (extra large tiles cross 256 device pixels, where the thumbnail changes).
+   Say how long the frames take with a grid of 100,000 items, if the slide stutters.
+
+Then the orchestrator's: a review of this change alone, CI, the owner's look at the slide, the close-out.

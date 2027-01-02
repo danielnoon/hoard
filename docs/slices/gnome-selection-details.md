@@ -138,6 +138,15 @@ its own library, so a viewer's account was seen by forcing the abilities to none
 failure without Try Again were not reached. Seeing the least height found two faults, both fixed: a window made shorter
 at once kept the old sheet's height and pushed the action bar off, and the 45% limit did not hold on the status pages.
 
+The review's fixes are in f974b0d8, pushed; CI run 53228813803 on it passed on every job. The owner tried the development
+copy on 2027-01-02 and raised two points, not yet decided:
+
+- The grid must not lay out again when the pane opens: it should shrink so that the selected items keep their place. Possible in
+  the app: `GridPage::lay_out_at` sets the columns itself and a tile has no least width, so it can count them for the width without the pane.
+- Decision 0121 (tags only some items carry are not listed) may be changed. Three concepts are in a clickable mockup,
+  `tags-of-a-selection.html`, in the session's shared notes folder. Any of them needs the summary of `POST /api/items/summary`
+  to name those tags with their counts, up to a limit; its cost over 100,000 items is not measured.
+
 ## Next step
 
-The orchestrator's: CI, the owner's look at the development copy with the question on #442, the close-out.
+The owner's answers on the two points and on #442, then the `pivot` skill for what changes a decision, then the close-out.

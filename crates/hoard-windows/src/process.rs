@@ -17,12 +17,21 @@ use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, INFINITE, WaitForS
 
 use crate::library::{Message, lock};
 
-/// How long the last lines of a server that exited are waited for: a child of its own may
-/// hold its standard error open.
-const LAST_LINES: Duration = Duration::from_secs(1);
+/// How long the end of a server is waited for.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// For the last lines of one that exited: a child of its own may hold its standard error
+    /// open.
+    pub last_lines: Duration,
+    /// For one that was killed to be gone.
+    pub killed: Duration,
+}
 
-/// How long a server that was killed is waited for.
-const KILLED: Duration = Duration::from_secs(5);
+/// The app's.
+pub const LIMITS: Limits = Limits {
+    last_lines: Duration::from_secs(1),
+    killed: Duration::from_secs(5),
+};
 
 /// A server that was run, until its exit is handled.
 #[derive(Debug)]
@@ -33,6 +42,7 @@ pub struct Process {
     /// Open until the server is told to stop. A crash of this process closes it too.
     stdin: Option<ChildStdin>,
     output: Arc<Output>,
+    limits: Limits,
 }
 
 impl Process {
@@ -41,6 +51,7 @@ impl Process {
     pub fn start(
         mut command: Command,
         generation: u64,
+        limits: Limits,
         lines: Arc<Mutex<Lines>>,
         messages: Sender<Message>,
     ) -> io::Result<Process> {
@@ -60,7 +71,7 @@ impl Process {
             lines,
             messages,
         });
-        if let Err(error) = watch(&mut child, started, &output) {
+        if let Err(error) = watch(&mut child, started, limits.last_lines, &output) {
             let _ = child.kill();
             return Err(error);
         }
@@ -69,6 +80,7 @@ impl Process {
             stdin: child.stdin.take(),
             child,
             output,
+            limits,
         })
     }
 
@@ -88,10 +100,10 @@ impl Process {
         self.child.wait().ok()?.code()
     }
 
-    /// Waits for a server that was killed to be gone, for a few seconds at most, and returns
+    /// Waits for a server that was killed to be gone, for [`Limits::killed`] at most, and returns
     /// its status.
     pub fn wait_once_killed(&mut self) -> Option<i32> {
-        wait(self.child.as_handle(), Some(KILLED));
+        wait(self.child.as_handle(), Some(self.limits.killed));
         self.child.try_wait().ok()??.code()
     }
 
@@ -107,11 +119,19 @@ impl Process {
     }
 }
 
-/// Starts the threads that read the standard error of `child` and wait for its exit.
-fn watch(child: &mut Child, started: Instant, output: &Arc<Output>) -> io::Result<()> {
+/// Starts the threads that read the standard error of `child` and wait for its exit, and
+/// then for its last lines for `last_lines`.
+fn watch(
+    child: &mut Child,
+    started: Instant,
+    last_lines: Duration,
+    output: &Arc<Output>,
+) -> io::Result<()> {
     let mut stderr = child.stderr.take().expect("standard error is piped");
     let process = child.as_handle().try_clone_to_owned()?;
-    // Dropped by the reader at the end of the pipe; nothing is sent.
+    // Dropped by the reader at the end of the pipe; nothing is sent. The reader may outlive
+    // the server: while a child of the server's holds the pipe open, it waits in its read
+    // until that child writes or ends. What it then reads is not kept.
     let (reading, read) = mpsc::channel::<()>();
     thread::Builder::new()
         .name("server-output".to_owned())
@@ -133,7 +153,7 @@ fn watch(child: &mut Child, started: Instant, output: &Arc<Output>) -> io::Resul
         .spawn(move || {
             wait(process.as_handle(), None);
             let ran_for = started.elapsed();
-            let _ = read.recv_timeout(LAST_LINES);
+            let _ = read.recv_timeout(last_lines);
             output.finish();
             let generation = output.generation;
             let _ = output.messages.send(Message::Exited {

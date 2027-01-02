@@ -17,9 +17,10 @@ use hoard_core::http::{HttpClient, LocalHttpClient, PipeServer};
 use hoard_supervisor::{ANSWER_DEADLINE, Action, Event, LibraryState, Lines, Supervisor};
 
 use crate::client::{BundledClient, wait_for_answer};
-use crate::process::Process;
+use crate::process::{LIMITS, Limits, Process};
 
-/// Told what the bundled library does, on the supervising thread. Must not block.
+/// Told what the bundled library does, on the supervising thread. Must not block, and must
+/// not panic: that ends the supervising thread, and with it the server.
 pub trait LibraryListener: Send + Sync {
     fn on_change(&self, state: LibraryState);
     /// The server is gone after `quit`: the app may exit. Called once, last.
@@ -29,7 +30,7 @@ pub trait LibraryListener: Send + Sync {
 /// The library on this PC: `hoard-server.exe` as a child, watched. Dropping it is
 /// [`BundledLibrary::quit`], without waiting.
 pub struct BundledLibrary {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     pub(crate) messages: Sender<Message>,
 }
 
@@ -49,12 +50,14 @@ impl BundledLibrary {
                 command
             }
         };
-        BundledLibrary::start_with(serve, library, listener)
+        BundledLibrary::start_with(serve, LIMITS, library, listener)
     }
 
-    /// [`BundledLibrary::start`], with the server that `serve` says how to run.
+    /// [`BundledLibrary::start`], with the server that `serve` says how to run and `limits` of
+    /// its end.
     pub(crate) fn start_with(
         serve: impl Fn() -> Command + Send + 'static,
+        limits: Limits,
         library: PathBuf,
         listener: Arc<dyn LibraryListener>,
     ) -> io::Result<BundledLibrary> {
@@ -74,6 +77,7 @@ impl BundledLibrary {
             queue: VecDeque::new(),
             over: false,
             serve: Box::new(serve),
+            limits,
             library,
             listener,
             shared: shared.clone(),
@@ -115,12 +119,6 @@ impl BundledLibrary {
         lock(&self.shared.problem).clone()
     }
 
-    /// The status of the last server whose end was seen.
-    #[cfg(test)]
-    pub(crate) fn last_status(&self) -> Option<i32> {
-        *lock(&self.shared.last_status)
-    }
-
     fn tell(&self, event: Event) {
         // Fails only once it has quit.
         let _ = self.messages.send(Message::Event(event));
@@ -142,13 +140,14 @@ impl fmt::Debug for BundledLibrary {
 }
 
 /// What the supervising thread writes and everyone may read.
-struct Shared {
+pub(crate) struct Shared {
     state: Mutex<LibraryState>,
     problem: Mutex<Option<String>>,
     lines: Arc<Mutex<Lines>>,
     client: Arc<BundledClient>,
+    /// The status of the last server whose end was seen.
     #[cfg(test)]
-    last_status: Mutex<Option<i32>>,
+    pub(crate) last_status: Mutex<Option<i32>>,
 }
 
 /// What the supervising thread is told.
@@ -187,6 +186,7 @@ struct Supervising {
     over: bool,
     /// How the server is run.
     serve: Box<dyn Fn() -> Command + Send>,
+    limits: Limits,
     library: PathBuf,
     listener: Arc<dyn LibraryListener>,
     shared: Arc<Shared>,
@@ -288,8 +288,8 @@ impl Supervising {
     fn spawn(&mut self, generation: u64) {
         let command = (self.serve)();
         let program = PathBuf::from(command.get_program());
-        let lines = self.shared.lines.clone();
-        let event = match Process::start(command, generation, lines, self.messages.clone()) {
+        let (lines, messages) = (self.shared.lines.clone(), self.messages.clone());
+        let event = match Process::start(command, generation, self.limits, lines, messages) {
             Ok(process) => {
                 self.process = Some(process);
                 *lock(&self.shared.problem) = None;
@@ -344,8 +344,13 @@ impl Supervising {
             Ok(server) => {
                 // Not the client that asked: its connections are of a runtime that is going.
                 let client = LocalHttpClient::named_pipe(pipe, PipeServer::Process(server));
+                // There before the listener hears that the library is ready.
                 self.shared.client.set(Some(Arc::new(client)));
                 self.handle(Event::CoreMade { generation });
+                // The server is being stopped, and its answer came too late.
+                if *self.supervisor.state() != LibraryState::Ready {
+                    self.shared.client.set(None);
+                }
             }
             Err(error) => {
                 self.core_failed(generation, format!("could not reach the server: {error}"));

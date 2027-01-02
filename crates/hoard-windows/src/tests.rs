@@ -25,13 +25,20 @@ use hoard_supervisor::{Action, Event, KEPT_LINES};
 use tokio::io::AsyncReadExt;
 
 use crate::library::{Message, lock};
+use crate::process::{LIMITS, Limits};
 use crate::{BundledLibrary, Failure, LibraryListener, LibraryState};
 
 /// Tells this program, run again, which part it plays.
 const PART: &str = "HOARD_WINDOWS_TEST_PART";
 
-/// The library of the part that supervises one.
+/// The library that part is given.
 const LIBRARY: &str = "HOARD_WINDOWS_TEST_LIBRARY";
+
+/// Limits that a test never reaches, where what they limit must come first.
+const PATIENT: Limits = Limits {
+    last_lines: Duration::from_secs(3600),
+    killed: Duration::from_secs(3600),
+};
 
 /// An empty folder of one test's own, removed on drop.
 struct Scratch(PathBuf);
@@ -93,9 +100,17 @@ impl Watched {
 
     /// Starts this program as `part` in the server's place.
     fn fake(part: &'static str, library: &Path) -> Watched {
-        Watched::start(|listener| {
-            BundledLibrary::start_with(move || this_program_as(part), library.to_owned(), listener)
-        })
+        Watched::fake_within(LIMITS, part, library)
+    }
+
+    /// [`Watched::fake`], its end waited for within `limits`.
+    fn fake_within(limits: Limits, part: &'static str, library: &Path) -> Watched {
+        let library = library.to_owned();
+        let serve = {
+            let library = library.clone();
+            move || this_program_as(part, &library)
+        };
+        Watched::start(|listener| BundledLibrary::start_with(serve, limits, library, listener))
     }
 
     fn start(
@@ -127,6 +142,14 @@ impl Watched {
     fn is_ready(&self) {
         let state = self.settles();
         assert_eq!(state, LibraryState::Ready, "{:#?}", self.library.log());
+    }
+
+    fn send(&self, message: Message) {
+        self.library.messages.send(message).unwrap();
+    }
+
+    fn last_status(&self) -> Option<i32> {
+        *lock(&self.library.shared.last_status)
     }
 
     /// Kills the server as another program might, unknown to the supervisor.
@@ -180,12 +203,32 @@ fn answers(client: Arc<dyn HttpClient>) -> bool {
     info.unwrap().is_ok()
 }
 
-fn this_program_as(part: &str) -> Command {
+/// What the client says while it has no server.
+const NOT_RUNNING: &str = "the library's server is not running";
+
+/// Why `client` could not connect, as it must not.
+fn refusal(client: Arc<dyn HttpClient>) -> String {
+    let request = HttpRequest::new(HttpMethod::Get, "http://localhost/api/server-info");
+    let core = Core::new().unwrap();
+    let answer = core.block_on(async move { client.send(request, HANG).await });
+    match answer.unwrap() {
+        Err(HttpError::Connect { detail }) => detail,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The file a test makes to let the server of `library` that leaves a child exit.
+fn may_exit(library: &Path) -> PathBuf {
+    library.with_extension("may-exit")
+}
+
+fn this_program_as(part: &str, library: &Path) -> Command {
     let mut command = Command::new(env::current_exe().unwrap());
     command
         .args(["--exact", "tests::another_program"])
         .args(["--ignored", "--nocapture"])
-        .env(PART, part);
+        .env(PART, part)
+        .env(LIBRARY, library);
     command
 }
 
@@ -193,15 +236,18 @@ fn this_program_as(part: &str) -> Command {
 #[test]
 #[ignore = "run by the other tests, as a program of its own"]
 fn another_program() {
+    // Every ignored test was asked for, and not this program.
+    let Ok(part) = env::var(PART) else {
+        return;
+    };
+    let library = PathBuf::from(env::var_os(LIBRARY).unwrap());
     let mut log = io::stderr();
-    match env::var(PART)
-        .expect("only the other tests run it")
-        .as_str()
-    {
+    match part.as_str() {
         "writes" => {
             for n in 1..=60 {
                 writeln!(log, "line {n}").unwrap();
             }
+            write!(log, "last").unwrap();
             std::process::exit(7);
         }
         "leaves a child" => {
@@ -215,7 +261,15 @@ fn another_program() {
             for n in 1..=40 {
                 writeln!(log, "line {n}").unwrap();
             }
-            write!(log, "last").unwrap();
+            let deadline = Instant::now() + HANG;
+            while !may_exit(&library).exists() {
+                assert!(Instant::now() < deadline, "never let go");
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "a poll: nothing announces a file; the deadline above bounds it"
+                )]
+                thread::sleep(Duration::from_millis(10));
+            }
             std::process::exit(7);
         }
         "will not stop" => {
@@ -226,7 +280,7 @@ fn another_program() {
             }
         }
         "supervises" => {
-            let watched = Watched::real(Path::new(&env::var_os(LIBRARY).unwrap()));
+            let watched = Watched::real(&library);
             watched.is_ready();
             writeln!(log, "ready").unwrap();
             loop {
@@ -255,7 +309,7 @@ fn quitting_lets_the_server_stop_cleanly_and_then_says_so() {
     watched.library.quit();
     assert_eq!(watched.next(), Told::Changed(LibraryState::Quitting));
     assert_eq!(watched.next(), Told::Quit);
-    assert_eq!(watched.library.last_status(), Some(0));
+    assert_eq!(watched.last_status(), Some(0));
     let log = watched.library.log();
     assert!(log.last().unwrap().ends_with("stopped"), "{log:#?}");
 }
@@ -285,18 +339,88 @@ fn the_fourth_exit_in_a_row_stops_the_library_until_it_is_tried_again() {
         watched.kill_server();
     }
     assert_eq!(watched.settles(), LibraryState::Stopped);
-    let client = watched.library.client();
-    let request = HttpRequest::new(HttpMethod::Get, "http://localhost/api/server-info");
-    let core = Core::new().unwrap();
-    let answer = core.block_on(async move { client.send(request, HANG).await });
-    let error = answer.unwrap().unwrap_err();
-    assert!(matches!(error, HttpError::Connect { .. }), "{error:?}");
+    assert_eq!(refusal(watched.library.client()), NOT_RUNNING);
 
     watched.library.try_again();
     watched.is_ready();
     // The count began anew.
     watched.kill_server();
     watched.is_ready();
+}
+
+#[test]
+fn a_start_that_takes_a_second_is_shown() {
+    let scratch = Scratch::new();
+    // It never answers.
+    let watched = Watched::fake("will not stop", &scratch.library());
+    assert_eq!(
+        watched.next(),
+        Told::Changed(LibraryState::Starting { shown: true })
+    );
+}
+
+#[test]
+fn a_server_that_cannot_be_asked_could_not_start_and_the_problem_says_why() {
+    let scratch = Scratch::new();
+    let watched = Watched::fake("will not stop", &scratch.library());
+    watched.send(Message::CoreFailed {
+        generation: 1,
+        problem: "no runtime".to_owned(),
+    });
+    assert_eq!(
+        watched.settles(),
+        LibraryState::CouldNotStart(Failure::Other)
+    );
+    assert_eq!(watched.library.problem().as_deref(), Some("no runtime"));
+}
+
+#[test]
+fn a_server_not_ready_by_its_deadline_could_not_start_and_the_problem_says_so() {
+    let scratch = Scratch::new();
+    let watched = Watched::fake("will not stop", &scratch.library());
+    watched.send(Message::Event(Event::AnswerDeadline {
+        generation: 1,
+        wait: 1,
+    }));
+    assert_eq!(
+        watched.settles(),
+        LibraryState::CouldNotStart(Failure::Other)
+    );
+    assert_eq!(
+        watched.library.problem().as_deref(),
+        Some("the server was not ready within 5 minutes")
+    );
+}
+
+/// Sends `stop`, which brings `state`, and then an answer of the server that is stopping.
+fn an_answer_after(stop: Message, state: LibraryState) {
+    let scratch = Scratch::new();
+    let watched = Watched::fake("will not stop", &scratch.library());
+    watched.send(stop);
+    assert_eq!(watched.settles(), state);
+    watched.send(Message::Answered {
+        generation: 1,
+        pipe: format!("{}hoard-windows-test-none", hoard_pipe::PREFIX).into(),
+    });
+    // The sentinel: told once more when the answer has been handled.
+    watched.send(Message::Perform(Action::Draw(state.clone())));
+    assert_eq!(watched.settles(), state);
+    // A client of that pipe could not connect either, and would say something else.
+    assert_eq!(refusal(watched.library.client()), NOT_RUNNING);
+}
+
+#[test]
+fn an_answer_while_quitting_leaves_no_client() {
+    an_answer_after(Message::Event(Event::Quit), LibraryState::Quitting);
+}
+
+#[test]
+fn an_answer_of_a_server_being_stopped_leaves_no_client() {
+    let stop = Message::CoreFailed {
+        generation: 1,
+        problem: "no runtime".to_owned(),
+    };
+    an_answer_after(stop, LibraryState::CouldNotStart(Failure::Other));
 }
 
 #[test]
@@ -366,45 +490,48 @@ fn a_program_that_cannot_be_run_is_named() {
 #[test]
 fn the_last_lines_of_a_server_that_exits_are_kept() {
     let scratch = Scratch::new();
-    let watched = Watched::fake("writes", &scratch.library());
+    let watched = Watched::fake_within(PATIENT, "writes", &scratch.library());
     assert_eq!(
         watched.settles(),
         LibraryState::CouldNotStart(Failure::Other)
     );
-    assert_eq!(watched.library.last_status(), Some(7));
-    let last: Vec<String> = (61 - KEPT_LINES..=60)
+    assert_eq!(watched.last_status(), Some(7));
+    let mut last: Vec<String> = (62 - KEPT_LINES..=60)
         .map(|n| format!("line {n}"))
         .collect();
+    last.push("last".to_owned());
     assert_eq!(watched.library.log(), last);
 }
 
 #[test]
 fn a_child_that_holds_standard_error_open_does_not_hold_up_the_exit() {
     let scratch = Scratch::new();
-    let watched = Watched::fake("leaves a child", &scratch.library());
+    let library = scratch.library();
+    let watched = Watched::fake("leaves a child", &library);
+    // Read before it exits, since after that its lines are waited for only so long.
+    watched.has_written("line 40");
+    fs::write(may_exit(&library), "").unwrap();
     assert_eq!(
         watched.settles(),
         LibraryState::CouldNotStart(Failure::Other)
     );
-    assert_eq!(watched.library.last_status(), Some(7));
-    let mut written: Vec<String> = (1..=40).map(|n| format!("line {n}")).collect();
-    written.push("last".to_owned());
+    assert_eq!(watched.last_status(), Some(7));
+    let written: Vec<String> = (1..=40).map(|n| format!("line {n}")).collect();
     assert_eq!(watched.library.log(), written);
 }
 
 #[test]
 fn a_server_that_ignores_its_closed_input_is_killed_at_the_deadline() {
     let scratch = Scratch::new();
-    let watched = Watched::fake("will not stop", &scratch.library());
+    let watched = Watched::fake_within(PATIENT, "will not stop", &scratch.library());
     watched.library.quit();
     watched.has_written("input closed");
     assert_eq!(watched.library.state(), LibraryState::Quitting);
-    assert_eq!(watched.library.last_status(), None);
-    let deadline = Message::Event(Event::QuitDeadline);
-    watched.library.messages.send(deadline).unwrap();
+    assert_eq!(watched.last_status(), None);
+    watched.send(Message::Event(Event::QuitDeadline));
     watched.has_quit();
     // What `Child::kill` ends a process with.
-    assert_eq!(watched.library.last_status(), Some(1));
+    assert_eq!(watched.last_status(), Some(1));
 }
 
 #[test]
@@ -413,13 +540,12 @@ fn a_dropped_library_stops_its_server() {
     let (tell, told) = mpsc::channel();
     let listener = Arc::new(Tells(Mutex::new(tell)));
     let library = BundledLibrary::start(real_server(), scratch.library(), listener).unwrap();
+    let shared = library.shared.clone();
+    while told.recv_timeout(HANG).expect("it starts") != Told::Changed(LibraryState::Ready) {}
     drop(library);
-    let deadline = Instant::now() + HANG;
-    while told
-        .recv_timeout(deadline - Instant::now())
-        .expect("it quits")
-        != Told::Quit
-    {}
+    while told.recv_timeout(HANG).expect("it quits") != Told::Quit {}
+    // Not by the kill at the deadline.
+    assert_eq!(*lock(&shared.last_status), Some(0));
 }
 
 #[test]
@@ -435,8 +561,7 @@ fn the_server_of_an_app_that_is_killed_stops_by_itself() {
 
     let scratch = Scratch::new();
     let library = scratch.library();
-    let mut app = App(this_program_as("supervises")
-        .env(LIBRARY, &library)
+    let mut app = App(this_program_as("supervises", &library)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

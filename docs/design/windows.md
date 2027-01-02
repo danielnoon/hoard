@@ -260,6 +260,7 @@ the server's output kept for Copy details are the same. What differs on Windows:
 | The socket's peer is checked to be the child (`SO_PEERCRED`) | The pipe's server process is checked to be the child |
 | SIGTERM to stop, a kill after 15 seconds | Windows has no SIGTERM for a child with no window. The server, started with `--stop-when-stdin-closes`, stops and drains when its standard input closes (owner, 2026-12-28); the app closes it to stop the server, and a crashed app closes it too |
 | `PR_SET_PDEATHSIG`, so a crashed app leaves no server | The same closed input, and no job object, which would cut the drain short ([decision 0220](../decisions/0220-the-desktop-apps-share-their-supervisors-rules.md)). A server that hangs just then keeps the library, and the next start says it is in use; a button that restarts it is issue #473 |
+| Each line of the server's is passed on to the app's own standard error | The app has none, and the lines are only kept |
 | `ffmpeg` from the runtime, on the `PATH` | The bundled programs, beside `hoard-server.exe` ([below](#ffmpeg)) |
 
 `hoard-windows` has it as `BundledLibrary`: made with the program, the library's folder and
@@ -282,8 +283,9 @@ client, and what of this C# sees, are for the slices after `spike-windows-bindin
   library's pipe every 100 ms until it is answered or the server has exited. Every
   connection is checked to be the child's, so a server that is not is never sent a byte.
 - **The client** given to the core is one value for as long as the app runs. Behind it is a
-  client of the present server, made when that first answered, and none once its exit is
-  seen: a request then fails as one that could not connect. So the core never reaches
+  client of the present server, made when that first answered, before the listener hears of
+  Ready, and none once its exit is seen, nor of a server that answered while it was being
+  stopped: a request then fails as one that could not connect. So the core never reaches
   another server after a restart (on GNOME it can, issue #311).
 - **After a kill** at the deadline of quitting, the process is waited for, 5 seconds at
   most, before `on_quit`.

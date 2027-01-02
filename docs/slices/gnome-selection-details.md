@@ -123,9 +123,11 @@ Everything is in `crates/hoard-gnome`; the core has what this needs (`summarise_
 
 Approved by the owner, 2027-01-01. The orchestrator shows the owner the development copy before the slice is closed.
 
-Steps 1 to 8 are written, with their tests (`cargo test -p hoard-gnome` and clippy pass). Departure: no "pointer gesture
-under way" input to the visibility function, since the mode begins only as the pointer is released (to be seen in step 10).
+Steps 1 to 11 are done. `cargo test -p hoard-gnome` and clippy pass. Seen under a nested compositor (2027-01-01),
+screenshots in the session's scratch folder; a viewer's account was not tried in the app (the role is covered by a
+test). #442 measured and written in core.md: 5% longer import, no pacing. Departure: no "pointer gesture under way"
+input to the visibility function, since the mode begins only as the pointer is released.
 
 ## Next step
 
-Steps 10 (seeing it), 9 (#442) and 11 (documents).
+The orchestrator's: join main (it adds two fields to `Abilities`), push, CI, review.

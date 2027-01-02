@@ -216,7 +216,7 @@ impl App {
 
     /// Gives the application its `quit`, `preferences`, `shortcuts` and `about` actions
     /// and the keys of the window's actions: Ctrl+Q, Ctrl+comma, Ctrl+?, F10, F9,
-    /// Ctrl+W, and F5 and Ctrl+R.
+    /// Ctrl+T, Ctrl+W, and F5 and Ctrl+R.
     pub fn install_actions(self: &Rc<Self>) {
         // Only the first launch gets here, not a second one that hands over to it: what
         // a crash left of the last run's originals goes.

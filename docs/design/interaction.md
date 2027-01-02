@@ -410,8 +410,9 @@ place among the actions.
 Designed by `design-gnome-selection-edits` (owner, 2026-12-28, decisions
 [0120](../decisions/0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) to
 [0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)). The
-core's part is built ([core.md](core.md#a-selection)); no app shows it yet. GNOME's screen
-is in [gnome-screens.md](gnome-screens.md#the-details-of-a-selection), not built.
+core's part is built ([core.md](core.md#a-selection)). GNOME shows the tags
+([gnome-screens.md](gnome-screens.md#the-details-of-a-selection)) and not yet the fields;
+no other app shows either.
 
 - **Who.** Someone who may edit items. Not in the Trash: an item there is not edited,
   one or many.

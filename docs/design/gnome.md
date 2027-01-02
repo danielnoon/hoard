@@ -491,7 +491,7 @@ library (`kept.json`, [core.md](core.md)) is the core's, not here.
 | `background` | `run-in-background` | Run in Background, on in a new install |
 | `background` | `start-at-login` | Start at Login, off in a new install. Turned off when it is switched on and the portal does not grant autostart, and when Run in Background is turned off; a later refusal leaves it as stored |
 | `view` | `tile-size` | The tile size of every grid: `small`, `medium`, `large` or `extra-large`; a missing or unknown value is `medium`. Written at each change, read at start |
-| `selection` | `details` | Designed by `design-gnome-selection-edits`, not built: whether the details of a selection are shown while items are selected, as the pane or the sheet; off in a new install |
+| `selection` | `details` | Whether the details of a selection are shown while items are selected, as the pane or the sheet: off in a new install; written at each change (the action bar's Details button, F9, Ctrl+T, the sheet dragged down), read when the app starts |
 | `viewer` | `details` | Whether the viewer's details are open, as the pane or the sheet: off in a new install; written at each change (the header's button, F9, the sheet dragged down, Escape, Alt+Enter on a tile), read when the app starts |
 | `viewer` | `scroll-wheel` | What the scroll wheel does in the viewer, Preferences' Scroll Wheel: `items` (Previous and Next) or `zoom`; a missing or unknown value is `items`. Written at each change, read when the app starts |
 | `playback` | `repeat` | The playback menu's Repeat: off in a new install; written at each change, read when the app starts |
@@ -1014,7 +1014,9 @@ decisions [0108](../decisions/0108-a-selection-is-made-of-items.md) and
 [0109](../decisions/0109-the-cores-grid-holds-the-selection.md); owner, 2026-12-28).
 What selects is built (`gnome-selection-mode`), and marking as triaged, moving to the
 Trash, restoring and deleting for good (`gnome-selection-actions`;
-[gnome-screens.md](gnome-screens.md#selecting)):
+[gnome-screens.md](gnome-screens.md#selecting)), and so are the details of a selection,
+with its tags (`gnome-selection-details`;
+[gnome-screens.md](gnome-screens.md#the-details-of-a-selection)):
 
 - **Toasts** (`toasts.rs`). The window has one `Toasts`, which every toast over it goes
   through (a dialog's own overlay does not). A toast that stays (no timeout) is taken
@@ -1024,6 +1026,16 @@ Trash, restoring and deleting for good (`gnome-selection-actions`;
   (`toasts::undoes`). A delete for good takes down the toast of the last move to the
   Trash, or of its failed Undo. The toast of a file being fetched does not
   stay in this sense (`add_progress`), so that another toast does not take its Cancel.
+- **The details** (`selection_details.rs`) are one widget with two places. At 1000 sp
+  and wider it is the sidebar, at the end, of an `AdwOverlaySplitView` around the
+  content; under that it is the sheet of an `AdwBottomSheet`, not modal, over the
+  content above the action bar, no taller than 45% of it, with the grid given a bottom
+  margin as tall. The window moves it between them at its third breakpoint, keeping the
+  focus and what is typed. It is there while items are being selected, for someone who
+  may edit items, out of the Trash, with the setting on, and the window asks the core
+  for the summary (`summarise_selection`) exactly then. F9 shows and hides it wherever
+  it is offered, in place of the sidebar, and Ctrl+T (`win.selection-tags`) shows it and
+  focuses the tag entry. Its edits are sent by `selection_edits.rs`.
 - **The bar** (`action_bar.rs`) is the content's bottom bar, shown by
   `Content::refresh_selecting` with what `item_states::offered` gives the run, the role,
   whether sensitive items show here and what is known of the items,

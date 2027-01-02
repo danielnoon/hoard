@@ -1117,6 +1117,13 @@ impl Edited {
 - **`Reading` after `Ready`** only when the selection changed: a read for any other
   reason keeps showing the summary it has until the new one answers, so the rows do
   not empty under a person who is editing.
+- **It is read again as often as the library changes**, with no pacing, measured on
+  2027-01-01 on GNOME: 100,000 items and all of them selected, the server in release, the
+  library in memory, the owner's machine in use. While 300 small files were added by
+  another client and the grid caught up, about 30 s, the summary was read about 330
+  times, 66 ms each at the median and 122 ms at most. The import took 11.5 s with the
+  details shown and 11.0 s without them (medians of five runs each, 5% longer), and the
+  window redrew as fast as without them. No pacing is needed (issue 442).
 - **`edit_selected`** is `PATCH /api/items` with the edit's change; `undo_edit` is the
   opposite tag change for the items answered, or `restore` with the values answered.
   They follow the rules of the commands above: in order with every other command,

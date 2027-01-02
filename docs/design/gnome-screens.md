@@ -72,7 +72,7 @@ The library page is an `AdwOverlaySplitView`: the sidebar, and the content, each
 
 ### What changes with width
 
-Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves. M3 adds a third, at 1000 sp, for [the details of a selection](#the-details-of-a-selection) alone (designed, not built).
+Two breakpoints (`AdwBreakpoint` on the window), and nothing else moves. M3 adds a third, at 1000 sp, for [the details of a selection](#the-details-of-a-selection) alone.
 
 | Window | Sidebar | Search | Scope switch | Upload progress |
 |---|---|---|---|---|
@@ -2365,10 +2365,13 @@ Triaged, Move to Trash, Restore and Delete Permanently…; the same in a selecte
 menu and on Delete and Ctrl+M; what follows, Ctrl+Z, the failures and the two cases of
 [More items than have an Undo](#more-items-than-have-an-undo) that these actions have
 (`action_bar.rs`, `selection_actions.rs`, `toasts.rs`, `item_states.rs`). **Built by
-`gnome-sensitive`**: More Actions and [marking sensitive](#marking-sensitive). **Not
-built**: Details, Add to Collection, Remove From
-Collection, Move to Start and End, Combine and Play; F9 does what it does out of the
-mode. [Not confirmed](#not-confirmed) lists what the design leans on without a source.
+`gnome-sensitive`**: More Actions and [marking sensitive](#marking-sensitive). **Built
+by `gnome-selection-details`**: the Details button, F9, Ctrl+T and the
+[tags of the details](#the-details-of-a-selection) (`selection_details.rs`,
+`selection_edits.rs`, `tag_entry.rs`, `window.rs`). **Not built**: the details' fields,
+which wait for `gnome-selection-fields`; Add to Collection, Remove From Collection,
+Move to Start and End, Combine and Play. [Not confirmed](#not-confirmed) lists what the
+design leans on without a source.
 
 The selection is the core's ([core.md](core.md#a-selection)): the grid view's
 `GtkSelectionModel` is the app's own, holds nothing, and answers GTK from the core's
@@ -2661,11 +2664,15 @@ toast drawn elsewhere, with other words.
 
 ([selection-details](mockups/gnome/selection-details.png),
 [selection-details-narrow](mockups/gnome/selection-details-narrow.png)) Designed by
-`design-gnome-selection-edits` on 2026-12-28 and not built
+`design-gnome-selection-edits` on 2026-12-28
 ([interaction.md](interaction.md#edits-over-a-selection), decisions
 [0120](../decisions/0120-a-selection-is-edited-in-a-details-pane-beside-the-grid.md) to
 [0123](../decisions/0123-title-and-description-are-not-edited-over-a-selection.md)).
-For someone who may edit items, in every grid but the Trash's.
+For someone who may edit items, in every grid but the Trash's. **Built by
+`gnome-selection-details`**: the pane and the sheet, the count, the tags, what the pane
+says with nothing selected, while it cannot read and with too many items, and the tags'
+toasts, failures and Undo. **Not built**: the Fields section, the rows' "Mixed" and
+their Save button, and the toasts of a field, which wait for `gnome-selection-fields`.
 
 **The pane.** While items are being selected, the content has an end pane 320 sp
 wide, beside the grid and the action bar (1): an `AdwOverlaySplitView` whose sidebar
@@ -2707,7 +2714,7 @@ the width that is left.
   typed for other items.
 - **With nothing selected** the sections are away and an `AdwStatusPage` in the
   `compact` style says "No Items Selected", "Select items to edit their tags and
-  fields" (8).
+  fields" (8). Until the fields are built it reads "Select items to edit their tags".
 - **When the summary cannot be read,** or a range made by hand could not be
   ([core.md](core.md#a-selection), rule 3): "Couldn't load the details" with "Try
   Again" (`GridModel::retry_summary`), as in the viewer.
@@ -6450,16 +6457,12 @@ desktop.
   window's, not the page's); and a button with a label in the viewer's header beside its
   icon buttons, at 360 px.
 
-- For [the details of a selection](#the-details-of-a-selection), none of which is
-  built or seen: an `AdwOverlaySplitView` with its pane at the end, inside the content
-  of the window's own split view; an `AdwBottomSheet` over a grid with a
-  `GtkActionBar` beneath it, and the grid's bottom margin following the sheet's
-  height; a click on a tile taking the focus from a row of the pane, so that the row
-  can go back before the tile toggles; the apply button of an `AdwEntryRow` given a tooltip of the app's own, and the row
+- For the fields of [the details of a selection](#the-details-of-a-selection), none of
+  which is built or seen: a click on a tile taking the focus from a row of the pane, so
+  that the row can go back before the tile toggles; the apply button of an `AdwEntryRow` given a tooltip of the app's own, and the row
   going back when the focus leaves it without the button pressed; an `AdwComboRow`
   showing "Mixed" as its value
-  without offering it in its list; a dimmed label at the end of an `AdwEntryRow`; and
-  two tag entries in one pane, each with its popover.
+  without offering it in its list; and a dimmed label at the end of an `AdwEntryRow`.
 
 - For [collections](#collections), none of which is built or seen: a button of the
   app's own in an `AdwSidebarSection`'s `suffix` standing as the section's heading,

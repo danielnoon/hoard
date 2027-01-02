@@ -415,8 +415,8 @@ The rules:
   (`xtask/windows-vm/drop-privileges.ps1`). Without that, on 2026-12-28,
   `hoard-server`'s test of a library that cannot be written failed in the machine alone.
 - **It has no Credential Manager over SSH.** On 2027-01-02 `CredReadW` and `CredWriteW`
-  failed there with `ERROR_NO_SUCH_LOGON_SESSION` (1312), so six of the seven tests in
-  `hoard-windows`' `secrets.rs` fail in the machine. CI's `windows` job decides those.
+  failed there with `ERROR_NO_SUCH_LOGON_SESSION` (1312), so every test in
+  `hoard-windows`' `secrets.rs` that reaches it fails in the machine. CI's `windows` job decides those.
 - **Its status** reaches the session as it is from 0 to 254. SSH carries no more, and 255
   is its own, reported as the connection having failed; a status outside that is printed
   in full on the error stream and becomes 1.

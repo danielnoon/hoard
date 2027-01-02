@@ -421,8 +421,9 @@ it yet.
   whose text never holds the secret.
 - Windows compares the names without regard to case. A library's ID is 32 lowercase hex
   characters, which pairing checks, so no two libraries share an entry. An address, which
-  named a library before there were IDs, keeps the case of its path; only a libraries file
-  of version 1 holds such a library, and no Windows app ever wrote one.
+  named a library before there were IDs, keeps the case of its path. Each such library was
+  first kept in a libraries file of version 1, which no Windows app ever wrote; a file of
+  version 2 can go on holding it.
 - A sign-in over the network may have no Credential Manager: over the virtual machine's SSH
   every call failed with `ERROR_NO_SUCH_LOGON_SESSION` (2027-01-02,
   [tooling.md](tooling.md#the-windows-virtual-machine)). The tests therefore run in CI's

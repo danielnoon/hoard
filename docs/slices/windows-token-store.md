@@ -82,17 +82,11 @@ accounted for. The review (Fable) ran on 85512653: no defect of behaviour, of `u
 shown. Dropped: a test of `Debug` in two more tests, which the struct makes trivially true, and tests
 of the reading and removing failures' texts, which cannot be provoked.
 
+The review's four fixes are made: the comment and windows.md on version 1, the entry's bytes and name
+read straight from Windows, `Scratch` telling what it could not remove, and a test of keys that differ
+only in case (eight tests now). They pass clippy and have not run.
+
 ## Next step
 
-The implementer makes these fixes from the review, in `secrets.rs` and windows.md, and commits:
-
-1. The comment on `target` and windows.md's bullet: a library named by its address is one **first kept**
-   in a libraries file of version 1; a file of version 2 can go on holding it.
-2. The test of the entry reads it straight from Windows and compares the blob's bytes (of a secret that
-   is not all ASCII) and `TargetName`. The assertion on `Type` goes: the read was by that type. A user
-   name that is null or empty passes.
-3. `Scratch` says on standard error when an entry could not be removed.
-4. A test that `set("K")` is what `get("k")` reads, which the comment and windows.md rely on.
-
-Then: read the `windows` job. If it passes, windows.md's Open table no longer asks whether the runner has
+Read the `windows` job. If it passes, windows.md's Open table no longer asks whether the runner has
 a Credential Manager, and "Tokens" says that it has; if it fails with 1312, back to the owner.

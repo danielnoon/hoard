@@ -33,9 +33,9 @@ impl CredentialStore {
     ///
     /// Windows compares names without regard to case. The core's keys name a library by its
     /// ID, which pairing takes only as 32 lowercase hex characters, so no two of those are
-    /// one entry. A library kept from before there were IDs is named by its address, whose
-    /// path keeps its case: only a libraries file of version 1 holds one, and that is older
-    /// than the Windows app.
+    /// one entry. A library from before there were IDs is named by its address, whose path
+    /// keeps its case. Each was first kept in a libraries file of version 1, which is older
+    /// than the Windows app; a file of version 2 can go on holding it.
     fn target(&self, key: &str) -> Result<Vec<u16>, SecretStoreError> {
         if key.contains('\0') {
             // Windows would read the name only as far as that.
@@ -158,6 +158,7 @@ fn failed(doing: &str, error: &io::Error) -> SecretStoreError {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use windows_sys::Win32::Security::Credentials::CRED_MAX_CREDENTIAL_BLOB_SIZE;
@@ -186,9 +187,31 @@ mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             for key in self.keys {
-                let _ = self.store.remove((*key).to_owned());
+                if let Err(failure) = self.store.remove((*key).to_owned()) {
+                    // Not with `eprintln!`, which a test that passes does not show.
+                    let name = &self.store.name;
+                    let _ = writeln!(io::stderr(), "{name}/{key} may be left: {failure}");
+                }
             }
         }
+    }
+
+    /// The characters before the NUL that ends them; none at a null pointer.
+    ///
+    /// # Safety
+    ///
+    /// `text` is null, or points at characters that end in a NUL.
+    unsafe fn characters(text: *const u16) -> String {
+        if text.is_null() {
+            return String::new();
+        }
+        // SAFETY: the caller vouches for the characters, which are read no further than the
+        // NUL.
+        let characters = unsafe {
+            let length = (0..).take_while(|&at| *text.add(at) != 0).count();
+            std::slice::from_raw_parts(text, length)
+        };
+        String::from_utf16(characters).unwrap()
     }
 
     /// The text of a failure, in both its forms.
@@ -218,23 +241,38 @@ mod tests {
         let scratch = Scratch::new(&["device-token ab"]);
         let store = &scratch.store;
         store
-            .set("device-token ab".into(), "made up".into())
+            .set("device-token ab".into(), "made up é".into())
             .unwrap();
 
-        let name: Vec<u16> = format!("{}/device-token ab\0", store.name)
-            .encode_utf16()
-            .collect();
+        let name = format!("{}/device-token ab", store.name);
+        let target: Vec<u16> = name.encode_utf16().chain([0]).collect();
         let mut entry = null_mut();
-        // SAFETY: `name` ends in a NUL and outlives the call, and `entry` is a place to
+        // SAFETY: `target` ends in a NUL and outlives the call, and `entry` is a place to
         // write a pointer.
-        check(unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut entry) }).unwrap();
+        check(unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut entry) }).unwrap();
         let entry = Credential(entry);
         // SAFETY: the call succeeded, and nothing frees the credential before `entry` is
         // dropped.
         let held = unsafe { &*entry.0 };
-        assert_eq!(held.Type, CRED_TYPE_GENERIC);
         assert_eq!(held.Persist, CRED_PERSIST_LOCAL_MACHINE);
-        assert!(held.UserName.is_null());
+        // SAFETY: Windows gives a name that ends in a NUL, in the same allocation.
+        assert_eq!(unsafe { characters(held.TargetName) }, name);
+        // SAFETY: as above, or null.
+        assert_eq!(unsafe { characters(held.UserName) }, "");
+        assert!(!held.CredentialBlob.is_null());
+        // SAFETY: the blob is that many bytes, in the same allocation, and not null.
+        let blob = unsafe {
+            std::slice::from_raw_parts(held.CredentialBlob, held.CredentialBlobSize as usize)
+        };
+        assert_eq!(blob, b"made up \xc3\xa9");
+    }
+
+    #[test]
+    fn keys_that_differ_only_in_case_are_one_entry() {
+        let scratch = Scratch::new(&["K"]);
+        let store = &scratch.store;
+        store.set("K".into(), "one".into()).unwrap();
+        assert_eq!(store.get("k".into()), Ok(Some("one".into())));
     }
 
     #[test]

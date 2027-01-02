@@ -349,18 +349,18 @@ Built from `design-gnome-pages`
 [gnome-screens.md](design/gnome-screens.md#pages) and its
 [An item's pages](design/gnome-screens.md#an-items-pages)), approved on 2026-12-28:
 
-- [ ] `page-thumbnails` (medium): the server makes and serves a thumbnail for every
+- [x] `page-thumbnails` (medium): the server makes and serves a thumbnail for every
   page of an item, not the first alone, and holds an item to `hoard_api::ITEM_PAGES`
   pages, answering `too_many_pages` beyond it
   ([server.md](design/server.md#pages)). It makes them, in the background, for the
   items a library already holds.
-- [ ] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
+- [x] `item-of-good-files` (large; after `page-thumbnails`): a new item of several
   files is made of the files that are fine; a refused file is refused by itself, with
   its notice and the page's own state to read
   ([decision 0169](decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
   Large because it changes what the built commit refuses together, in the ingest
   jobs' state.
-- [ ] `add-pages` (large; after `item-of-good-files`): `POST /api/items/{id}/pages`,
+- [x] `add-pages` (large; after `item-of-good-files`): `POST /api/items/{id}/pages`,
   pages added to an item that is ready, pending until each is read, converted and
   thumbnailed, then joining at the item's end
   ([decision 0168](decisions/0168-a-page-joins-its-item-once-it-is-ready.md)). Large

@@ -620,15 +620,137 @@ async fn a_file_with_no_picture_or_sound_and_one_ffprobe_cannot_read_are_refused
     ready_with_thumbnails(&server, &id, &png).await;
 }
 
+/// The state of a page of `id`: its `state`, or the code it is gone with.
+async fn page_state(server: &TestServer, id: &str, page: &Value) -> String {
+    let reply = server.get(&format!("/api/items/{id}/pages/{page}")).await;
+    let said = match reply.status {
+        200 => "state",
+        410 => "code",
+        _ => panic!("{reply:?}"),
+    };
+    reply.json()[said].as_str().unwrap().to_owned()
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn an_item_of_a_picture_and_a_text_file_is_refused_whole() {
+async fn an_item_of_two_pictures_and_a_text_file_is_made_of_the_pictures() {
     let server = TestServer::start().await;
     let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
     let mut events = server.events(None).await;
-    let png = picture(&dir, "page.png", 1);
-    let text = b"The second page is no picture.\n".repeat(20);
-    let committed = commit_pages(&server, &mut events, &[&png, &text], false).await;
-    refused(&server, committed, &[&png, &text]).await;
+    let (first, second) = (picture(&dir, "a.png", 1), picture(&dir, "b.jpg", 1));
+    let text = b"The second file is no picture.\n".repeat(20);
+    let mut uploads = Vec::new();
+    for file in [&first, &text, &second] {
+        uploads.push(upload(&server, file, &[]).await);
+    }
+    let reply = commit_body(&server, json!({"uploads": uploads})).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let id = reply.json()["item"].as_str().unwrap().to_owned();
+    let pages = reply.json()["pages"].as_array().unwrap().clone();
+    assert_eq!(pages.len(), 3);
+
+    // The refusal first, then the item ready without that page.
+    assert_eq!(
+        notices_until(&mut events, &["probe", "thumbnails"]).await,
+        vec![
+            json!({
+                "type": "page_refused", "item": id, "page": pages[1], "reason": "not_media",
+                "device": device,
+            }),
+            json!({
+                "type": "items_changed", "items": [id], "places": ["all", "inbox"],
+                "device": device,
+            }),
+        ]
+    );
+    ready_with_thumbnails(&server, &id, &first).await;
+    ready_with_thumbnails(&server, &id, &second).await;
+    let found = item(&server, &id).await;
+    let kept: Vec<_> = found["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| {
+            let blob = page["versions"][0]["blob"].as_str().unwrap().to_owned();
+            (page["id"].clone(), page["position"].clone(), blob)
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (
+                pages[0].clone(),
+                json!(0),
+                BlobId::of(&first[..]).to_string()
+            ),
+            (
+                pages[2].clone(),
+                json!(1),
+                BlobId::of(&second[..]).to_string()
+            ),
+        ]
+    );
+    let blob = BlobId::of(&text);
+    let rows = server
+        .sql_integer(&format!("SELECT count(*) FROM blobs WHERE id = '{blob}'"))
+        .await;
+    assert_eq!(rows, 0);
+    assert!(server.state().blobs.local_path(&blob).is_none());
+    for size in Size::ALL {
+        assert!(server.state().thumbnails.path(&blob, size).is_none());
+    }
+    assert_eq!(page_state(&server, &id, &pages[0]).await, "joined");
+    assert_eq!(page_state(&server, &id, &pages[1]).await, "not_media");
+    assert_eq!(page_state(&server, &id, &pages[2]).await, "joined");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_of_no_file_that_is_fine_is_refused_whole_and_announced_once() {
+    let server = TestServer::start().await;
+    let mut events = server.events(None).await;
+    let (a, b) = (b"No picture.\n".repeat(20), b"Nor this.\n".repeat(20));
+    let committed = commit_pages(&server, &mut events, &[&a, &b], false).await;
+    let id = committed.0.clone();
+    refused(&server, committed, &[&a, &b]).await;
+    for page in [1, 2] {
+        assert_eq!(page_state(&server, &id, &json!(page)).await, "not_media");
+    }
+    let never = server.get(&format!("/api/items/{id}/pages/3")).await;
+    assert_eq!(never.status, 404, "{never:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_items_fields_and_cover_come_from_its_first_page_that_is_fine() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let jpeg = picture(&dir, "cover.jpg", 1);
+    let text = b"The first file is no media.\n".repeat(20);
+    let song = sound_with_cover(&dir, "a.mp3", "libmp3lame", "cover.jpg", "Song");
+    make_tag(&server, "Test Keyword 1", &[]).await;
+    let photo = sample("photoshop.jpg");
+    for (good, title, tags) in [
+        (&song, "Song", vec![]),
+        (&photo, "", vec!["Test Keyword 1"]),
+    ] {
+        let mut uploads = Vec::new();
+        for file in [&text, good, &jpeg] {
+            uploads.push(upload(&server, file, &[]).await);
+        }
+        let reply = commit_body(&server, json!({"uploads": uploads})).await;
+        assert_eq!(reply.status, 201, "{reply:?}");
+        let id = reply.json()["item"].as_str().unwrap().to_owned();
+        probed(&server).await;
+        let found = item(&server, &id).await;
+        assert_eq!(found["pages"].as_array().unwrap().len(), 2, "{found}");
+        assert_eq!(tag_names(&found), tags);
+        if title.is_empty() {
+            assert!(found["title"].is_string(), "{found}");
+            assert!(found["content_at"].is_i64(), "{found}");
+        } else {
+            assert_eq!(found["title"], title);
+            has_cover(&server, &id, &jpeg, "image/jpeg", "cover.jpg").await;
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -711,7 +833,7 @@ async fn notices_until(events: &mut support::EventStream, kinds: &[&str]) -> Vec
     while !waiting.is_empty() {
         let event = events.data().await;
         match event["type"].as_str().unwrap() {
-            "items_changed" | "item_refused" => notices.push(event),
+            "items_changed" | "item_refused" | "page_refused" => notices.push(event),
             "job" if event["happened"]["state"] == "succeeded" => {
                 if let Some(at) = waiting.iter().position(|kind| event["kind"] == *kind) {
                     waiting.remove(at);
@@ -1621,4 +1743,282 @@ async fn without_ffmpeg_a_sound_with_a_cover_is_ready_without_one() {
     assert_eq!(found["title"], "Song");
     assert!(version(&found)["duration_ms"].is_u64(), "{found}");
     assert_eq!(found["attachments"], json!([]));
+}
+
+/// Uploads each of `files` and adds them to `item` as pages; their IDs.
+async fn add_pages(server: &TestServer, item: &str, files: &[&[u8]]) -> Vec<Value> {
+    let mut uploads = Vec::new();
+    for file in files {
+        uploads.push(upload(server, file, &[]).await);
+    }
+    let path = format!("/api/items/{item}/pages");
+    let body = json!({"uploads": uploads});
+    let reply = server.send(Method::POST, &path, body).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    reply.json()["pages"].as_array().unwrap().clone()
+}
+
+/// Queues a job of `kind` with `payload` that is not due, which keeps what it names waiting.
+async fn hold(server: &TestServer, kind: &str, payload: Value) {
+    queue(server, kind, payload, i64::MAX / 2).await;
+}
+
+/// Runs the job [`hold`] queued.
+async fn let_go(server: &TestServer, kind: &str, payload: Value) {
+    server
+        .sql(
+            "DELETE FROM jobs WHERE run_at = ?1",
+            vec![Sql::Integer(i64::MAX / 2)],
+        )
+        .await;
+    queue(server, kind, payload, 0).await;
+}
+
+async fn queue(server: &TestServer, kind: &str, payload: Value, run_at: i64) {
+    server
+        .sql(
+            "INSERT INTO jobs (kind, payload, run_at, enqueued_at) VALUES (?1, ?2, ?3, 0)",
+            vec![
+                Sql::Text(kind.to_owned()),
+                Sql::Text(payload.to_string()),
+                Sql::Integer(run_at),
+            ],
+        )
+        .await;
+}
+
+/// The ID the next page made gets.
+async fn next_page(server: &TestServer) -> i64 {
+    server
+        .sql_integer("SELECT seq + 1 FROM sqlite_sequence WHERE name = 'pages'")
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn added_pages_are_left_out_until_they_join_in_the_order_given() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
+    make_tag(&server, "Test Keyword 1", &[]).await;
+    let first = picture(&dir, "a.png", 1);
+    let id = commit(&server, &first, None).await;
+    // A photo that says much of itself, and a sound with a cover: neither is told to the item.
+    let photo = sample("photoshop.jpg");
+    picture(&dir, "cover.jpg", 1);
+    let song = sound_with_cover(&dir, "a.mp3", "libmp3lame", "cover.jpg", "Song");
+    server
+        .sql(
+            "UPDATE items SET changed_at = 5, changed_by = NULL",
+            Vec::new(),
+        )
+        .await;
+    let before = item(&server, &id).await;
+
+    let held = json!({"item": id, "added": next_page(&server).await});
+    hold(&server, "thumbnails", held.clone()).await;
+    let mut events = server.events(None).await;
+    let pages = add_pages(&server, &id, &[&photo, &song]).await;
+    // The photo's probe, and all of the sound's.
+    assert_eq!(
+        notices_until(&mut events, &["probe", "probe", "thumbnails"]).await,
+        Vec::<Value>::new()
+    );
+    assert_eq!(item(&server, &id).await, before);
+    let listed = async |path: &str| {
+        let reply = server.get(path).await;
+        assert_eq!(reply.status, 200, "{reply:?}");
+        reply.json()
+    };
+    let grid = listed("/api/places/all/items").await;
+    assert_eq!(grid["items"][0]["page_count"], 1);
+    assert_eq!(listed("/api/search?q=pages:1").await["total"], 1);
+    assert_eq!(listed("/api/search?q=pages:%3E1").await["total"], 0);
+    for page in &pages {
+        assert_eq!(page_state(&server, &id, page).await, "pending");
+    }
+    let file = format!("/api/items/{id}/files/{}", BlobId::of(&song));
+    assert_eq!(server.get(&file).await.status, 200);
+    let thumbnail = server.get(&format!("{file}/thumbnails/256")).await;
+    assert_eq!(thumbnail.status, 200, "{thumbnail:?}");
+
+    let_go(&server, "thumbnails", held).await;
+    // One notice for both. The jobs of this test name no device; the pages do.
+    assert_eq!(
+        notices_until(&mut events, &["thumbnails"]).await,
+        vec![json!({
+            "type": "items_changed", "items": [id], "places": ["all", "inbox"], "device": device,
+        })]
+    );
+    let after = item(&server, &id).await;
+    let ids: Vec<&Value> = after["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| &page["id"])
+        .collect();
+    assert_eq!(ids, [&before["pages"][0]["id"], &pages[0], &pages[1]]);
+    assert_eq!(after["page_count"], 3);
+    assert_eq!(after["pages"][2]["versions"][0]["kind"], "audio");
+    assert!(after["changed_at"].as_i64().unwrap() > 5);
+    assert_eq!(after["changed_by"], 1);
+    for key in [
+        "kind",
+        "title",
+        "description",
+        "artist",
+        "album",
+        "rating",
+        "content_at",
+        "tags",
+        "attachments",
+        "added_at",
+    ] {
+        assert_eq!(after[key], before[key], "{key}");
+    }
+    for page in &pages {
+        assert_eq!(page_state(&server, &id, page).await, "joined");
+    }
+    let grid = listed("/api/places/all/items").await;
+    assert_eq!(grid["items"][0]["page_count"], 3);
+    assert_eq!(listed("/api/search?q=pages:3").await["total"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_added_page_that_is_no_media_goes_alone() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let device = server.get("/api/me").await.json()["device"]["id"].clone();
+    let id = commit(&server, &picture(&dir, "a.png", 1), None).await;
+    let before = item(&server, &id).await;
+    let mut events = server.events(None).await;
+    let text = b"The added file is no picture.\n".repeat(20);
+    let page = add_pages(&server, &id, &[&text]).await.remove(0);
+    assert_eq!(
+        notices_until(&mut events, &["probe"]).await,
+        vec![json!({
+            "type": "page_refused", "item": id, "page": page, "reason": "not_media",
+            "device": device,
+        })]
+    );
+    assert_eq!(item(&server, &id).await, before);
+    assert_eq!(page_state(&server, &id, &page).await, "not_media");
+    assert!(
+        server
+            .state()
+            .blobs
+            .local_path(&BlobId::of(&text))
+            .is_none()
+    );
+    assert_eq!(server.sql_integer("SELECT count(*) FROM blobs").await, 1);
+
+    // One after it joins.
+    let jpeg = picture(&dir, "b.jpg", 1);
+    let pages = add_pages(&server, &id, &[&text, &jpeg]).await;
+    probed(&server).await;
+    let after = item(&server, &id).await;
+    assert_eq!(after["page_count"], 2);
+    assert_eq!(after["pages"][1]["id"], pages[1]);
+    assert_eq!(after["pages"][1]["position"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_processing_item_whose_own_file_is_refused_is_made_of_the_added_page() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let text = b"The item's own file is no media.\n".repeat(20);
+    let id = server
+        .add_item(support::ItemSpec::default().bytes(&text, None).processing())
+        .await
+        .to_string();
+    let own = json!({"item": id});
+    hold(&server, "probe", own.clone()).await;
+    let mut events = server.events(None).await;
+    let png = picture(&dir, "a.png", 1);
+    let page = add_pages(&server, &id, &[&png]).await.remove(0);
+    assert_eq!(
+        notices_until(&mut events, &["probe", "thumbnails"]).await,
+        Vec::<Value>::new()
+    );
+    let waiting = item(&server, &id).await;
+    assert_eq!(waiting["processing"], true);
+    assert_eq!(waiting["page_count"], 1);
+    assert_eq!(page_state(&server, &id, &page).await, "pending");
+
+    let_go(&server, "probe", own).await;
+    let notices = notices_until(&mut events, &["probe"]).await;
+    let types: Vec<&Value> = notices.iter().map(|notice| &notice["type"]).collect();
+    assert_eq!(types, ["page_refused", "items_changed"], "{notices:?}");
+    let found = item(&server, &id).await;
+    assert_eq!(found["processing"], false);
+    assert_eq!(found["page_count"], 1);
+    assert_eq!(found["pages"][0]["id"], page);
+    assert_eq!(found["pages"][0]["position"], 0);
+    ready_with_thumbnails(&server, &id, &png).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_deleted_for_good_takes_its_pending_pages_and_their_files() {
+    let server = TestServer::start().await;
+    let dir = Scratch::new();
+    let id = commit(&server, &picture(&dir, "a.png", 1), None).await;
+    let held = json!({"item": id, "added": next_page(&server).await});
+    hold(&server, "thumbnails", held.clone()).await;
+    let mut events = server.events(None).await;
+    let jpeg = picture(&dir, "b.jpg", 1);
+    let page = add_pages(&server, &id, &[&jpeg]).await.remove(0);
+    notices_until(&mut events, &["probe"]).await;
+    let blob = BlobId::of(&jpeg);
+    assert!(server.state().blobs.local_path(&blob).is_some());
+
+    let path = format!("/api/items/{id}");
+    let reply = server
+        .send(Method::PATCH, &path, json!({"trashed": true}))
+        .await;
+    assert!(matches!(reply.status, 200 | 204), "{reply:?}");
+    assert_eq!(page_state(&server, &id, &page).await, "pending");
+    let reply = server.request(Method::DELETE, &path).await;
+    assert_eq!(reply.status, 204, "{reply:?}");
+    assert!(server.state().blobs.local_path(&blob).is_none());
+    for table in ["pages", "versions", "blobs"] {
+        let left = server
+            .sql_integer(&format!("SELECT count(*) FROM {table}"))
+            .await;
+        assert_eq!(left, 0, "{table}");
+    }
+    let state = server.get(&format!("{path}/pages/{page}")).await;
+    assert_eq!(state.status, 404, "{state:?}");
+    // Its job finds nothing to do.
+    let_go(&server, "thumbnails", held).await;
+    probed(&server).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_ffprobe_an_added_page_is_refused_as_not_convertible() {
+    let server = TestServer::with_programs(Programs {
+        ffprobe: NO_PROGRAM,
+        ..Programs::default()
+    })
+    .await;
+    let dir = Scratch::new();
+    let id = server
+        .add_item(support::ItemSpec::default())
+        .await
+        .to_string();
+    let before = item(&server, &id).await;
+    let mut events = server.events(None).await;
+    let page = add_pages(&server, &id, &[&picture(&dir, "a.png", 1)])
+        .await
+        .remove(0);
+    let refusal = loop {
+        let event = events.data().await;
+        if event["type"] != "job" {
+            break event;
+        }
+    };
+    assert_eq!(
+        (&refusal["type"], &refusal["page"], &refusal["reason"]),
+        (&json!("page_refused"), &page, &json!("not_convertible"))
+    );
+    assert_eq!(item(&server, &id).await, before);
+    assert_eq!(page_state(&server, &id, &page).await, "not_convertible");
 }

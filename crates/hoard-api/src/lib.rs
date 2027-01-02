@@ -448,10 +448,27 @@ pub struct ItemCollection {
 /// One page of an item.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Page {
+    /// Never given to another page. 0 from a server that answered before it was added.
+    #[serde(default)]
+    pub id: i64,
     /// From 0.
     pub position: u32,
     /// The default first, the original last.
     pub versions: Vec<Version>,
+}
+
+/// What became of a page, as `GET /api/items/{id}/pages/{page}` answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PageState {
+    /// Its item is still processing, or it was added to an item that exists and has not
+    /// joined it yet.
+    Pending,
+    /// It is a page of its item, which is ready.
+    Joined,
+    /// A state this build does not know; a newer server sent it. Never sent by a server.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// One file of a page.
@@ -506,6 +523,9 @@ pub struct ItemStateChange {
 
 /// The most items a [`Selection`] names one by one, in `items` or in `except`.
 pub const SELECTION_IDS: usize = 100_000;
+
+/// The most pages an item holds.
+pub const ITEM_PAGES: usize = 1_000;
 
 /// The most bytes of JSON the values a [`FieldEdit`] replaced take in its answer
 /// ([`ItemsChanged::was`]): a change that replaced more answers none, so that whatever it
@@ -1157,9 +1177,9 @@ pub struct ItemTagsChange {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CommitRequest {
-    /// The uploads' IDs, at least one, none twice. Several are the pages of one new item,
-    /// in the order given; one whose bytes already back a page of an item is applied to
-    /// that item instead.
+    /// The uploads' IDs, at least one, none twice, at most 1,000 ([`ITEM_PAGES`], else
+    /// `too_many_pages`). Several are the pages of one new item, in the order given; one
+    /// whose bytes already back a page of an item is applied to that item instead.
     pub uploads: Vec<String>,
     /// Tags to put on the item, by ID or by name or alias, ignoring case. A name no tag
     /// has makes a tag at the root, which also needs `create_tags_and_collections`.
@@ -1200,6 +1220,33 @@ pub struct Committed {
     pub outcome: CommitOutcome,
     /// The item made or found; none for `hidden`.
     pub item: Option<ItemId>,
+    /// For `added` the pages made, in the order of the uploads; for `existing` and
+    /// `restored` the one page that holds the file; none for `hidden`, nor from a server
+    /// that answered before it was added.
+    #[serde(default)]
+    pub pages: Vec<i64>,
+}
+
+/// What `POST /api/items/{id}/pages` adds to an item that exists: finished uploads of the
+/// caller's, as pages at its end.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddPages {
+    /// The uploads' IDs, at least one, none twice, in the order of the pages. With the pages
+    /// the item has, pending ones counted, at most 1,000 ([`ITEM_PAGES`], else
+    /// `too_many_pages`).
+    pub uploads: Vec<String>,
+    /// The IANA name of the zone the client is in, as in [`CommitRequest`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
+}
+
+/// The answer to adding pages.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PagesAdded {
+    /// The pages made, in the order of the uploads, each pending until it joins the item or
+    /// is refused.
+    pub pages: Vec<i64>,
 }
 
 /// What `POST /api/trash/delete` deletes: `of`, the items.
@@ -2331,7 +2378,19 @@ pub enum ServerEvent {
     ItemRefused {
         item: ItemId,
         reason: RefusalReason,
-        /// The device that committed the item, or null when no device did.
+        /// The device that committed the item, or that added the page refused last; null when
+        /// no device did.
+        device: Option<i64>,
+    },
+    /// One page of an item was refused by itself and deleted; the item goes on without it.
+    /// Sent to the streams an `item_refused` of the item would reach; `GET
+    /// /api/items/{id}/pages/{page}` answers 410 with the reason as its code for 30 days.
+    /// An item whose every page is refused is announced by `item_refused` instead.
+    PageRefused {
+        item: ItemId,
+        page: i64,
+        reason: RefusalReason,
+        /// The device that added the file, or null when no device did.
         device: Option<i64>,
     },
     /// A processing item's video or sound is being converted: `done` milliseconds of its
@@ -2339,6 +2398,9 @@ pub enum ServerEvent {
     /// that will be told of it becoming ready.
     Converting {
         item: ItemId,
+        /// The page being converted. 0 from a server that sent it before it was added.
+        #[serde(default)]
+        page: i64,
         /// Milliseconds converted.
         done: u64,
         /// The item's whole length in milliseconds.
@@ -2355,7 +2417,7 @@ pub enum ServerEvent {
     Unknown,
 }
 
-/// Why an item was refused, in an `item_refused` event.
+/// Why an item or a page was refused, in an `item_refused` or a `page_refused` event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RefusalReason {
@@ -2465,15 +2527,17 @@ pub enum ErrorCode {
     RangeNotSatisfiable,
     /// The server is stopping, and does not start what the request asks for.
     Stopping,
-    /// The item was refused: its file is not media Hoard takes.
+    /// The item, or the page, was refused: its file is not media Hoard takes.
     NotMedia,
-    /// The item was refused: the library could not read or convert its file.
+    /// The item, or the page, was refused: the library could not read or convert its file.
     NotConvertible,
     /// The item is not in the Trash, and only an item there can be deleted for good.
     NotTrashed,
     /// The smart collection a selection names has another query by now, so what it holds
     /// is not what was selected.
     ResultChanged,
+    /// An item would have more pages than an item holds ([`ITEM_PAGES`]).
+    TooManyPages,
     /// A code this build does not know; a newer server sent it. Never sent by a server,
     /// and left out of the OpenAPI document.
     #[serde(other, skip_serializing)]
@@ -2717,6 +2781,7 @@ mod tests {
             ErrorCode::NotConvertible,
             ErrorCode::NotTrashed,
             ErrorCode::ResultChanged,
+            ErrorCode::TooManyPages,
         ] {
             let text = serde_json::to_string(&code).unwrap();
             assert_eq!(serde_json::from_str::<ErrorCode>(&text).unwrap(), code);
@@ -2822,10 +2887,17 @@ mod tests {
         let hidden = Committed {
             outcome: CommitOutcome::Hidden,
             item: None,
+            pages: vec![],
         };
         assert_eq!(
             serde_json::to_value(&hidden).unwrap(),
-            json!({"outcome": "hidden", "item": null})
+            json!({"outcome": "hidden", "item": null, "pages": []})
+        );
+        // An older server's answer names no pages.
+        assert_eq!(
+            serde_json::from_value::<Committed>(json!({"outcome": "hidden", "item": null}))
+                .unwrap(),
+            hidden
         );
         let outcome: CommitOutcome = serde_json::from_value(json!("merged")).unwrap();
         assert_eq!(outcome, CommitOutcome::Unknown);
@@ -3417,16 +3489,60 @@ mod tests {
     }
 
     #[test]
-    fn a_conversions_progress_carries_its_item_and_milliseconds() {
+    fn a_pages_refusal_carries_its_item_page_reason_and_device() {
+        let id = ItemId::new_v7(1_000, [0; 10]);
+        let refused = ServerEvent::PageRefused {
+            item: id,
+            page: 7,
+            reason: RefusalReason::NotMedia,
+            device: Some(3),
+        };
+        let json = json!({
+            "type": "page_refused",
+            "item": id.to_string(),
+            "page": 7,
+            "reason": "not_media",
+            "device": 3,
+        });
+        assert_eq!(serde_json::to_value(&refused).unwrap(), json);
+        assert_eq!(
+            serde_json::from_value::<ServerEvent>(json.clone()).unwrap(),
+            refused
+        );
+        assert_eq!(
+            serde_json::from_value::<OlderEvent>(json).unwrap(),
+            OlderEvent::Unknown
+        );
+    }
+
+    #[test]
+    fn a_pages_state_is_tagged_and_an_unknown_one_reads_as_unknown() {
+        for (state, text) in [
+            (PageState::Pending, "pending"),
+            (PageState::Joined, "joined"),
+        ] {
+            let json = json!({"state": text});
+            assert_eq!(serde_json::to_value(state).unwrap(), json);
+            assert_eq!(serde_json::from_value::<PageState>(json).unwrap(), state);
+        }
+        let newer: PageState = serde_json::from_value(json!({"state": "waiting"})).unwrap();
+        assert_eq!(newer, PageState::Unknown);
+        assert!(serde_json::to_string(&PageState::Unknown).is_err());
+    }
+
+    #[test]
+    fn a_conversions_progress_carries_its_item_page_and_milliseconds() {
         let id = ItemId::new_v7(1_000, [0; 10]);
         let converting = ServerEvent::Converting {
             item: id,
+            page: 7,
             done: 1_500,
             total: 60_000,
         };
         let json = json!({
             "type": "converting",
             "item": id.to_string(),
+            "page": 7,
             "done": 1_500,
             "total": 60_000,
         });

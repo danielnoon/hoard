@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use hoard_api::ItemId;
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
+use tokio::task::JoinError;
 
 use crate::blobs::BlobId;
 use crate::events::Notice;
@@ -168,109 +169,163 @@ impl Thumbnails {
     }
 }
 
-/// The job: make the thumbnails of the first page of one item, from its default version,
+/// The job: make the thumbnails of every page of one item, each from its default version,
 /// or from its original when the default version has no picture. Named apart from the
 /// store, which the plan and the design call `Thumbnails` too.
-/// `device` is the one that committed the item, which the notice that it is ready names.
+/// `device` is the one that committed the item or added the page, which the notices name.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MakeThumbnails {
     pub item: ItemId,
     #[serde(default)]
     pub device: Option<i64>,
+    /// The page added to an item that exists, pending, whose thumbnails alone it makes;
+    /// `None` for the item's own pages, the pending ones left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
 }
 
 impl Job for MakeThumbnails {
     const KIND: &'static str = "thumbnails";
     const CONCURRENCY: usize = 2;
 
-    /// The item's announcement is this, once both its jobs have ended, however this one
-    /// ended: the run itself publishes nothing.
-    fn ended(&self, tx: &Transaction<'_>, _: Outcome) -> Result<Option<Notice>, crate::db::Error> {
-        Ok(items::ready::end_job(tx, self.item, self.device)?.map(Notice::Items))
+    /// The item's announcement, or the added page's, is this, however this job ended: the
+    /// run itself publishes nothing.
+    fn ended(&self, tx: &Transaction<'_>, _: Outcome) -> Result<Vec<Notice>, crate::db::Error> {
+        items::ready::settle(tx, self.item, self.device)
     }
 
     async fn run(self, context: Context) -> Result<(), Failure> {
-        let item = self.item;
-        let Some(found) = context
-            .database()
-            .read(move |connection| items::find(connection, item, SEES_ALL))
-            .await?
-        else {
+        let (item, added) = (self.item, self.added);
+        let Some(pages) = pages_of(&context, item, added).await? else {
             // Deleted since: nothing to make.
             return Ok(());
         };
-        // The default version comes first, and an original last.
-        let Some(page) = found.pages.first() else {
-            return Ok(());
-        };
-        let Some(version) = page.versions.first() else {
-            return Ok(());
-        };
-        let original = page
-            .versions
-            .iter()
-            .find(|version| version.original)
-            .map(|version| version.blob);
-        let blob = version.blob;
-        let store = context.thumbnails().clone();
-        if Size::ALL
-            .iter()
-            .all(|size| store.path(&blob, *size).is_some())
-        {
-            return Ok(());
-        }
-        // A purge may have taken the item, and its file, since it was read.
-        let Some(path) = context.blobs().local_path(&blob) else {
-            let failure = Failure::permanent(format!("the blob {blob} is not stored"));
-            return unless_gone(&context, item, failure).await;
-        };
-        let mut decoded = decode::decode(&path, decode::FFMPEG).await;
-        // A conversion that carries no picture, such as an Opus, gets its original's
-        // cover art.
-        if let (Ok(None), Some(original)) = (&decoded, original)
-            && let Some(path) = context.blobs().local_path(&original)
-        {
-            decoded = decode::decode(&path, decode::FFMPEG).await;
-        }
-        let picture = match decoded {
-            Ok(Some(picture)) => picture,
-            Ok(None) => return Ok(()),
-            Err(failure) => return unless_gone(&context, item, failure).await,
-        };
-
-        let stopping = context.clone();
-        tokio::task::spawn_blocking(move || {
-            let prepared = make::Prepared::new(picture).map_err(Failure::permanent)?;
-            for size in Size::ALL {
-                if stopping.is_stopping() {
-                    return Err(Failure::stopped());
-                }
-                let bytes = prepared.encode(size).map_err(Failure::permanent)?;
-                store.write(&blob, size, &bytes).map_err(|error| {
-                    Failure::retry(format!("could not write a thumbnail: {error}"))
-                })?;
+        // The first failure, and whether any page's is worth retrying.
+        let mut first: Option<Failure> = None;
+        let mut retry = false;
+        for page in &pages {
+            if context.is_stopping() {
+                return Err(Failure::stopped());
             }
-            Ok(())
-        })
-        .await
-        .map_err(|error| match error.try_into_panic() {
-            Ok(panic) => std::panic::resume_unwind(panic),
-            Err(_) => Failure::stopped(),
-        })?
+            let Err(failure) = page_thumbnails(&context, page).await else {
+                continue;
+            };
+            if failure.is_stopped() {
+                return Err(failure);
+            }
+            let Err(failure) = unless_gone(&context, item, added, failure).await else {
+                return Ok(());
+            };
+            retry |= !failure.is_permanent();
+            first.get_or_insert(failure);
+        }
+        match first {
+            None => Ok(()),
+            Some(failure) if retry => Err(Failure::retry(failure)),
+            Some(failure) => Err(failure),
+        }
     }
 }
 
-/// `failure`, unless the item is gone: an item purged while its thumbnails were being
-/// made has none to make, which is success.
-async fn unless_gone(context: &Context, item: ItemId, failure: Failure) -> Result<(), Failure> {
-    let state = context
+/// The pages to make thumbnails of: the one `added`, or the item's own. `None` when the page
+/// or the item is gone.
+async fn pages_of(
+    context: &Context,
+    item: ItemId,
+    added: Option<i64>,
+) -> Result<Option<Vec<items::Page>>, Failure> {
+    Ok(context
         .database()
-        .read(move |connection| items::state(connection, item, SEES_ALL))
-        .await?;
-    match state {
-        None => Ok(()),
-        Some(_) => Err(failure),
+        .read(move |connection| match added {
+            Some(page) => Ok(items::find_page(connection, item, page)?.map(|page| vec![page])),
+            None => Ok::<_, crate::db::Error>(
+                items::find(connection, item, SEES_ALL)?.map(|item| item.pages),
+            ),
+        })
+        .await?)
+}
+
+/// Makes the thumbnails of one page that are missing.
+async fn page_thumbnails(context: &Context, page: &items::Page) -> Result<(), Failure> {
+    // The default version comes first, and an original last.
+    let Some(version) = page.versions.first() else {
+        return Ok(());
+    };
+    let original = page
+        .versions
+        .iter()
+        .find(|version| version.original)
+        .map(|version| version.blob);
+    let blob = version.blob;
+    let store = context.thumbnails().clone();
+    if Size::ALL
+        .iter()
+        .all(|size| store.path(&blob, *size).is_some())
+    {
+        return Ok(());
     }
+    // A purge may have taken the item, and its file, since it was read.
+    let Some(path) = context.blobs().local_path(&blob) else {
+        return Err(Failure::permanent(format!("the blob {blob} is not stored")));
+    };
+    let mut decoded = decode::decode(&path, decode::FFMPEG).await;
+    // A conversion that carries no picture, such as an Opus, gets its original's
+    // cover art.
+    if let (Ok(None), Some(original)) = (&decoded, original)
+        && let Some(path) = context.blobs().local_path(&original)
+    {
+        decoded = decode::decode(&path, decode::FFMPEG).await;
+    }
+    let Some(picture) = decoded? else {
+        return Ok(());
+    };
+
+    let stopping = context.clone();
+    tokio::task::spawn_blocking(move || {
+        let prepared = make::Prepared::new(picture).map_err(Failure::permanent)?;
+        for size in Size::ALL {
+            if stopping.is_stopping() {
+                return Err(Failure::stopped());
+            }
+            let bytes = prepared.encode(size).map_err(Failure::permanent)?;
+            store
+                .write(&blob, size, &bytes)
+                .map_err(|error| Failure::retry(format!("could not write a thumbnail: {error}")))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(join_failure)?
+}
+
+/// Why a blocking step of one page did not answer. A panic is that page's failure, worth
+/// retrying, so that the later pages are still made; anything else is the runtime ending.
+fn join_failure(error: JoinError) -> Failure {
+    if error.is_panic() {
+        Failure::retry(format!("making a thumbnail: {error}"))
+    } else {
+        Failure::stopped()
+    }
+}
+
+/// `failure`, unless the item, or the page `added`, is gone: an item purged while its
+/// thumbnails were being made has none to make, which is success.
+async fn unless_gone(
+    context: &Context,
+    item: ItemId,
+    added: Option<i64>,
+    failure: Failure,
+) -> Result<(), Failure> {
+    let there = context
+        .database()
+        .read(move |connection| match added {
+            Some(page) => connection
+                .prepare_cached("SELECT 1 FROM pages WHERE id = ?1 AND item_id = ?2")?
+                .exists((page, item.as_bytes().as_slice())),
+            None => Ok(items::state(connection, item, SEES_ALL)?.is_some()),
+        })
+        .await?;
+    if there { Err(failure) } else { Ok(()) }
 }
 
 #[cfg(test)]
@@ -407,24 +462,26 @@ mod tests {
         assert!(warnings[0].contains("stray.avif"), "{log}");
     }
 
-    /// A library with one item whose only page's blob is not stored, and a job context.
-    async fn item_without_its_file() -> (Scratch, crate::db::Database, ItemId, Context) {
+    /// A library with one item whose pages hold `blobs`, none of them stored, and a job
+    /// context.
+    async fn item_of(blobs: &[BlobId]) -> (Scratch, crate::db::Database, ItemId, Context) {
         let scratch = Scratch::new();
         let database = crate::db::Database::open(&scratch.path().join(crate::db::FILE)).unwrap();
+        let pages = blobs
+            .iter()
+            .map(|&id| items::NewVersion {
+                blob: crate::blobs::Stored { id, size: 12 },
+                file_name: None,
+                media_type: None,
+                kind: hoard_api::Kind::Image,
+            })
+            .collect();
         let item = database
-            .write(|tx| {
+            .write(move |tx| {
                 items::create(
                     tx,
                     &items::NewItem {
-                        pages: vec![items::NewVersion {
-                            blob: crate::blobs::Stored {
-                                id: BlobId::of(b"never stored"),
-                                size: 12,
-                            },
-                            file_name: None,
-                            media_type: None,
-                            kind: hoard_api::Kind::Image,
-                        }],
+                        pages,
                         attachments: vec![],
                     },
                     1,
@@ -441,13 +498,119 @@ mod tests {
         (scratch, database, item, context)
     }
 
+    /// A library with one item whose only page's blob is not stored, and a job context.
+    async fn item_without_its_file() -> (Scratch, crate::db::Database, ItemId, Context) {
+        item_of(&[BlobId::of(b"never stored")]).await
+    }
+
+    /// A PNG of one pixel in the blob store of `context`.
+    async fn stored_picture(context: &Context) -> BlobId {
+        let mut bytes = Vec::new();
+        image::RgbImage::new(1, 1)
+            .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        let mut writer = context.blobs().writer().await.unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut writer, &bytes)
+            .await
+            .unwrap();
+        writer.finish().await.unwrap().id
+    }
+
+    /// A job over two pages: the first's blob not stored, the second's a picture.
+    async fn first_page_missing() -> (Scratch, ItemId, Context, BlobId) {
+        let missing = BlobId::of(b"never stored");
+        let (scratch, database, item, context) = item_of(&[missing]).await;
+        let picture = stored_picture(&context).await;
+        database
+            .write(move |tx| {
+                tx.execute(
+                    "INSERT INTO blobs (id, size) VALUES (?1, 1)",
+                    [picture.to_string()],
+                )?;
+                tx.execute(
+                    "INSERT INTO pages (item_id, position) VALUES (?1, 1)",
+                    [item.as_bytes().as_slice()],
+                )?;
+                tx.execute(
+                    "INSERT INTO versions (page_id, blob_id, is_default, kind, added_at) \
+                     VALUES (?1, ?2, 1, 'image', 1)",
+                    rusqlite::params![tx.last_insert_rowid(), picture.to_string()],
+                )
+            })
+            .await
+            .unwrap();
+        (scratch, item, context, picture)
+    }
+
+    #[tokio::test]
+    async fn a_page_that_fails_does_not_keep_a_later_page_from_its_thumbnails() {
+        let (_scratch, item, context, picture) = first_page_missing().await;
+        let store = context.thumbnails().clone();
+        let failure = MakeThumbnails {
+            item,
+            device: None,
+            added: None,
+        }
+        .run(context)
+        .await
+        .unwrap_err();
+        for size in Size::ALL {
+            assert!(store.path(&picture, size).is_some(), "{size:?}");
+        }
+        assert!(failure.is_permanent(), "{failure}");
+    }
+
+    #[tokio::test]
+    async fn one_failure_worth_retrying_makes_the_job_worth_retrying() {
+        let (scratch, item, context, picture) = first_page_missing().await;
+        // The second page's thumbnail cannot be written.
+        fs::remove_dir(
+            scratch
+                .path()
+                .join("derivatives/thumbnails")
+                .join(&picture.hex()[..2]),
+        )
+        .unwrap();
+        let failure = MakeThumbnails {
+            item,
+            device: None,
+            added: None,
+        }
+        .run(context)
+        .await
+        .unwrap_err();
+        assert!(!failure.is_permanent(), "{failure}");
+        // The first failure's message is the one kept.
+        assert!(failure.to_string().contains("is not stored"), "{failure}");
+    }
+
+    #[tokio::test]
+    async fn a_panic_in_a_blocking_step_is_a_failure_worth_retrying() {
+        let error = tokio::task::spawn_blocking(|| panic!("a broken picture"))
+            .await
+            .unwrap_err();
+        let failure = join_failure(error);
+        assert!(
+            !failure.is_permanent() && !failure.is_stopped(),
+            "{failure}"
+        );
+        assert!(
+            failure.to_string().contains("a broken picture"),
+            "{failure}"
+        );
+    }
+
     #[tokio::test]
     async fn an_item_whose_file_is_not_stored_fails_for_good() {
         let (_scratch, _database, item, context) = item_without_its_file().await;
-        let failure = MakeThumbnails { item, device: None }
-            .run(context)
-            .await
-            .unwrap_err();
+        let failure = MakeThumbnails {
+            item,
+            device: None,
+            added: None,
+        }
+        .run(context)
+        .await
+        .unwrap_err();
         assert!(failure.is_permanent(), "{failure}");
     }
 
@@ -455,7 +618,9 @@ mod tests {
     async fn a_failure_on_an_item_purged_meanwhile_is_success() {
         let (_scratch, database, item, context) = item_without_its_file().await;
         let failure = || Failure::permanent("the blob is not stored");
-        let kept = unless_gone(&context, item, failure()).await.unwrap_err();
+        let kept = unless_gone(&context, item, None, failure())
+            .await
+            .unwrap_err();
         assert!(kept.is_permanent(), "{kept}");
         // Purged under the job.
         database
@@ -467,7 +632,24 @@ mod tests {
             })
             .await
             .unwrap();
-        unless_gone(&context, item, failure()).await.unwrap();
+        unless_gone(&context, item, None, failure()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_failure_on_an_added_page_refused_meanwhile_is_success() {
+        let (_scratch, database, item, context) = item_without_its_file().await;
+        let failure = || Failure::permanent("the blob is not stored");
+        let page = database
+            .read(|connection| connection.query_row("SELECT id FROM pages", [], |row| row.get(0)))
+            .await
+            .unwrap();
+        unless_gone(&context, item, Some(page), failure())
+            .await
+            .unwrap_err();
+        // The item is there, without the page.
+        unless_gone(&context, item, Some(page + 1), failure())
+            .await
+            .unwrap();
     }
 
     #[test]

@@ -6,7 +6,7 @@ mod support;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use hoard_api::{Role, ServerEvent};
+use hoard_api::{ITEM_PAGES, Role, ServerEvent};
 use hoard_server::blobs::BlobId;
 use hoard_server::events::Next;
 use http_body_util::{BodyExt, Full};
@@ -273,6 +273,15 @@ async fn several_uploads_are_the_pages_of_one_item_in_the_order_given() {
     assert_eq!(outcome(&reply), "added");
     assert_ne!(id_of(&reply), old_item);
     let item = owner.item(&id_of(&reply)).await;
+    // The answer names the pages in the order of the uploads.
+    let ids: Vec<&Value> = item["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| &page["id"])
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(reply.json()["pages"], json!(ids));
     let names: Vec<&str> = item["pages"]
         .as_array()
         .unwrap()
@@ -456,6 +465,7 @@ async fn bytes_that_back_a_page_apply_the_commit_to_that_item() {
     assert_eq!(count(&server, "items").await, 1);
     let found = owner.item(&item).await;
     assert_eq!(found["tags"][0]["name"], "Cats");
+    assert_eq!(reply.json()["pages"], json!([found["pages"][0]["id"]]));
     assert_eq!(found["collections"][0]["id"], shelf);
     assert_eq!(owner.head(&upload).await.status, 404);
     assert!(!server.upload_file(&upload).exists());
@@ -485,6 +495,7 @@ async fn a_match_in_the_trash_is_restored() {
     let found = owner.item(&item).await;
     assert_eq!(found["trashed_at"], Value::Null);
     assert_eq!(found["tags"][0]["name"], "Back");
+    assert_eq!(reply.json()["pages"], json!([found["pages"][0]["id"]]));
     assert_eq!(count(&server, "items").await, 1);
 }
 
@@ -551,7 +562,10 @@ async fn bytes_held_only_by_an_item_the_caller_does_not_see_are_reported_hidden(
         .commit(json!({"uploads": [upload], "tags": ["Cats"]}))
         .await;
     assert_eq!(reply.status, 200, "{reply:?}");
-    assert_eq!(reply.json(), json!({"outcome": "hidden", "item": null}));
+    assert_eq!(
+        reply.json(),
+        json!({"outcome": "hidden", "item": null, "pages": []})
+    );
     assert_eq!(count(&server, "items").await, 1);
     assert_eq!(count(&server, "item_tags").await, 0);
     assert_eq!(count(&server, "collection_items").await, 0);
@@ -589,9 +603,10 @@ async fn of_several_holders_an_untrashed_one_comes_first_then_the_oldest() {
     // Another item holding the same bytes as one of its pages.
     let first = owner.upload(&media(b"shared"), &[]).await;
     let other = owner.upload(&media(b"other"), &[]).await;
-    let reply = owner.commit(json!({"uploads": [first, other]})).await;
+    let reply = owner.commit(json!({"uploads": [other, first]})).await;
     assert_eq!(outcome(&reply), "added");
     let newer = id_of(&reply);
+    let holding = reply.json()["pages"][1].clone();
     assert!(older < newer);
 
     let trash = |id: &str, trashed: bool| {
@@ -608,6 +623,7 @@ async fn of_several_holders_an_untrashed_one_comes_first_then_the_oldest() {
     let reply = owner.commit(json!({"uploads": [upload]})).await;
     assert_eq!(outcome(&reply), "existing");
     assert_eq!(id_of(&reply), newer);
+    assert_eq!(reply.json()["pages"], json!([holding]));
 
     trash(&older, false).await;
     let upload = owner.upload(&media(b"shared"), &[]).await;
@@ -722,6 +738,28 @@ async fn a_commit_is_refused_without_consuming_anything() {
         assert_eq!(owner.head(id).await.status, 200, "{id}");
         assert!(server.upload_file(id).exists());
     }
+    assert_eq!(count(&server, "items").await, 0);
+}
+
+#[tokio::test]
+async fn a_commit_of_more_uploads_than_an_item_holds_pages_is_refused() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    // IDs of the right form that name no upload.
+    let uploads: Vec<String> = (0..=ITEM_PAGES).map(|n| format!("{n:032x}")).collect();
+    error(
+        &owner.commit(json!({"uploads": uploads})).await,
+        409,
+        "too_many_pages",
+    );
+    // At the limit the uploads are looked for.
+    error(
+        &owner
+            .commit(json!({"uploads": uploads[..ITEM_PAGES]}))
+            .await,
+        404,
+        "not_found",
+    );
     assert_eq!(count(&server, "items").await, 0);
 }
 
@@ -1451,4 +1489,137 @@ async fn a_commit_that_makes_a_tag_tells_the_tag_tree_changed_and_one_that_does_
     assert_eq!(change(&mut stream).await["type"], "items_changed");
     assert_eq!(change(&mut stream).await["type"], "items_changed");
     stream.quiet_apart_from_jobs(&server).await;
+}
+
+/// Adds the uploads of `body` to `item` as pages.
+async fn add_pages(client: &Client, item: &str, body: Value) -> Reply {
+    let path = format!("/api/items/{item}/pages");
+    client.json(Method::POST, &path, body).await
+}
+
+/// Gives the item of one page, the only one neither in the Trash nor sensitive, pages until
+/// one more fits, the last of them pending.
+async fn fill_but_one(server: &TestServer) {
+    server
+        .sql(
+            "INSERT INTO pages (item_id, position, pending) \
+             WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?1) \
+             SELECT (SELECT id FROM items WHERE trashed_at IS NULL AND NOT sensitive), \
+                    at, at = ?1 FROM n",
+            vec![(ITEM_PAGES as i64 - 2).into()],
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn adding_pages_is_refused_without_consuming_anything() {
+    let server = TestServer::sharing().await;
+    let owner = Client::owner(&server);
+    let viewer = server.pair("Vi", Role::Viewer).await;
+    let viewer = Client::device(&server, &viewer);
+    let nobody = Client::Tcp(server.port(), None);
+    let add = async |spec: support::ItemSpec| server.add_item(spec).await.to_string();
+    let item = add(support::ItemSpec::default()).await;
+    let trashed = add(support::ItemSpec::default().trashed_at(5)).await;
+    // The owner has not opted in to sensitive items.
+    let hidden = add(support::ItemSpec::default().sensitive()).await;
+    let never = hoard_api::ItemId::new_v7(1, [3; 10]).to_string();
+    let upload = owner.upload(&media(b"mine"), &[]).await;
+    let other = owner.upload(&media(b"also mine"), &[]).await;
+    let one = json!({"uploads": [upload]});
+
+    let reply = add_pages(&nobody, &item, one.clone()).await;
+    error(&reply, 401, "unauthenticated");
+    let reply = add_pages(&viewer, &item, one.clone()).await;
+    error(&reply, 403, "forbidden");
+    for (item, status, code) in [
+        (&never, 404, "not_found"),
+        (&hidden, 404, "not_found"),
+        (&trashed, 400, "invalid_request"),
+    ] {
+        error(&add_pages(&owner, item, one.clone()).await, status, code);
+    }
+    let short = owner.begin(10, &[]).await;
+    for (body, status, code) in [
+        (json!({"uploads": []}), 400, "invalid_request"),
+        (json!({"uploads": [upload, upload]}), 400, "invalid_request"),
+        (
+            json!({"uploads": [upload], "tags": ["x"]}),
+            400,
+            "invalid_request",
+        ),
+        (
+            json!({"uploads": [upload], "time_zone": "Mars/Olympus"}),
+            400,
+            "invalid_request",
+        ),
+        (
+            json!({"uploads": [upload, "0".repeat(32)]}),
+            404,
+            "not_found",
+        ),
+        (
+            json!({"uploads": [upload, short]}),
+            409,
+            "upload_incomplete",
+        ),
+    ] {
+        error(&add_pages(&owner, &item, body).await, status, code);
+    }
+
+    fill_but_one(&server).await;
+    let both = json!({"uploads": [upload, other]});
+    let reply = add_pages(&owner, &item, both.clone()).await;
+    error(&reply, 409, "too_many_pages");
+    for id in [&upload, &other, &short] {
+        assert_eq!(owner.head(id).await.status, 200, "{id}");
+        assert!(server.upload_file(id).exists());
+    }
+    let reply = add_pages(&owner, &item, one).await;
+    assert_eq!(reply.status, 201, "{reply:?}");
+    let reply = add_pages(&owner, &item, json!({"uploads": [other]})).await;
+    error(&reply, 409, "too_many_pages");
+    assert_eq!(owner.head(&other).await.status, 200);
+    assert_eq!(owner.head(&upload).await.status, 404);
+}
+
+#[tokio::test]
+async fn of_two_requests_at_once_that_together_add_too_many_pages_one_is_refused() {
+    let server = TestServer::start().await;
+    let owner = Client::owner(&server);
+    let item = server.add_item(support::ItemSpec::default()).await;
+    let item = item.to_string();
+    fill_but_one(&server).await;
+    let uploads = [
+        owner.upload(&media(b"one"), &[]).await,
+        owner.upload(&media(b"other"), &[]).await,
+    ];
+    // Both are held at their claims, past the first look at the item, where one more fits.
+    let mut holds = Vec::new();
+    for upload in &uploads {
+        let id = hoard_server::uploads::UploadId::parse(upload).expect("an upload's id");
+        holds.push(server.state().uploads.claim(&id).await);
+    }
+    let mut waiting = server.state().uploads.claim_waiters();
+    let add = |upload: &String| {
+        let (owner, item, body) = (owner.clone(), item.clone(), json!({"uploads": [upload]}));
+        tokio::spawn(async move { add_pages(&owner, &item, body).await })
+    };
+    let requests = [add(&uploads[0]), add(&uploads[1])];
+    tokio::time::timeout(support::HANG, waiting.wait_for(|waiting| *waiting == 2))
+        .await
+        .expect("both requests wait for their claims")
+        .unwrap();
+    drop(holds);
+
+    let [one, other] = requests;
+    let replies = [one.await.unwrap(), other.await.unwrap()];
+    let refused = usize::from(replies[1].status != 201);
+    assert_eq!(replies[1 - refused].status, 201, "{replies:?}");
+    error(&replies[refused], 409, "too_many_pages");
+    assert_eq!(owner.head(&uploads[refused]).await.status, 200);
+    assert_eq!(owner.head(&uploads[1 - refused]).await.status, 404);
+    let page = &replies[1 - refused].json()["pages"][0];
+    let state = owner.get(&format!("/api/items/{item}/pages/{page}")).await;
+    assert_eq!(state.status, 200, "{state:?}");
 }

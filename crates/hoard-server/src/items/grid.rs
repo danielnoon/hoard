@@ -465,7 +465,8 @@ pub(crate) fn grid_items(
     connection: &Connection,
     rows: Vec<(ItemId, Option<String>, bool, Option<FieldValue>)>,
 ) -> rusqlite::Result<Vec<GridItem>> {
-    let mut count = connection.prepare_cached("SELECT count(*) FROM pages WHERE item_id = ?1")?;
+    let mut count = connection
+        .prepare_cached("SELECT count(*) FROM pages WHERE item_id = ?1 AND pending = 0")?;
     let mut first = connection.prepare_cached(
         "SELECT versions.kind, versions.file_name, versions.duration_ms, versions.blob_id, \
          EXISTS (SELECT 1 FROM versions AS original \

@@ -124,10 +124,12 @@ fn item() -> Item {
         ],
         pages: vec![
             Page {
+                id: 1,
                 position: 0,
                 versions: vec![version("b3:other", false), version("b3:first", true)],
             },
             Page {
+                id: 2,
                 position: 1,
                 versions: vec![version("b3:second", true)],
             },

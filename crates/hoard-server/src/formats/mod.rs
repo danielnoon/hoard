@@ -18,7 +18,7 @@ pub enum Judgement {
     InSet,
     /// Outside the set, and to be converted into it.
     Convertible,
-    /// Not media Hoard takes: its item is refused.
+    /// Not media Hoard takes: its page is refused.
     Neither,
 }
 

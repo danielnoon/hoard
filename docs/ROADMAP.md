@@ -360,7 +360,7 @@ Built from `design-gnome-pages`
   ([decision 0169](decisions/0169-a-new-item-is-made-of-the-files-that-are-fine.md)).
   Large because it changes what the built commit refuses together, in the ingest
   jobs' state.
-- [ ] `add-pages` (large; after `item-of-good-files`): `POST /api/items/{id}/pages`,
+- [x] `add-pages` (large; after `item-of-good-files`): `POST /api/items/{id}/pages`,
   pages added to an item that is ready, pending until each is read, converted and
   thumbnailed, then joining at the item's end
   ([decision 0168](decisions/0168-a-page-joins-its-item-once-it-is-ready.md)). Large

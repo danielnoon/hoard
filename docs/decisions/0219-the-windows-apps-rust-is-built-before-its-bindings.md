@@ -1,4 +1,4 @@
-# 0216: The Windows app's Rust is built before its bindings
+# 0219: The Windows app's Rust is built before its bindings
 
 - Date: 2027-01-02
 - Status: Accepted
@@ -30,7 +30,7 @@ need nothing but `server-on-windows`:
 - `windows-pictures`: `windows-pictures`.
 
 The spikes' track is split in two with it. `spike-windows-bindings` starts at once
-([decision 0215](0215-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)).
+([decision 0218](0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)).
 `spike-windows-grid` starts after it and after `windows-pictures`, and measures the
 decoder that ships, not one of its own.
 

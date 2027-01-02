@@ -797,7 +797,7 @@ screens' design, was approved on 2026-12-24.
   bindings generated on CI's Windows runner and driven from a console program against
   the server. It generates from `uniffi-bindgen-cs`'s unreleased upgrade to the pinned
   UniFFI, at the commit
-  [decision 0215](decisions/0215-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)
+  [decision 0218](decisions/0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)
   names. Its first question is how the core is made from C#
   ([windows.md](design/windows.md#building-the-core-in)).
 - [ ] `spike-windows-grid` (large; after `spike-windows-bindings` and `windows-pictures`):
@@ -818,7 +818,7 @@ The Rust the app needs beside the core is a crate, `hoard-windows`
 ([windows.md](design/windows.md#the-parts)). What it does is built now, as plain Rust
 that CI's `windows` job tests, and needs no C#; what it exports through UniFFI is cut
 with the screens
-([decision 0216](decisions/0216-the-windows-apps-rust-is-built-before-its-bindings.md)).
+([decision 0219](decisions/0219-the-windows-apps-rust-is-built-before-its-bindings.md)).
 The first of these slices to start makes the crate and adds its tests to the `windows`
 job. Each asks the owner about the dependencies it adds.
 

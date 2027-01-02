@@ -64,7 +64,7 @@ author's, for `spike-windows-bindings` to try.
 What `hoard-windows` does is built before that spike reports, as plain Rust that the
 `windows` job tests: the server's supervision with the core's client of the pipe, the
 secret store, and picture decoding (owner, 2027-01-02,
-[decision 0216](../decisions/0216-the-windows-apps-rust-is-built-before-its-bindings.md)).
+[decision 0219](../decisions/0219-the-windows-apps-rust-is-built-before-its-bindings.md)).
 Its functions take and return no UniFFI type. What it exports, and whether it exports at
 all, is laid over them when the spike has answered.
 
@@ -112,7 +112,7 @@ and not touched since 2026-12-10, its tests not yet run by the project.
 - **The two spikes** generate from that pull request at commit
   `87f91dd4dd1a62768233e34a099bd40a35c39aca`, in its author's fork, named by its hash
   (owner, 2027-01-02,
-  [decision 0215](../decisions/0215-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)).
+  [decision 0218](../decisions/0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)).
   What they generate is thrown away with them, and a fault met in the generator is
   reported, not patched. What a spike reports says which generator it used.
 
@@ -394,7 +394,7 @@ decoders are not used for anything Hoard loads: WebP and AVIF depend there on St
 extensions a user can remove and CI's runners lack.
 
 Decoding is built by `windows-pictures`, before the grid spike, which measures it
-([decision 0216](../decisions/0216-the-windows-apps-rust-is-built-before-its-bindings.md)).
+([decision 0219](../decisions/0219-the-windows-apps-rust-is-built-before-its-bindings.md)).
 How pixels reach the interface and what bounds the caches is the spike's.
 
 **Proposed** shape, for the grid spike to measure:

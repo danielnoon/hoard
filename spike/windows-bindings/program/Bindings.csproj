@@ -11,6 +11,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The generated C# of the second crate says HttpClient and means the core's: with this
+         namespace imported for the whole project it is CS0104, an ambiguous reference. -->
+    <Using Remove="System.Net.Http" />
     <None Include="..\native\target\release\hoard_windows_spike.dll" CopyToOutputDirectory="PreserveNewest" Link="hoard_windows_spike.dll" />
   </ItemGroup>
 </Project>

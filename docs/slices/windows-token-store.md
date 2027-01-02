@@ -74,9 +74,25 @@ key only for a library from a libraries file of version 1, which no Windows app 
 Recommended: accept that, as the comment on `CredentialStore::target` and windows.md now
 say. Otherwise: encode the key so that case shows in the entry's name.
 
+The question of two addresses that differ only in the case of their path is settled: accepted as
+documented, since no Windows app wrote such a libraries file (orchestrator, 2027-01-02).
+
+`finish-slice`: 85512653 is pushed and CI is running on it. Scope held against the plan, every file
+accounted for. The review (Fable) ran on 85512653: no defect of behaviour, of `unsafe`, or of a secret
+shown. Dropped: a test of `Debug` in two more tests, which the struct makes trivially true, and tests
+of the reading and removing failures' texts, which cannot be provoked.
+
 ## Next step
 
-The answer to that question; then push, and read the seven `secrets::tests` in the
-`windows` job. If they pass there, take "whether CI's runner has a Credential Manager"
-out of windows.md's Open table and write there what was observed. If the runner has no
-Credential Manager, it goes back to the owner.
+The implementer makes these fixes from the review, in `secrets.rs` and windows.md, and commits:
+
+1. The comment on `target` and windows.md's bullet: a library named by its address is one **first kept**
+   in a libraries file of version 1; a file of version 2 can go on holding it.
+2. The test of the entry reads it straight from Windows and compares the blob's bytes (of a secret that
+   is not all ASCII) and `TargetName`. The assertion on `Type` goes: the read was by that type. A user
+   name that is null or empty passes.
+3. `Scratch` says on standard error when an entry could not be removed.
+4. A test that `set("K")` is what `get("k")` reads, which the comment and windows.md rely on.
+
+Then: read the `windows` job. If it passes, windows.md's Open table no longer asks whether the runner has
+a Credential Manager, and "Tokens" says that it has; if it fails with 1312, back to the owner.

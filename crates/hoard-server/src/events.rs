@@ -93,7 +93,7 @@ pub struct ItemsChange {
 pub struct Refusal {
     pub item: ItemId,
     pub reason: RefusalReason,
-    /// The device that committed the item.
+    /// The device that committed the item, or that added the page refused last.
     pub device: Option<i64>,
     /// Whether the item was sensitive: its notice goes only to those who see sensitive
     /// items, as its ready notice would have.

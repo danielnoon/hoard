@@ -2378,7 +2378,8 @@ pub enum ServerEvent {
     ItemRefused {
         item: ItemId,
         reason: RefusalReason,
-        /// The device that committed the item, or null when no device did.
+        /// The device that committed the item, or that added the page refused last; null when
+        /// no device did.
         device: Option<i64>,
     },
     /// One page of an item was refused by itself and deleted; the item goes on without it.

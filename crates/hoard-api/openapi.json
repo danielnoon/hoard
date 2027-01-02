@@ -6691,7 +6691,7 @@
                   "null"
                 ],
                 "format": "int64",
-                "description": "The device that committed the item, or null when no device did."
+                "description": "The device that committed the item, or that added the page refused last; null when\nno device did."
               },
               "item": {
                 "$ref": "#/components/schemas/ItemId"

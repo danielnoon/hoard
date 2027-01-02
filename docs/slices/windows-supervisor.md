@@ -136,9 +136,32 @@ which is not evidence: CI's `windows` job is still to show them.
 
 `finish-slice`: pushed as 3e30d6c4, run 53270169762 pending; scope held against the plan, every
 file accounted for (dependencies.md's users of windows-sys is the one addition, kept); decision
-0220 written; the review (Fable) is running on 3e30d6c4. For "Not verified": no console window
+0220 written; the review (Fable) ran on 3e30d6c4 and found no defect of behaviour; what it found is under Next step. Dropped: the reader thread that stays while a child of the server's holds standard error open, which is bounded by that child (a comment says so); the killed-app test's scratch folder after a failure. For "Not verified": no console window
 shows; the five-minute deadline and the upgrade's pause on Windows.
 
 ## Next step
 
-The review's findings and the run's result.
+The implementer makes these fixes from the review, all in `crates/hoard-windows` and its part of
+windows.md, and commits:
+
+1. `LAST_LINES` and `KILLED` become values `start_with` is given (a small `Limits`), `start` giving
+   the present ones. The tests of a server that writes and exits, and of the kill at the deadline,
+   give limits far longer than `HANG`, so that a stalled runner cannot fail them.
+2. `a_child_that_holds_standard_error_open…`: the fake writes its 40 lines and waits for a file the
+   test makes once it has seen line 40; only then it exits. The last line with no newline moves to
+   the test of a server that writes and exits, where the pipe's end is waited for.
+3. `a_dropped_library_stops_its_server` asserts that the server ended with status 0, so that a kill
+   at the 15-second deadline cannot pass for it.
+4. A test waits for `Starting { shown: true }`, which only a timer brings.
+5. An answer that comes while the library is not starting (quitting, or a server being stopped) leaves
+   no client: the client is kept only if the state is `Ready` once `CoreMade` is handled, and is set
+   before the listener hears of Ready. With a test, through the internal channel.
+6. Tests that `Message::CoreFailed` and the answer deadline set `problem()` and could not start.
+7. `another_program` returns at once when its variable is not set.
+8. `LibraryListener`'s comment: a listener must not panic either, since that ends the supervising
+   thread and with it the server.
+9. A comment where the reader thread may outlive the server.
+10. windows.md's table of differences: on GNOME each line is passed on to the app's own standard error;
+    a Windows app has none, and the lines are only kept.
+
+Then: push, and read the run.

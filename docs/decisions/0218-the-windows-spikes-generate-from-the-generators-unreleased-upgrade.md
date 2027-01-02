@@ -43,7 +43,9 @@ generators support.
 - The commit is fetched from a fork. A branch can be pushed over, so the spike names
   the hash and not the branch; if the hash is gone, the spike comes back to the owner.
 - The generator is built and run in CI's `windows` job and in the Windows virtual
-  machine, as a build tool. Nothing it makes enters a package.
+  machine, as a build tool installed outside the workspace: a git dependency would
+  fail cargo-deny and the Flatpak's check. Nothing it makes enters a package, and the
+  job's step that generates leaves `main` with each spike's programs.
 - Hoard still maintains no generator code: a spike that meets a fault in the generator
   reports it and does not patch it.
 - The first slice that builds the app still waits for a release. If none has come when

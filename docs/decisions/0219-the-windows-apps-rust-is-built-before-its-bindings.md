@@ -45,10 +45,11 @@ What still waits, and on what:
 ## Consequences
 
 - Three Windows tracks can start the day this merges, and a fourth when
-  `windows-pictures` has merged.
+  `spike-windows-bindings` and `windows-pictures` have merged.
 - If `spike-windows-bindings` finds that the HTTP traits must be implemented in C#, the
-  crate's Rust stays and the way the core is made changes. The slices keep their
-  functions free of UniFFI's types so that either answer is an export laid over them.
+  crate's Rust stays and the way the core is made changes. Until then the
+  crate carries no UniFFI attribute and no dependency on `uniffi`, so that either
+  answer is an export laid over it.
 - The two tracks meet in the new crate's manifest; the one that merges second merges
   `main` in, as the roadmap says of every pair of tracks.
 - `windows-token-store` implements the core's `SecretStore` as it stands. What

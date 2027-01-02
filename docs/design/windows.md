@@ -57,7 +57,7 @@ card are judged on the real machine.
 
 ## The parts
 
-**Proposed**, all of this section: the owner chose C# with WinUI 3, and that pictures
+**Proposed**, all of this section but its second paragraph: the owner chose C# with WinUI 3, and that pictures
 are decoded in Rust; where the line between C# and Rust falls otherwise is the
 author's, for `spike-windows-bindings` to try.
 
@@ -65,13 +65,15 @@ What `hoard-windows` does is built before that spike reports, as plain Rust that
 `windows` job tests: the server's supervision with the core's client of the pipe, the
 secret store, and picture decoding (owner, 2027-01-02,
 [decision 0219](../decisions/0219-the-windows-apps-rust-is-built-before-its-bindings.md)).
-Its functions take and return no UniFFI type. What it exports, and whether it exports at
-all, is laid over them when the spike has answered.
+Until the spike has answered, the crate carries no UniFFI attribute and does not depend
+on `uniffi`. What it exports, and whether it exports at all, is laid over it then. It
+builds on Linux too, where the `check` job builds the whole workspace, empty there if
+need be, as `hoard-pipe` is.
 
 | Part | Language | Holds |
 |---|---|---|
 | The app, in `windows/` | C#, XAML | Windows, pages, controls, navigation, the tray icon, the player, the settings; the core's listeners; the manifest and the package |
-| `hoard-windows`, a crate | Rust | What the app needs that is not interface: making the core with its HTTP client, the bundled server's supervision, picture decoding, the secret store. Exports its surface through UniFFI, beside `hoard-core`'s |
+| `hoard-windows`, a crate | Rust | What the app needs that is not interface: making the core with its HTTP client, the bundled server's supervision, picture decoding, the secret store. Proposed to export its surface through UniFFI, beside `hoard-core`'s |
 | `hoard-core` | Rust | As for every client: the API client and the view-models |
 | `hoard-server.exe`, with `ffmpeg.exe` and `ffprobe.exe` | Rust; bundled | The library, as a child process |
 
@@ -109,12 +111,17 @@ and not touched since 2026-12-10, its tests not yet run by the project.
 - **Code that ships** is generated only by a release of the generator that supports the
   pinned UniFFI, and the pin moves only to a version both generators support
   ([decision 0088](../decisions/0088-uniffi-upgrades-wait-for-both-generators.md)).
-- **The two spikes** generate from that pull request at commit
+- **`spike-windows-bindings` and `spike-windows-grid`** generate from that pull request at commit
   `87f91dd4dd1a62768233e34a099bd40a35c39aca`, in its author's fork, named by its hash
   (owner, 2027-01-02,
   [decision 0218](../decisions/0218-the-windows-spikes-generate-from-the-generators-unreleased-upgrade.md)).
-  What they generate is thrown away with them, and a fault met in the generator is
-  reported, not patched. What a spike reports says which generator it used.
+  The generator is installed from that commit outside the workspace, as
+  `cargo install --git` with `--rev` does, and is never a dependency of a crate:
+  `Cargo.lock` holds crates.io packages only, which cargo-deny and the Flatpak's check
+  both require ([tooling.md](tooling.md#ci)). What they generate is thrown away with
+  them, and so is the `windows` job's step that generates: each spike's pull request
+  removes it with its programs. A fault met in the generator is reported, not patched.
+  What a spike reports says which generator it used.
 
 - The generator needs .NET 8 or later and unsafe blocks, and uses `LibraryImport`.
 - Async functions become `Task`s; a listener is a C# class implementing the generated
@@ -123,7 +130,7 @@ and not touched since 2026-12-10, its tests not yet run by the project.
 - The core owns its runtime, as everywhere. A listener is called on a core thread and
   hands the state to the interface's thread through the window's `DispatcherQueue`.
 - How a release of the generator is pinned and run (a tool crate, as
-  `hoard-uniffi-bindgen` is, or its released binary) is the spike's.
+  `hoard-uniffi-bindgen` is, or its released binary) is the first app slice's.
 
 **Spike `spike-windows-bindings`**: generate C# in the Windows job and, from a console
 program, make a core, connect to a server and follow a grid's listener. In order, it
@@ -553,9 +560,9 @@ change can affect it
 | `server-on-windows` | `hoard-pipe`'s, `hoard-server`'s, `hoard-api`'s and `hoard-query`'s tests on Windows; cargo-deny judges the Windows target |
 | `core-on-windows` | `hoard-core`'s tests too |
 | `spike-windows-package` | A C# window built with MSBuild, the pinned ffmpeg checked for what the server names, and the package, uploaded as an artifact |
-| `windows-supervisor`, `windows-token-store`, `windows-pictures` | `hoard-windows`' tests, from the first of them; dav1d built for MSVC, from the last |
-| `spike-windows-bindings` | The bindings generated, and a C# program that uses them |
-| The first app slice | The app in the spike's place |
+| `windows-supervisor`, `windows-token-store`, `windows-pictures` | `hoard-windows`' tests, from whichever comes first; dav1d built for MSVC, from `windows-pictures` |
+| `spike-windows-bindings`, `spike-windows-grid` | On the spike's branch only: the bindings generated, and a C# program that uses them |
+| The first app slice | The bindings generated by a release of the generator, and the app |
 
 `hoard-gnome`, `hoard-dev` and `xtask` are not built on Windows: the first needs GTK,
 and all three have Unix-only code.

@@ -169,7 +169,13 @@ every check passes, 12 runs of 12, and `cargo fmt --check` and clippy pass on th
   it, `HttpClientImpl`, has.
 - A client of the core's handed to C# needs a wrapper that polls it on a tokio runtime.
 
+Reviewed on the extra-large model, 2027-01-02: its findings on the documents are fixed
+(`Record` commits); what it found weak in the program (an `i32` and a `TimeSpan` only passed
+in, the order of listeners judged by one number, a check past its limit left running) is
+dropped, since the program is deleted and the documents claim no more than it shows. Issues
+#475 and #476 filed.
+
 ## Next step
 
-Push, and read the workflow's run. Once it passes, `cargo xtask windows-vm reset` takes the
-SDK and the generator out of the virtual machine, which is off; then step 8.
+Read the workflow's run 53270742572 on 858d758c, remove `spike/` and the workflow, reset the
+Windows virtual machine, and close the slice.

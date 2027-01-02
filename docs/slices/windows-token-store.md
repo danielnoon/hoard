@@ -61,8 +61,22 @@ Each but the last is shown by a named test in CI's `windows` job, on the pushed 
 
 Approved by the owner, 2027-01-02.
 
-Nothing is built yet.
+Steps 1 to 3 are built (2027-01-02). `secrets.rs` and its seven tests pass clippy for
+`x86_64-pc-windows-gnu`, with `--lib` and with `--tests`. In the virtual machine the one
+test that calls no Credential Manager passes; the other six fail with
+`ERROR_NO_SUCH_LOGON_SESSION`, as step 2 foresaw (written in tooling.md). No test has yet
+shown the store to work: CI's runner decides.
+
+A question is open, for step 1's comment on case. Library IDs are checked to be 32
+lowercase hex characters (`is_library_id` in `hoard-core`'s `pairing.rs`), but addresses
+are **not** wholly in lower case: `normalize` there keeps the path's case. An address is a
+key only for a library from a libraries file of version 1, which no Windows app ever wrote.
+Recommended: accept that, as the comment on `CredentialStore::target` and windows.md now
+say. Otherwise: encode the key so that case shows in the entry's name.
 
 ## Next step
 
-Step 1 of the plan.
+The answer to that question; then push, and read the seven `secrets::tests` in the
+`windows` job. If they pass there, take "whether CI's runner has a Credential Manager"
+out of windows.md's Open table and write there what was observed. If the runner has no
+Credential Manager, it goes back to the owner.

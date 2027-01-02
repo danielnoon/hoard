@@ -68,8 +68,8 @@ secret store, and picture decoding (owner, 2027-01-02,
 Until the spike has answered, the crate carries no UniFFI attribute and does not depend
 on `uniffi`. What it exports, and whether it exports at all, is laid over it then. It
 builds on Linux too, where the `check` job builds the whole workspace, and is empty there,
-as `hoard-pipe` is. The supervision is built
-([below](#starting-and-watching-the-server)).
+as `hoard-pipe` is. The supervision ([below](#starting-and-watching-the-server)) and
+the secret store ([Tokens](#tokens)) are built.
 
 | Part | Language | Holds |
 |---|---|---|
@@ -409,8 +409,24 @@ default reads Windows' certificate store.
 Windows Credential Manager, one generic credential per paired library, kept on that PC
 only (owner's choice, 2026-12-23,
 [decision 0089](../decisions/0089-windows-device-tokens-are-kept-in-credential-manager.md)).
-It implements the core's `SecretStore`.
+`CredentialStore` in `hoard-windows` (`src/secrets.rs`) implements the core's
+`SecretStore` so, calling Windows through `windows-sys` (owner, 2027-01-02, over the
+keyring crates; [dependencies.md](dependencies.md#windows)). Nothing makes the core with
+it yet.
 
+- The entry is named `Hoard/` and the core's key, `Hoard/device-token <library's ID>`.
+  It holds the secret's UTF-8 bytes and no user name.
+- Windows refuses a secret longer than 2,560 bytes, and what was there stays. That, a key
+  that holds a NUL and an entry that is not UTF-8 are each `SecretStoreError::Failed`,
+  whose text never holds the secret.
+- Windows compares the names without regard to case. A library's ID is 32 lowercase hex
+  characters, which pairing checks, so no two libraries share an entry. An address, which
+  named a library before there were IDs, keeps the case of its path; only a libraries file
+  of version 1 holds such a library, and no Windows app ever wrote one.
+- A sign-in over the network may have no Credential Manager: over the virtual machine's SSH
+  every call failed with `ERROR_NO_SUCH_LOGON_SESSION` (2027-01-02,
+  [tooling.md](tooling.md#the-windows-virtual-machine)). The tests therefore run in CI's
+  `windows` job, under names of their own, never the app's.
 - The persistence is local. The Rust keyring store for Windows defaults to one that
   roams in a domain profile, and `PasswordVault` roams with the Microsoft account: a
   device token must do neither.
@@ -419,8 +435,6 @@ It implements the core's `SecretStore`.
 - Any program running as the same Windows user can read it. Nothing on Windows keeps a
   desktop app's secret from the user's other programs, and the design does not pretend
   to.
-
-Which crate or call writes it is asked by `windows-token-store`, which builds it.
 
 ## Images
 
@@ -636,6 +650,6 @@ the GNOME app follows alongside Android's, in M4.
 | Whether a library should outlive its app | Issue #322 |
 | Whether the app is kept able to run outside the Store's package | The owner, after the trial submission |
 | The lowest Windows 11 release; Native AOT | The first slice that builds the app |
-| The tray icon's library, the credential store's crate, the smoke test's library | Asked of the owner by the slice that adds each |
+| The tray icon's library, the smoke test's library | Asked of the owner by the slice that adds each |
 | Private audience or public by link; the publisher's name | The owner, at the first Store submission |
 | What the grid looks like once its spike reports | [windows-screens.md](windows-screens.md#what-the-spikes-may-change), after `spike-windows-grid` |

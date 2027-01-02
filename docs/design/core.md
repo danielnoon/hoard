@@ -3306,8 +3306,8 @@ impl MovingModel {                  // HoardCore::moving(), of the bundled libra
   `KeystoreSecretStore`, over the Keystore ([android.md](android.md#platform-pieces)).
   The GNOME app of M2 shows only its bundled library, which needs no token; its store
   comes in M3, with pairing with another library (issue #72), and is libsecret
-  ([gnome.md](gnome.md#tokens), designed). The Windows app's will be
-  Windows Credential Manager ([windows.md](windows.md#tokens)).
+  ([gnome.md](gnome.md#tokens), designed). The Windows app's is
+  `CredentialStore` in `hoard-windows`, over Windows Credential Manager ([windows.md](windows.md#tokens)).
 - **A per-device store** for what is kept between uses and is not secret (the place
   last shown, the order chosen per place, recent searches, the list of paired
   libraries) is a directory the platform supplies

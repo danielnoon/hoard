@@ -1,6 +1,6 @@
 [package]
 name = "hoard-windows"
-description = "What the Windows app needs that is not interface: the bundled server's supervision. Empty on other systems."
+description = "What the Windows app needs that is not interface: the bundled server's supervision, the secret store. Empty on other systems."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,11 @@ hoard-api.workspace = true
 hoard-core = { path = "../hoard-core", features = ["reqwest", "local-pipe"] }
 hoard-pipe.workspace = true
 hoard-supervisor.workspace = true
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+    "Win32_System_Threading",
+] }
 
 [target.'cfg(windows)'.dev-dependencies]
 hoard-core = { path = "../hoard-core", features = ["reqwest", "local-pipe", "http-testing"] }

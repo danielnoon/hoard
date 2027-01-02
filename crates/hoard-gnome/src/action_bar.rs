@@ -13,11 +13,13 @@ use crate::search::Width;
 use crate::selection_actions::StateChangeAsked;
 use crate::strings;
 
-/// What the bar shows: how many items are selected, and which actions are offered.
+/// What the bar shows: how many items are selected, which actions are offered, and for
+/// someone the details are offered to, whether they are on.
 #[derive(Clone, Copy, Debug)]
 pub struct Shown {
     pub count: u64,
     pub offered: StateActions,
+    pub details: Option<bool>,
 }
 
 pub struct ActionBar {
@@ -26,6 +28,8 @@ pub struct ActionBar {
     trash: gtk::Button,
     restore: gtk::Button,
     delete: gtk::Button,
+    /// Details, which shows and hides the details of the selection.
+    details: gtk::ToggleButton,
     /// More Actions, whose menu holds the marks of sensitivity.
     more: gtk::MenuButton,
     /// The marks the menu was made for.
@@ -36,8 +40,12 @@ pub struct ActionBar {
 const GROUP: &str = "bar";
 
 impl ActionBar {
-    /// The bar, not revealed; `on_action` is called by its buttons.
-    pub fn new(on_action: impl Fn(StateChangeAsked) + 'static) -> ActionBar {
+    /// The bar, not revealed; `on_action` is called by its buttons, and `on_details` by
+    /// Details.
+    pub fn new(
+        on_action: impl Fn(StateChangeAsked) + 'static,
+        on_details: impl Fn() + 'static,
+    ) -> ActionBar {
         let bar = gtk::ActionBar::builder().revealed(false).build();
         let on_action = Rc::new(on_action);
         let more = gtk::MenuButton::builder()
@@ -71,10 +79,17 @@ impl ActionBar {
         restore.set_label(strings::restore());
         delete.set_label(strings::delete_permanently());
         delete.add_css_class("destructive-action");
+        let details = gtk::ToggleButton::builder()
+            .tooltip_text(strings::details_of_selection_tooltip())
+            .visible(false)
+            .build();
+        // Clicked, not toggled: what the button shows is set from the setting.
+        details.connect_clicked(move |_| on_details());
         bar.pack_start(&triage);
         bar.pack_start(&restore);
         // Packed first at the end, so that it is the very last.
         bar.pack_end(&more);
+        bar.pack_end(&details);
         bar.pack_end(&delete);
         bar.pack_end(&trash);
         let bar = ActionBar {
@@ -83,6 +98,7 @@ impl ActionBar {
             trash,
             restore,
             delete,
+            details,
             more,
             marks: Cell::default(),
         };
@@ -113,11 +129,28 @@ impl ActionBar {
                 button.set_tooltip_text(None);
             }
         }
+        const ICON: &str = "sidebar-show-right-symbolic";
+        if width == Width::Narrow {
+            self.details.set_icon_name(ICON);
+        } else {
+            let content = adw::ButtonContent::builder()
+                .icon_name(ICON)
+                .label(strings::details())
+                .build();
+            self.details.set_child(Some(&content));
+        }
     }
 
     /// Reveals the bar with `shown`, or hides it while nothing is being selected.
     pub fn show(&self, shown: Option<Shown>) {
-        if let Some(Shown { count, offered }) = shown {
+        if let Some(Shown {
+            count,
+            offered,
+            details,
+        }) = shown
+        {
+            self.details.set_visible(details.is_some());
+            self.details.set_active(details == Some(true));
             for (button, there) in [
                 (&self.triage, offered.triage),
                 (&self.trash, offered.trash),

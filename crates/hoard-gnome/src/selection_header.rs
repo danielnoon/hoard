@@ -78,6 +78,11 @@ impl SelectionHeader {
         }
     }
 
+    /// Whether the window controls at the end are the header's.
+    pub fn set_show_end_title_buttons(&self, shown: bool) {
+        self.bar.set_show_end_title_buttons(shown);
+    }
+
     /// Shows the header with `count` items selected, or hides it with none being.
     pub fn show(&self, count: Option<u64>) {
         if let Some(count) = count {

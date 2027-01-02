@@ -325,6 +325,7 @@ impl App {
             ("app.shortcuts", &["<Control>question"]),
             ("win.main-menu", &["F10"]),
             ("win.toggle-sidebar", &["F9"]),
+            ("win.selection-tags", &["<Control>t"]),
             ("win.close", &["<Control>w"]),
             ("win.reload", &["F5", "<Control>r"]),
             ("win.add-files", &["<Control>o"]),
@@ -453,6 +454,17 @@ impl App {
                 }
             }
         };
+        let selection_details = self.settings.borrow().selection_details();
+        let on_selection_details = {
+            let app = Rc::downgrade(self);
+            move |on| {
+                if let Some(app) = app.upgrade()
+                    && let Err(error) = app.settings.borrow_mut().set_selection_details(on)
+                {
+                    eprintln!("hoard-gnome: could not keep the settings: {error}");
+                }
+            }
+        };
         let viewer_repeat = self.settings.borrow().playback_repeat();
         let on_viewer_repeat = {
             let app = Rc::downgrade(self);
@@ -475,6 +487,8 @@ impl App {
             on_tile_size,
             viewer_details,
             on_viewer_details,
+            selection_details,
+            on_selection_details,
             viewer_repeat,
             on_viewer_repeat,
             self.scroll_wheel.clone(),

@@ -3356,3 +3356,86 @@ text = "The Trash holds only sensitive items, which are hidden"
 [empty_the_trash_hidden]
 note = "GNOME dialog before the Trash is emptied, a second sentence when it holds items hidden from this admin"
 text = "This includes sensitive items, which are hidden."
+
+# The details of a selection (GNOME; docs/design/gnome-screens.md, The details of a
+# selection).
+
+[selection_count]
+note = "GNOME the details of a selection, the dimmed line at the top: how many items are selected"
+args = { count = "number" }
+one = "{count} item selected"
+other = "{count} items selected"
+
+[remove_a_tag]
+note = "GNOME the details of a selection, the placeholder of the entry that takes a tag off every selected item"
+text = "Remove a tag"
+
+[no_items_selected]
+note = "GNOME the details of a selection, a status page's title while nothing is selected"
+text = "No items selected"
+label = true
+
+[no_items_selected_body]
+note = "GNOME the details of a selection, under \"No Items Selected\""
+text = "Select items to edit their tags"
+
+[too_many_items_selected]
+note = "GNOME the details of a selection, a status page's title when more items are picked by hand than one change can take"
+text = "Too many items selected"
+label = true
+
+[too_many_items_selected_body]
+note = "GNOME the details of a selection, under \"Too Many Items Selected\"; the number is the library's limit"
+args = { limit = "number" }
+text = "Use Select All, or select fewer than {limit}"
+
+[details_of_selection_tooltip]
+note = "GNOME action bar, the tooltip of the button that shows and hides the details of the selection, with its key"
+text = "Details (F9)"
+label = true
+
+[tag_added_to_items]
+note = "GNOME toast after a tag was added to the selected items: the tag's name, and how many items the library changed"
+args = { tag = "text", count = "number" }
+one = "“{tag}” added to {count} item"
+other = "“{tag}” added to {count} items"
+
+[tag_removed_from_items]
+note = "GNOME toast after a tag was removed from the selected items: the tag's name, and how many items the library changed"
+args = { tag = "text", count = "number" }
+one = "“{tag}” removed from {count} item"
+other = "“{tag}” removed from {count} items"
+
+[add_tag_to_items_question]
+note = "GNOME dialog's heading before a tag is added to more items than can be undone"
+args = { tag = "text", count = "number" }
+one = "Add “{tag}” to {count} item?"
+other = "Add “{tag}” to {count} items?"
+label = true
+
+[remove_tag_from_items_question]
+note = "GNOME dialog's heading before a tag is removed from more items than can be undone"
+args = { tag = "text", count = "number" }
+one = "Remove “{tag}” from {count} item?"
+other = "Remove “{tag}” from {count} items?"
+label = true
+
+[could_not_add_tag_to_selected]
+note = "GNOME toast: adding a tag to the selected items did not work. The name is the tag's"
+args = { tag = "text" }
+text = "Couldn't add “{tag}” to the selected items"
+
+[could_not_remove_tag_from_selected]
+note = "GNOME toast: removing a tag from the selected items did not work. The name is the tag's"
+args = { tag = "text" }
+text = "Couldn't remove “{tag}” from the selected items"
+
+[shortcut_selection_details]
+note = "GNOME Keyboard Shortcuts dialog, what F9 does while items are being selected"
+text = "Details of the selection"
+label = true
+
+[shortcut_selection_tags]
+note = "GNOME Keyboard Shortcuts dialog, what Ctrl+T does while items are being selected"
+text = "Add tags to the selection"
+label = true

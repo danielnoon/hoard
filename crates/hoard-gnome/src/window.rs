@@ -44,6 +44,8 @@ use crate::progress_widgets::Progress;
 use crate::search::{self, TextChange, Width};
 use crate::search_suggestions::{Completion, SearchSuggestions};
 use crate::selection_actions::{SelectionActions, StateChangeAsked};
+use crate::selection_details::{self, PaneEvents, SelectionDetails};
+use crate::selection_edits::{SelectionEdits, TagEdit};
 use crate::selection_header::SelectionHeader;
 use crate::settings::WindowSize;
 use crate::sidebar::{self, Place, Sidebar};
@@ -158,6 +160,12 @@ type LibraryActions = Box<dyn Fn(bool, bool)>;
 /// The class of the window's toasts while the action bar is revealed.
 const OVER_ACTION_BAR: &str = "hoard-over-action-bar";
 
+/// The width under which the details of a selection are a sheet over the grid.
+const DETAILS_SHEET: &str = "max-width: 1000sp";
+
+/// The most of the content's height the sheet of a selection's details takes.
+const DETAILS_SHARE: f64 = 0.45;
+
 /// The content beside the sidebar: the page of the library's state, or the grid of the
 /// place shown.
 struct Content {
@@ -186,6 +194,29 @@ struct Content {
     selection_actions: RefCell<Option<Rc<SelectionActions>>>,
     /// The bar under the grid while items are being selected, once the window is made.
     action_bar: OnceCell<ActionBar>,
+    /// The details of the selection, once the core is made.
+    details: OnceCell<Rc<SelectionDetails>>,
+    /// The edits of the selection's tags, once the core is made.
+    selection_edits: RefCell<Option<Rc<SelectionEdits>>>,
+    /// Where the details are beside the grid, and where they are a sheet over it; one of
+    /// the two has the pane at a time.
+    details_split: OnceCell<adw::OverlaySplitView>,
+    details_sheet: OnceCell<adw::BottomSheet>,
+    /// Draws nothing: its size is that of what the sheet lies over.
+    details_ruler: OnceCell<gtk::DrawingArea>,
+    /// Whether the window is narrow enough for the sheet.
+    details_narrow: Cell<bool>,
+    /// Whether the details are left shown while items are being selected.
+    details_on: Cell<bool>,
+    /// Called with each change of that, to keep it.
+    on_details: Box<dyn Fn(bool)>,
+    /// Whether the details are there now.
+    details_shown: Cell<bool>,
+    /// Set while the app opens or closes the sheet, which is not the person's doing.
+    details_placing: Cell<bool>,
+    /// F9, and Ctrl+T.
+    sidebar_key: OnceCell<(gio::SimpleAction, adw::OverlaySplitView)>,
+    tags_key: gio::SimpleAction,
     /// The window's toasts, once the window is made.
     toasts: OnceCell<Rc<Toasts>>,
     /// Whether the key being pressed repeats.
@@ -1081,6 +1112,7 @@ impl Content {
         if let Some(set) = &*self.window_actions.borrow() {
             set(library, self.selecting.get());
         }
+        self.sidebar_keys();
     }
 
     /// Shows whether items are being selected in the grid shown: the header of selecting
@@ -1118,6 +1150,7 @@ impl Content {
         self.show_action_bar(page.as_ref(), selection.as_ref());
         self.header.set_visible(!selecting);
         self.search_bar.set_visible(!selecting);
+        self.refresh_details(page.as_ref());
         if !changed {
             return;
         }
@@ -1142,10 +1175,245 @@ impl Content {
             ActionsShown {
                 count: if unnamed { 0 } else { selection.count },
                 offered: page.offered(selection.sensitive),
+                details: selection_details::offered(true, self.abilities.get().edit, page.run())
+                    .then(|| self.details_on.get()),
             }
         });
         bar.show(shown);
         self.keep_toast_clear();
+    }
+
+    /// Whether there are details of the selection in the grid shown to show.
+    fn details_offered(&self) -> bool {
+        self.grid.borrow().as_ref().is_some_and(|page| {
+            let selecting = page.selection().is_some();
+            selection_details::offered(selecting, self.abilities.get().edit, page.run())
+        })
+    }
+
+    /// Has the details be there or not, as the mode, the role, the place and the setting
+    /// say, and shows what the selection is. The core reads what the items have in common
+    /// exactly while they are there.
+    fn refresh_details(&self, page: Option<&Rc<GridPage>>) {
+        let Some(pane) = self.details.get() else {
+            return;
+        };
+        let shows = page.is_some_and(|page| {
+            let selecting = page.selection().is_some();
+            selection_details::shows(
+                selecting,
+                self.abilities.get().edit,
+                page.run(),
+                self.details_on.get(),
+            )
+        });
+        if let Some(page) = page {
+            page.model().summarise_selection(shows);
+            if shows && let Some(selection) = page.selection() {
+                pane.show(&selection);
+            }
+        }
+        let gone = !shows && pane.has_focus();
+        if self.details_shown.replace(shows) != shows {
+            if !shows {
+                pane.close_suggestions();
+            }
+            self.place_details();
+        }
+        if gone && let Some(page) = page {
+            page.focus();
+        }
+        self.sidebar_keys();
+    }
+
+    /// Puts the details beside the grid or in the sheet over it, and the window controls
+    /// in the header that is at the window's end.
+    fn place_details(&self) {
+        let (Some(pane), Some(split), Some(sheet)) = (
+            self.details.get(),
+            self.details_split.get(),
+            self.details_sheet.get(),
+        ) else {
+            return;
+        };
+        let shown = self.details_shown.get();
+        let narrow = self.details_narrow.get();
+        let beside = shown && !narrow;
+        // The sheet would take the focus from the grid, whose keys go on.
+        let focus = (pane.widget().root()).and_then(|root| root.focus());
+        self.details_placing.set(true);
+        split.set_show_sidebar(beside);
+        sheet.set_open(shown && narrow);
+        self.details_placing.set(false);
+        if let Some(focus) = focus.filter(|focus| !focus.is_ancestor(pane.widget())) {
+            focus.grab_focus();
+        }
+        self.header.set_show_end_title_buttons(!beside);
+        if let Some(header) = self.selection_header.get() {
+            header.set_show_end_title_buttons(!beside);
+        }
+        pane.header().set_show_end_title_buttons(beside);
+        // The sheet has no header.
+        pane.header().set_visible(!narrow);
+        self.size_details_sheet();
+        self.fit_grid();
+    }
+
+    /// The window became narrow or wide for the details: they move between the pane and
+    /// the sheet, with what is typed in them.
+    fn set_details_narrow(&self, narrow: bool) {
+        if self.details_narrow.replace(narrow) == narrow {
+            return;
+        }
+        let (Some(pane), Some(split), Some(sheet)) = (
+            self.details.get(),
+            self.details_split.get(),
+            self.details_sheet.get(),
+        ) else {
+            return;
+        };
+        let focus = (pane.widget().root())
+            .and_then(|root| root.focus())
+            .filter(|focus| focus.is_ancestor(pane.widget()));
+        pane.close_suggestions();
+        self.details_placing.set(true);
+        if narrow {
+            split.set_sidebar(None::<&gtk::Widget>);
+            sheet.set_sheet(Some(pane.widget()));
+        } else {
+            sheet.set_sheet(None::<&gtk::Widget>);
+            split.set_sidebar(Some(pane.widget()));
+        }
+        self.details_placing.set(false);
+        self.place_details();
+        if let Some(focus) = focus {
+            // Once the widget has its new place.
+            glib::idle_add_local_once(move || {
+                focus.grab_focus();
+            });
+        }
+    }
+
+    /// Limits the sheet to its share of the content's height.
+    fn size_details_sheet(&self) {
+        if let (Some(pane), Some(ruler)) = (self.details.get(), self.details_ruler.get()) {
+            pane.set_max_height(
+                self.details_narrow
+                    .get()
+                    .then(|| (f64::from(ruler.height()) * DETAILS_SHARE) as i32),
+            );
+        }
+    }
+
+    /// Makes room for the sheet under the grid, which a bottom sheet lies over, so that
+    /// its last rows scroll clear of it.
+    fn fit_grid(&self) {
+        let Some(sheet) = self.details_sheet.get() else {
+            return;
+        };
+        let under = self.details_narrow.get() && self.details_shown.get();
+        self.stack
+            .set_margin_bottom(if under { sheet.sheet_height() } else { 0 });
+    }
+
+    /// Keeps whether the details are shown while items are being selected.
+    fn set_details_on(&self, on: bool) {
+        if self.details_on.replace(on) != on {
+            (self.on_details)(on);
+        }
+        self.refresh_selecting();
+    }
+
+    /// Has F9 and Ctrl+T be on as they have something to do: F9 for the details while
+    /// those can show, and else for the sidebar while it is over the content.
+    fn sidebar_keys(&self) {
+        let library = self.viewer.borrow().is_none();
+        let offered = self.details_offered();
+        if let Some((toggle, split)) = self.sidebar_key.get() {
+            toggle.set_enabled(library && (offered || split.is_collapsed()));
+        }
+        self.tags_key.set_enabled(library && offered);
+    }
+
+    /// Edits the tags of what is selected in the grid shown.
+    fn edit_selection(&self, edit: TagEdit) {
+        let edits = self.selection_edits.borrow().clone();
+        let page = self.grid.borrow().clone();
+        if let (Some(edits), Some(page)) = (edits, page) {
+            edits.edit(edit, page.model());
+        }
+    }
+
+    /// Makes the details of the selection, which need the core to suggest tags.
+    fn make_details(self: &Rc<Self>, editor: Arc<QueryEditor>) {
+        let events = PaneEvents {
+            add: Box::new({
+                let content = Rc::downgrade(self);
+                move |tag, name, suggested| {
+                    if let Some(content) = content.upgrade() {
+                        content.edit_selection(TagEdit::Add {
+                            tag,
+                            name,
+                            suggested,
+                        });
+                    }
+                }
+            }),
+            remove: Box::new({
+                let content = Rc::downgrade(self);
+                move |id, name| {
+                    if let Some(content) = content.upgrade() {
+                        content.edit_selection(TagEdit::Remove { id, name });
+                    }
+                }
+            }),
+            retry: Box::new({
+                let content = Rc::downgrade(self);
+                move || {
+                    if let Some(content) = content.upgrade() {
+                        let page = content.grid.borrow().clone();
+                        if let Some(page) = page {
+                            page.model().retry_summary();
+                        }
+                    }
+                }
+            }),
+            go_to: Box::new({
+                let content = Rc::downgrade(self);
+                move |place, name, path| {
+                    if let Some(content) = content.upgrade() {
+                        content.go_to(Location::new(place, Some(name), path));
+                    }
+                }
+            }),
+        };
+        let pane = SelectionDetails::new(events, editor, self.abilities.get().make_tags);
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed({
+            let content = Rc::downgrade(self);
+            move |_, key, _, _| Content::escape(&content, key)
+        });
+        pane.widget().add_controller(keys);
+        let pane = self.details.get_or_init(|| pane);
+        if self.details_narrow.get() {
+            if let Some(sheet) = self.details_sheet.get() {
+                sheet.set_sheet(Some(pane.widget()));
+            }
+        } else if let Some(split) = self.details_split.get() {
+            split.set_sidebar(Some(pane.widget()));
+        }
+        self.place_details();
+    }
+
+    /// Escape leaves the mode, wherever nothing nearer took it.
+    fn escape(content: &std::rc::Weak<Content>, key: gtk::gdk::Key) -> glib::Propagation {
+        match content.upgrade() {
+            Some(content) if key == gtk::gdk::Key::Escape && content.selecting.get() => {
+                content.stop_selecting();
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        }
     }
 
     /// Keeps a toast above the action bar while the bar is on the screen: revealed, and
@@ -1846,6 +2114,8 @@ impl Window {
         on_tile_size: impl Fn(TileSize) + 'static,
         viewer_details: bool,
         on_viewer_details: impl Fn(bool) + 'static,
+        selection_details: bool,
+        on_selection_details: impl Fn(bool) + 'static,
         viewer_repeat: bool,
         on_viewer_repeat: impl Fn(bool) + 'static,
         scroll_wheel: Rc<Cell<ScrollWheel>>,
@@ -2003,7 +2273,21 @@ impl Window {
         content_view.add_top_bar(&content_header);
         content_view.add_top_bar(&search_bar);
         content_view.add_top_bar(&banner);
-        content_view.set_content(Some(&stack));
+        // The sheet of a selection's details lies over what is under the top bars, above
+        // the action bar.
+        let details_sheet = adw::BottomSheet::builder()
+            .modal(false)
+            .show_drag_handle(true)
+            .content(&stack)
+            .build();
+        let details_ruler = gtk::DrawingArea::builder()
+            .can_target(false)
+            .can_focus(false)
+            .build();
+        let under = gtk::Overlay::new();
+        under.set_child(Some(&details_sheet));
+        under.add_overlay(&details_ruler);
+        content_view.set_content(Some(&under));
 
         let content = Rc::new(Content {
             stack,
@@ -2035,6 +2319,18 @@ impl Window {
             selections_on_the_way: RefCell::default(),
             selection_actions: RefCell::new(None),
             action_bar: OnceCell::new(),
+            details: OnceCell::new(),
+            selection_edits: RefCell::new(None),
+            details_split: OnceCell::new(),
+            details_sheet: OnceCell::new(),
+            details_ruler: OnceCell::new(),
+            details_narrow: Cell::new(false),
+            details_on: Cell::new(selection_details),
+            on_details: Box::new(on_selection_details),
+            details_shown: Cell::new(false),
+            details_placing: Cell::new(false),
+            sidebar_key: OnceCell::new(),
+            tags_key: gio::SimpleAction::new("selection-tags", None),
             toasts: OnceCell::new(),
             repeats: Rc::default(),
             grid: RefCell::new(None),
@@ -2116,9 +2412,21 @@ impl Window {
         view_options.set_size(tile_size);
         content.refresh_view_options(false);
 
-        let split = adw::OverlaySplitView::builder()
+        // The details of a selection, beside the content where the window is wide enough.
+        let details_split = adw::OverlaySplitView::builder()
+            .sidebar_position(gtk::PackType::End)
+            .collapsed(false)
+            .show_sidebar(false)
+            .min_sidebar_width(320.0)
+            .max_sidebar_width(320.0)
+            .enable_show_gesture(false)
+            .enable_hide_gesture(false)
             .content(&content_view)
             .build();
+        let split = adw::OverlaySplitView::builder()
+            .content(&details_split)
+            .build();
+        let stack_of_content: &gtk::Widget = content.stack.upcast_ref();
         // The header of selecting, in the content header's place while items are being
         // selected.
         let selection_header = SelectionHeader::new(
@@ -2145,29 +2453,69 @@ impl Window {
         );
         content_view.add_top_bar(selection_header.widget());
         content.selection_header.get_or_init(|| selection_header);
-        let action_bar = ActionBar::new({
-            let content = Rc::downgrade(&content);
-            move |asked| {
-                if let Some(content) = content.upgrade() {
-                    content.act_on_selection(asked);
+        let action_bar = ActionBar::new(
+            {
+                let content = Rc::downgrade(&content);
+                move |asked| {
+                    if let Some(content) = content.upgrade() {
+                        content.act_on_selection(asked);
+                    }
                 }
-            }
-        });
+            },
+            {
+                let content = Rc::downgrade(&content);
+                move || {
+                    if let Some(content) = content.upgrade() {
+                        content.set_details_on(!content.details_on.get());
+                    }
+                }
+            },
+        );
         content_view.add_bottom_bar(action_bar.widget());
         content.action_bar.get_or_init(|| action_bar);
-        // Escape, where nothing in the content took it for itself: an open menu, say.
-        let escape = gtk::EventControllerKey::new();
-        escape.connect_key_pressed({
+        // Escape, where nothing in the content took it for itself: an open menu, say. Under
+        // the sheet too, which would close itself of it.
+        for under_escape in [content_view.upcast_ref::<gtk::Widget>(), stack_of_content] {
+            let escape = gtk::EventControllerKey::new();
+            escape.connect_key_pressed({
+                let content = Rc::downgrade(&content);
+                move |_, key, _, _| Content::escape(&content, key)
+            });
+            under_escape.add_controller(escape);
+        }
+        // The sheet dragged down, or the window's size changed under it.
+        details_sheet.connect_open_notify({
             let content = Rc::downgrade(&content);
-            move |_, key, _, _| match content.upgrade() {
-                Some(content) if key == gtk::gdk::Key::Escape && content.selecting.get() => {
-                    content.stop_selecting();
-                    glib::Propagation::Stop
+            move |sheet| {
+                if let Some(content) = content.upgrade()
+                    && !content.details_placing.get()
+                    && content.details_narrow.get()
+                    && content.details_shown.get()
+                    && !sheet.is_open()
+                {
+                    content.set_details_on(false);
                 }
-                _ => glib::Propagation::Proceed,
             }
         });
-        content_view.add_controller(escape);
+        details_sheet.connect_sheet_height_notify({
+            let content = Rc::downgrade(&content);
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.fit_grid();
+                }
+            }
+        });
+        details_ruler.connect_resize({
+            let content = Rc::downgrade(&content);
+            move |_, _, _| {
+                if let Some(content) = content.upgrade() {
+                    content.size_details_sheet();
+                }
+            }
+        });
+        content.details_split.get_or_init(|| details_split);
+        content.details_sheet.get_or_init(|| details_sheet);
+        content.details_ruler.get_or_init(|| details_ruler);
         let sidebar = Sidebar::new(menu, {
             let (content, split) = (Rc::downgrade(&content), split.clone());
             move |place, chosen| {
@@ -2264,6 +2612,12 @@ impl Window {
         sidebar.widget().add_bottom_bar(progress.foot());
         *content.progress.borrow_mut() = Some(progress.clone());
 
+        // Under 1000 sp the details of a selection are a sheet. It sets nothing else, and
+        // is added first: one breakpoint applies at a time, the last that matches.
+        let details_sheet_width = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse(DETAILS_SHEET)
+                .expect("the breakpoint condition parses"),
+        );
         // Under 700 sp the sidebar slides over the content, from a button in the header.
         let breakpoint = adw::Breakpoint::new(
             adw::BreakpointCondition::parse(NARROW).expect("the breakpoint condition parses"),
@@ -2291,6 +2645,7 @@ impl Window {
                     return;
                 };
                 let current = window.current_breakpoint();
+                content.set_details_narrow(current.is_some());
                 content.set_width(if current.as_ref() == Some(&narrowest) {
                     Width::Narrow
                 } else if current.as_ref() == Some(&medium) {
@@ -2300,6 +2655,7 @@ impl Window {
                 });
             }
         });
+        window.add_breakpoint(details_sheet_width);
         window.add_breakpoint(breakpoint);
         window.add_breakpoint(narrowest);
 
@@ -2536,24 +2892,57 @@ impl Window {
             }
         });
 
-        // F9 flips the sidebar, only while it is over the content.
+        // F9 shows and hides the details of the selection while they can show, and else
+        // flips the sidebar, only while it is over the content.
         let toggle = gio::SimpleAction::new("toggle-sidebar", None);
         toggle.set_enabled(split.is_collapsed());
         toggle.connect_activate({
             let split = split.clone();
-            move |_, _| split.set_show_sidebar(!split.shows_sidebar())
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                if content.details_offered() {
+                    content.set_details_on(!content.details_on.get());
+                } else {
+                    split.set_show_sidebar(!split.shows_sidebar());
+                }
+            }
         });
         split.connect_collapsed_notify({
-            let toggle = toggle.clone();
             let content = Rc::downgrade(&content);
-            move |split| {
-                let library = content
-                    .upgrade()
-                    .is_none_or(|content| content.viewer.borrow().is_none());
-                toggle.set_enabled(library && split.is_collapsed());
+            move |_| {
+                if let Some(content) = content.upgrade() {
+                    content.sidebar_keys();
+                }
             }
         });
         window.add_action(&toggle);
+        content
+            .sidebar_key
+            .get_or_init(|| (toggle.clone(), split.clone()));
+        // Ctrl+T: the tag entry of the details, which are shown first.
+        content.tags_key.set_enabled(false);
+        content.tags_key.connect_activate({
+            let content = Rc::downgrade(&content);
+            move |_, _| {
+                let Some(content) = content.upgrade() else {
+                    return;
+                };
+                content.set_details_on(true);
+                // Once the pane has its place.
+                let content = Rc::downgrade(&content);
+                glib::idle_add_local_once(move || {
+                    if let Some(content) = content.upgrade()
+                        && let Some(pane) = content.details.get()
+                    {
+                        pane.focus_tags();
+                    }
+                });
+            }
+        });
+        window.add_action(&content.tags_key);
 
         // F10: the main menu, from the sidebar's button, which is shown first when the
         // sidebar is over the content.
@@ -2779,9 +3168,7 @@ impl Window {
                 .into_iter()
                 .filter_map(action)
                 .collect();
-            let (toggle, split) = (toggle.clone(), split.clone());
             *content.window_actions.borrow_mut() = Some(Box::new(move |library, selecting| {
-                toggle.set_enabled(library && split.is_collapsed());
                 for action in &kept {
                     action.set_enabled(library);
                 }
@@ -2889,7 +3276,33 @@ impl Window {
                 }
             }),
         ));
+        let may_make = {
+            let content = Rc::downgrade(&self.content);
+            move || {
+                content
+                    .upgrade()
+                    .is_some_and(|content| content.abilities.get().make_tags)
+            }
+        };
+        let on_chip = {
+            let content = Rc::downgrade(&self.content);
+            Box::new(move |version, id, hidden| {
+                if let Some(content) = content.upgrade()
+                    && let Some(pane) = content.details.get()
+                {
+                    pane.set_chip_hidden(version, id, hidden);
+                }
+            })
+        };
+        *self.content.selection_edits.borrow_mut() = Some(SelectionEdits::new(
+            core.shell(),
+            states.clone(),
+            may_make,
+            on_chip,
+        ));
         *self.content.states.borrow_mut() = Some(states);
+        self.content
+            .make_details(core.query_editor(TextUnits::Chars));
         *self.content.editing.borrow_mut() =
             Some((core.query_editor(TextUnits::Chars), self.toasts.clone()));
         *self.content.maker.borrow_mut() = Some((core.clone(), loader));
@@ -2984,6 +3397,9 @@ impl Window {
         let shows = item_states::shows_sensitive(state);
         self.content.shows_sensitive.set(shows);
         self.content.emptying.set(state.emptying);
+        if let Some(pane) = self.content.details.get() {
+            pane.set_may_make(state.abilities.make_tags);
+        }
         let states = self.content.states.borrow().clone();
         if let Some(states) = states {
             states.emptying_changed(state.emptying, state.abilities);

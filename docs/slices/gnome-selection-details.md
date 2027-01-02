@@ -123,6 +123,9 @@ Everything is in `crates/hoard-gnome`; the core has what this needs (`summarise_
 
 Approved by the owner, 2027-01-01. The orchestrator shows the owner the development copy before the slice is closed.
 
+Steps 1 to 8 are written, with their tests (`cargo test -p hoard-gnome` and clippy pass). Departure: no "pointer gesture
+under way" input to the visibility function, since the mode begins only as the pointer is released (to be seen in step 10).
+
 ## Next step
 
-Step 1.
+Steps 10 (seeing it), 9 (#442) and 11 (documents).

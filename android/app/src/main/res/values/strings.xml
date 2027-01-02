@@ -1514,4 +1514,49 @@
     <string name="trash_holds_hidden">The Trash holds only sensitive items, which are hidden</string>
     <!-- GNOME dialog before the Trash is emptied, a second sentence when it holds items hidden from this admin -->
     <string name="empty_the_trash_hidden">This includes sensitive items, which are hidden.</string>
+    <!-- GNOME the details of a selection, the dimmed line at the top: how many items are selected -->
+    <plurals name="selection_count">
+        <item quantity="one">%1$d item selected</item>
+        <item quantity="other">%1$d items selected</item>
+    </plurals>
+    <!-- GNOME the details of a selection, the placeholder of the entry that takes a tag off every selected item -->
+    <string name="remove_a_tag">Remove a tag</string>
+    <!-- GNOME the details of a selection, a status page's title while nothing is selected -->
+    <string name="no_items_selected">No items selected</string>
+    <!-- GNOME the details of a selection, under "No Items Selected" -->
+    <string name="no_items_selected_body">Select items to edit their tags</string>
+    <!-- GNOME the details of a selection, a status page's title when more items are picked by hand than one change can take -->
+    <string name="too_many_items_selected">Too many items selected</string>
+    <!-- GNOME the details of a selection, under "Too Many Items Selected"; the number is the library's limit -->
+    <string name="too_many_items_selected_body">Use Select All, or select fewer than %1$d</string>
+    <!-- GNOME action bar, the tooltip of the button that shows and hides the details of the selection, with its key -->
+    <string name="details_of_selection_tooltip">Details (F9)</string>
+    <!-- GNOME toast after a tag was added to the selected items: the tag's name, and how many items the library changed -->
+    <plurals name="tag_added_to_items">
+        <item quantity="one">“%1$s” added to %2$d item</item>
+        <item quantity="other">“%1$s” added to %2$d items</item>
+    </plurals>
+    <!-- GNOME toast after a tag was removed from the selected items: the tag's name, and how many items the library changed -->
+    <plurals name="tag_removed_from_items">
+        <item quantity="one">“%1$s” removed from %2$d item</item>
+        <item quantity="other">“%1$s” removed from %2$d items</item>
+    </plurals>
+    <!-- GNOME dialog's heading before a tag is added to more items than can be undone -->
+    <plurals name="add_tag_to_items_question">
+        <item quantity="one">Add “%1$s” to %2$d item?</item>
+        <item quantity="other">Add “%1$s” to %2$d items?</item>
+    </plurals>
+    <!-- GNOME dialog's heading before a tag is removed from more items than can be undone -->
+    <plurals name="remove_tag_from_items_question">
+        <item quantity="one">Remove “%1$s” from %2$d item?</item>
+        <item quantity="other">Remove “%1$s” from %2$d items?</item>
+    </plurals>
+    <!-- GNOME toast: adding a tag to the selected items did not work. The name is the tag's -->
+    <string name="could_not_add_tag_to_selected">Couldn\'t add “%1$s” to the selected items</string>
+    <!-- GNOME toast: removing a tag from the selected items did not work. The name is the tag's -->
+    <string name="could_not_remove_tag_from_selected">Couldn\'t remove “%1$s” from the selected items</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what F9 does while items are being selected -->
+    <string name="shortcut_selection_details">Details of the selection</string>
+    <!-- GNOME Keyboard Shortcuts dialog, what Ctrl+T does while items are being selected -->
+    <string name="shortcut_selection_tags">Add tags to the selection</string>
 </resources>

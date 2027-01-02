@@ -111,7 +111,7 @@ pub fn shortcuts(edit: bool, triage: bool, delete: bool, select: bool) -> adw::S
     }
     let dialog = adw::ShortcutsDialog::new();
     dialog.add(library);
-    let selection = selection_keys(select);
+    let selection = selection_keys(select, edit);
     if !selection.is_empty() {
         let section = adw::ShortcutsSection::new(Some(strings::shortcuts_selection()));
         for (title, accelerator) in selection {
@@ -126,12 +126,13 @@ pub fn shortcuts(edit: bool, triage: bool, delete: bool, select: bool) -> adw::S
     dialog
 }
 
-/// The rows of the section Selection, none for someone who may not select.
-fn selection_keys(select: bool) -> Vec<(&'static str, &'static str)> {
+/// The rows of the section Selection, none for someone who may not select; those of the
+/// details for someone who may edit items.
+fn selection_keys(select: bool, edit: bool) -> Vec<(&'static str, &'static str)> {
     if !select {
         return Vec::new();
     }
-    vec![
+    let mut rows = vec![
         (strings::select(), "space"),
         (
             strings::shortcut_select_range(),
@@ -140,7 +141,12 @@ fn selection_keys(select: bool) -> Vec<(&'static str, &'static str)> {
         (strings::select_all(), "<Control>a"),
         (strings::undo(), "<Control>z"),
         (strings::shortcut_stop_selecting(), "Escape"),
-    ]
+    ];
+    if edit {
+        rows.push((strings::shortcut_selection_details(), "F9"));
+        rows.push((strings::shortcut_selection_tags(), "<Control>t"));
+    }
+    rows
 }
 
 /// A row with a line under its name.
@@ -185,19 +191,21 @@ mod tests {
 
     #[test]
     fn the_keys_of_selecting_are_listed_for_whoever_may_select() {
-        assert!(selection_keys(false).is_empty());
-        let titles: Vec<_> = (selection_keys(true).into_iter())
-            .map(|(title, _)| title)
-            .collect();
-        assert_eq!(
-            titles,
-            [
-                "Select",
-                "Select a Range",
-                "Select All",
-                "Undo",
-                "Stop Selecting"
-            ]
-        );
+        assert!(selection_keys(false, true).is_empty());
+        let titles = |edit| -> Vec<_> {
+            (selection_keys(true, edit).into_iter())
+                .map(|(title, _)| title)
+                .collect()
+        };
+        let mut all = vec![
+            "Select",
+            "Select a Range",
+            "Select All",
+            "Undo",
+            "Stop Selecting",
+        ];
+        assert_eq!(titles(false), all);
+        all.extend(["Details of the Selection", "Add Tags to the Selection"]);
+        assert_eq!(titles(true), all);
     }
 }

@@ -3647,3 +3647,98 @@ pub fn trash_holds_hidden() -> &'static str {
 pub fn empty_the_trash_hidden() -> &'static str {
     "This includes sensitive items, which are hidden."
 }
+
+/// GNOME the details of a selection, the dimmed line at the top: how many items are selected
+pub fn selection_count(count: u64) -> String {
+    if count == 1 {
+        format!("{count} item selected")
+    } else {
+        format!("{count} items selected")
+    }
+}
+
+/// GNOME the details of a selection, the placeholder of the entry that takes a tag off every selected item
+pub fn remove_a_tag() -> &'static str {
+    "Remove a tag"
+}
+
+/// GNOME the details of a selection, a status page's title while nothing is selected
+pub fn no_items_selected() -> &'static str {
+    "No Items Selected"
+}
+
+/// GNOME the details of a selection, under "No Items Selected"
+pub fn no_items_selected_body() -> &'static str {
+    "Select items to edit their tags"
+}
+
+/// GNOME the details of a selection, a status page's title when more items are picked by hand than one change can take
+pub fn too_many_items_selected() -> &'static str {
+    "Too Many Items Selected"
+}
+
+/// GNOME the details of a selection, under "Too Many Items Selected"; the number is the library's limit
+pub fn too_many_items_selected_body(limit: u64) -> String {
+    format!("Use Select All, or select fewer than {limit}")
+}
+
+/// GNOME action bar, the tooltip of the button that shows and hides the details of the selection, with its key
+pub fn details_of_selection_tooltip() -> &'static str {
+    "Details (F9)"
+}
+
+/// GNOME toast after a tag was added to the selected items: the tag's name, and how many items the library changed
+pub fn tag_added_to_items(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("“{tag}” added to {count} item")
+    } else {
+        format!("“{tag}” added to {count} items")
+    }
+}
+
+/// GNOME toast after a tag was removed from the selected items: the tag's name, and how many items the library changed
+pub fn tag_removed_from_items(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("“{tag}” removed from {count} item")
+    } else {
+        format!("“{tag}” removed from {count} items")
+    }
+}
+
+/// GNOME dialog's heading before a tag is added to more items than can be undone
+pub fn add_tag_to_items_question(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("Add “{tag}” to {count} Item?")
+    } else {
+        format!("Add “{tag}” to {count} Items?")
+    }
+}
+
+/// GNOME dialog's heading before a tag is removed from more items than can be undone
+pub fn remove_tag_from_items_question(tag: &str, count: u64) -> String {
+    if count == 1 {
+        format!("Remove “{tag}” From {count} Item?")
+    } else {
+        format!("Remove “{tag}” From {count} Items?")
+    }
+}
+
+/// GNOME toast: adding a tag to the selected items did not work. The name is the tag's
+pub fn could_not_add_tag_to_selected(tag: &str) -> String {
+    format!("Couldn't add “{tag}” to the selected items")
+}
+
+/// GNOME toast: removing a tag from the selected items did not work. The name is the tag's
+pub fn could_not_remove_tag_from_selected(tag: &str) -> String {
+    format!("Couldn't remove “{tag}” from the selected items")
+}
+
+/// GNOME Keyboard Shortcuts dialog, what F9 does while items are being selected
+pub fn shortcut_selection_details() -> &'static str {
+    "Details of the Selection"
+}
+
+/// GNOME Keyboard Shortcuts dialog, what Ctrl+T does while items are being selected
+pub fn shortcut_selection_tags() -> &'static str {
+    "Add Tags to the Selection"
+}

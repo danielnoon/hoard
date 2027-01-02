@@ -78,7 +78,7 @@ pub struct SelectionToast {
 
 impl SelectionToast {
     /// A toast of `text` with no button, for its usual time.
-    fn plain(text: impl Into<String>) -> SelectionToast {
+    pub(crate) fn plain(text: impl Into<String>) -> SelectionToast {
         SelectionToast {
             text: text.into(),
             button: None,
@@ -224,9 +224,9 @@ fn for_shown(toast: SelectionToast, of_mark: bool, shows: bool) -> SelectionToas
     }
 }
 
-/// What comes before a selection's action is sent.
+/// What comes before a selection's action, or an edit of it, is sent.
 #[derive(Debug, PartialEq)]
-enum First {
+pub(crate) enum First {
     /// Too many items picked by hand: nothing is sent.
     Refuse,
     Ask(Question, adw::ResponseAppearance),
@@ -462,8 +462,7 @@ impl SelectionActions {
         });
     }
 
-    /// Shows `said` in place of the toast before; `pressed` is what its button does, and
-    /// Ctrl+Z too when `keys`. `of_mark` is whether it is of a mark or an unmark.
+    /// [`say`] of one of this window's selection toasts.
     fn say(
         &self,
         said: SelectionToast,
@@ -471,23 +470,35 @@ impl SelectionActions {
         keys: bool,
         pressed: impl Fn() + 'static,
     ) -> adw::Toast {
-        let said = for_shown(said, of_mark, self.states.shows_sensitive());
-        let keys = keys && said.button.is_some();
-        let mark_button = of_mark && said.button.is_some();
-        let toast = item_states::toast(&said.text);
-        if said.stays {
-            toast.set_timeout(0);
-        }
-        if let Some(label) = said.button {
-            toast.set_button_label(Some(label));
-            toast.connect_button_clicked(move |_| pressed());
-        }
-        self.states.show(toast.clone(), None, keys);
-        if mark_button {
-            self.states.note_mark_button();
-        }
-        toast
+        say(&self.states, said, of_mark, keys, pressed)
     }
+}
+
+/// Shows `said` in place of the toast before; `pressed` is what its button does, and
+/// Ctrl+Z too when `keys`. `of_mark` is whether it is of a mark or an unmark.
+pub(crate) fn say(
+    states: &ItemStates,
+    said: SelectionToast,
+    of_mark: bool,
+    keys: bool,
+    pressed: impl Fn() + 'static,
+) -> adw::Toast {
+    let said = for_shown(said, of_mark, states.shows_sensitive());
+    let keys = keys && said.button.is_some();
+    let mark_button = of_mark && said.button.is_some();
+    let toast = item_states::toast(&said.text);
+    if said.stays {
+        toast.set_timeout(0);
+    }
+    if let Some(label) = said.button {
+        toast.set_button_label(Some(label));
+        toast.connect_button_clicked(move |_| pressed());
+    }
+    states.show(toast.clone(), None, keys);
+    if mark_button {
+        states.note_mark_button();
+    }
+    toast
 }
 
 #[cfg(test)]

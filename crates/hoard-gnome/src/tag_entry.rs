@@ -239,6 +239,34 @@ impl TagChips {
     }
 }
 
+/// What entering does in Remove a Tag: the tag of the row chosen, else the one called as
+/// the text, and whether the text is to be emptied. Text that is no tag stays.
+fn enter_remove(
+    row: Option<Row>,
+    text: &str,
+    suggestions: &[Suggestion],
+) -> (Option<(i64, String)>, bool) {
+    let wanted = text.trim().to_lowercase();
+    let chosen = match row {
+        Some(Row::Tag(suggestion)) => Some(suggestion),
+        Some(Row::New) | None => suggestions
+            .iter()
+            .find(|suggestion| is_called(suggestion, &wanted))
+            .cloned(),
+    };
+    let tag = chosen
+        .as_ref()
+        .and_then(tag_of)
+        .map(|(id, name)| (id, name.to_owned()));
+    let clear = tag.is_some();
+    (tag, clear)
+}
+
+/// Whether the suggestions may end in a new tag: never in Remove a Tag.
+fn may_offer(mode: Mode, may_make: bool) -> bool {
+    mode != Mode::Remove && may_make
+}
+
 /// The suggestions without the tags the item carries.
 fn without_carried(suggestions: Vec<Suggestion>, carried: &TagChips) -> Vec<Suggestion> {
     suggestions
@@ -254,6 +282,9 @@ pub enum Mode {
     Options,
     /// The details: the chips are the tags the item carries, and each change is sent.
     Details,
+    /// Remove a Tag, in the details of a selection: no chips, and it takes only a
+    /// suggestion.
+    Remove,
 }
 
 /// A key of the text, which the entry may decide on.
@@ -477,6 +508,8 @@ struct Inner {
     mode: Mode,
     /// In the details: what entering and removing call.
     events: Option<DetailsEvents>,
+    /// In Remove a Tag: what entering a tag calls.
+    on_remove: Option<OnRemove>,
     /// In the details: the tags the chips show, and the item they are of.
     tags: RefCell<Vec<DetailsTag>>,
     target: RefCell<Target>,
@@ -497,6 +530,9 @@ pub struct DetailsEvents {
     pub go_to: Box<dyn Fn(Place, String, Vec<PathStep>)>,
 }
 
+/// Told of a tag entered in Remove a Tag: its id and its name.
+pub type OnRemove = Box<dyn Fn(i64, String)>;
+
 /// The tag entry.
 #[derive(Clone)]
 pub struct TagEntry {
@@ -507,7 +543,7 @@ impl TagEntry {
     /// An entry that suggests with `editor` (made with `TextUnits::Chars`); `may_make` is
     /// whether a name no tag has makes a chip.
     pub fn new(editor: Arc<QueryEditor>, may_make: bool) -> TagEntry {
-        TagEntry::build(editor, may_make, Mode::Options, None)
+        TagEntry::build(editor, may_make, Mode::Options, None, None)
     }
 
     /// An entry for the details: its chips are the tags of an item, set by [`update`]
@@ -517,7 +553,12 @@ impl TagEntry {
         may_make: bool,
         events: DetailsEvents,
     ) -> TagEntry {
-        TagEntry::build(editor, may_make, Mode::Details, Some(events))
+        TagEntry::build(editor, may_make, Mode::Details, Some(events), None)
+    }
+
+    /// An entry that takes a tag off: `remove` is told of the one entered.
+    pub fn new_remove(editor: Arc<QueryEditor>, remove: OnRemove) -> TagEntry {
+        TagEntry::build(editor, false, Mode::Remove, None, Some(remove))
     }
 
     fn build(
@@ -525,6 +566,7 @@ impl TagEntry {
         may_make: bool,
         mode: Mode,
         events: Option<DetailsEvents>,
+        on_remove: Option<OnRemove>,
     ) -> TagEntry {
         let wrap = adw::WrapBox::builder()
             .child_spacing(6)
@@ -539,6 +581,13 @@ impl TagEntry {
             .build();
         wrap.append(&text);
         let root = gtk::Box::builder().css_classes(["hoard-tag-entry"]).build();
+        if mode == Mode::Remove {
+            let icon = gtk::Image::builder()
+                .icon_name("list-remove-symbolic")
+                .margin_end(6)
+                .build();
+            root.append(&icon);
+        }
         root.append(&wrap);
         let spinner = adw::Spinner::builder()
             .valign(gtk::Align::Center)
@@ -577,6 +626,7 @@ impl TagEntry {
             generation: Cell::new(0),
             mode,
             events,
+            on_remove,
             tags: RefCell::new(Vec::new()),
             target: RefCell::default(),
             spinner,
@@ -835,8 +885,10 @@ impl Inner {
     fn commit(self: &Rc<Self>, row: Option<usize>) -> bool {
         let text = self.text.text().to_string();
         let row = row.and_then(|at| self.rows.borrow().get(at).cloned());
-        if self.mode == Mode::Details {
-            return self.commit_details(row, &text);
+        match self.mode {
+            Mode::Details => return self.commit_details(row, &text),
+            Mode::Remove => return self.commit_remove(row, &text),
+            Mode::Options => {}
         }
         let (made, clear) = self.chips.borrow_mut().commit(
             row,
@@ -874,6 +926,25 @@ impl Inner {
         match (entered.send, item, &self.events) {
             (Some(send), Some(item), Some(events)) => {
                 (events.add)(item, send.tag, send.name, send.suggested);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// In Remove a Tag: tells of the tag entered, and empties the text. Whether there was
+    /// one.
+    fn commit_remove(self: &Rc<Self>, row: Option<Row>, text: &str) -> bool {
+        let (tag, clear) = enter_remove(row, text, &self.suggestions.borrow());
+        if clear {
+            self.generation.set(self.generation.get() + 1);
+            self.text.set_text("");
+            self.clear_rows();
+            self.popover.popdown();
+        }
+        match (tag, &self.on_remove) {
+            (Some((id, name)), Some(remove)) => {
+                remove(id, name);
                 true
             }
             _ => false,
@@ -926,7 +997,7 @@ impl Inner {
             &text,
             &suggestions,
             &self.chips.borrow(),
-            self.may_make.get(),
+            may_offer(self.mode, self.may_make.get()),
         );
         let mut rows: Vec<Row> = suggestions.into_iter().map(Row::Tag).collect();
         if new {
@@ -975,8 +1046,12 @@ impl Inner {
             previous = Some(widget.clone().upcast());
             self.shown.borrow_mut().push(widget.upcast());
         }
+        let placeholder = match self.mode {
+            Mode::Remove => strings::remove_a_tag(),
+            Mode::Options | Mode::Details => strings::add_tags_placeholder(),
+        };
         self.text
-            .set_placeholder_text(chips.is_empty().then_some(strings::add_tags_placeholder()));
+            .set_placeholder_text(chips.is_empty().then_some(placeholder));
     }
 
     fn chip(self: &Rc<Self>, index: usize, chip: &Chip) -> gtk::Box {
@@ -1213,6 +1288,33 @@ fn new_row(name: &str) -> gtk::Box {
 mod tests {
     use super::*;
     use hoard_core::query::TextSpan;
+
+    #[test]
+    fn remove_a_tag_takes_only_a_suggestion() {
+        let found = [tag(1, "ink"), tag(2, "inkwell")];
+        let taken = |row, text: &str| enter_remove(row, text, &found);
+        assert_eq!(
+            taken(None, " INK "),
+            (Some((1, "ink".to_owned())), true),
+            "the tag named, once entered the text empties"
+        );
+        assert_eq!(
+            taken(Some(Row::Tag(found[1].clone())), "in"),
+            (Some((2, "inkwell".to_owned())), true)
+        );
+        // Text that is no tag does nothing and stays.
+        assert_eq!(taken(None, "in"), (None, false));
+        assert_eq!(taken(None, ""), (None, false));
+        assert_eq!(enter_remove(None, "ink", &[]), (None, false));
+    }
+
+    #[test]
+    fn remove_a_tag_never_offers_a_new_one() {
+        assert!(!may_offer(Mode::Remove, true));
+        assert!(may_offer(Mode::Details, true));
+        assert!(!may_offer(Mode::Details, false));
+        assert!(may_offer(Mode::Options, true));
+    }
 
     fn tag(id: i64, name: &str) -> Suggestion {
         Suggestion {

@@ -200,6 +200,13 @@ pub fn shown_range(count: u64, columns: u64, row: f64, top: f64, page: f64) -> O
     Some((first, end - first))
 }
 
+/// A grid page's width, and the width it would have with nothing beside it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Widths {
+    pub grid: i32,
+    pub full: i32,
+}
+
 /// A grid as laid out, for the restore of its kept position.
 #[derive(Clone, Copy, Debug)]
 pub struct Laid {
@@ -568,7 +575,10 @@ pub struct GridPage {
     everywhere: gtk::Button,
     size: Cell<TileSize>,
     /// A tile's side as laid out.
-    side: Rc<Cell<i32>>,
+    side: Cell<i32>,
+    /// A tile's side with nothing beside the grid, which the tiles' thumbnails are
+    /// chosen by: the details pane shrinks a tile and changes no thumbnail.
+    full_side: Rc<Cell<i32>>,
     columns: Cell<u32>,
     /// The thumbnails' size the tiles were last filled for.
     thumbnail: Cell<Option<ThumbnailSize>>,
@@ -595,6 +605,13 @@ pub struct GridPage {
     held: Cell<Option<(u64, f64)>>,
     /// The width the grid was last laid out at.
     laid_width: Cell<i32>,
+    /// The width it would have had then with nothing beside it.
+    laid_full: Cell<i32>,
+    /// The rows above the view's top, with the scroll value that says so: what a change
+    /// of the width beside a pane keeps.
+    anchor: Cell<(f64, f64)>,
+    /// The frame clock's layout phase, followed while the page is shown.
+    after_layout: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
     layout_queued: Cell<bool>,
     /// Whether the columns have been worked out from a real width.
     laid_out: Cell<bool>,
@@ -642,13 +659,13 @@ impl GridPage {
         restore: Option<Kept>,
         size: TileSize,
         window: Width,
-        width: i32,
+        width: Widths,
         leaving: Leaving,
         selections: Selections,
         events: PageEvents,
     ) -> Rc<GridPage> {
         let list = GridListModel::new(grid.clone());
-        let side = Rc::new(Cell::new(size.side()));
+        let full_side = Rc::new(Cell::new(size.side()));
         let (watch, mut states) = model::watch(&grid);
         let guard = gtk::Settings::default()
             .map_or(400, |settings| settings.gtk_double_click_time())
@@ -696,7 +713,7 @@ impl GridPage {
                 .model(&selection)
                 .factory(&tile::factory(
                     loader.clone(),
-                    side.clone(),
+                    full_side.clone(),
                     dimming.clone(),
                     selecting.clone(),
                     tile_events,
@@ -853,7 +870,8 @@ impl GridPage {
                 no_matches,
                 everywhere,
                 size: Cell::new(size),
-                side: side.clone(),
+                side: Cell::new(size.side()),
+                full_side: full_side.clone(),
                 columns: Cell::new(1),
                 thumbnail: Cell::new(None),
                 status: RefCell::new(GridStatus::Loading),
@@ -870,6 +888,9 @@ impl GridPage {
                 sizing: Cell::new(false),
                 held: Cell::new(None),
                 laid_width: Cell::new(0),
+                laid_full: Cell::new(0),
+                anchor: Cell::new((0.0, 0.0)),
+                after_layout: RefCell::new(None),
                 layout_queued: Cell::new(false),
                 laid_out: Cell::new(false),
                 guarded_until: Instant::now() + Duration::from_millis(guard),
@@ -1050,7 +1071,16 @@ impl GridPage {
             let page = weak.clone();
             move |_| {
                 if let Some(page) = page.upgrade() {
+                    page.follow_layout();
                     page.queue_layout();
+                }
+            }
+        });
+        page.scrolled.connect_unmap({
+            let page = weak.clone();
+            move |_| {
+                if let Some(page) = page.upgrade() {
+                    page.unfollow_layout();
                 }
             }
         });
@@ -1086,6 +1116,7 @@ impl GridPage {
                         let held = layout::still_held(page.held.get(), adjustment.value());
                         page.held.set(held);
                     }
+                    page.note_anchor();
                     // Back at the top with the pill shown, the place is read again
                     // quietly and the pill goes.
                     if adjustment.value() <= 0.0
@@ -1114,14 +1145,19 @@ impl GridPage {
                 page.take(state);
             }
         });
-        page.lay_out_at(width);
+        page.lay_out_at(width.grid, width.full);
         page.draw();
         page
     }
 
-    /// The width the page is laid out for; 0 before its first allocation.
-    pub fn width(&self) -> i32 {
-        self.scrolled.width()
+    /// The widths the page is laid out for; 0 before its first allocation.
+    pub fn width(&self) -> Widths {
+        let grid = self.scrolled.width();
+        // The details' split view, which keeps its width as their pane comes and goes.
+        let full = (self.scrolled)
+            .ancestor(adw::OverlaySplitView::static_type())
+            .map_or(grid, |split| split.width().max(grid));
+        Widths { grid, full }
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -2041,21 +2077,99 @@ impl GridPage {
 
     /// The columns, margins and tile side for the present width.
     fn lay_out(self: &Rc<Self>) {
-        self.lay_out_at(self.scrolled.width());
+        let Widths { grid, full } = self.width();
+        self.lay_out_at(grid, full);
     }
 
-    /// The same for `width`, none if it is not above 0.
-    fn lay_out_at(self: &Rc<Self>, width: i32) {
+    /// Lays the grid out as soon as a frame's layout has given it another width, ahead of
+    /// the frame's drawing: the pane beside it slides, and every step keeps the rows.
+    fn follow_layout(self: &Rc<Self>) {
+        self.unfollow_layout();
+        let Some(clock) = self.scrolled.frame_clock() else {
+            return;
+        };
+        let page = Rc::downgrade(self);
+        let handler = clock.connect_closure(
+            "layout",
+            // After GTK's own layout, which has given the grid its width.
+            true,
+            glib::closure_local!(move |_: gdk::FrameClock| {
+                if let Some(page) = page.upgrade()
+                    && page.scrolled.width() != page.laid_width.get()
+                {
+                    page.lay_out();
+                }
+            }),
+        );
+        *self.after_layout.borrow_mut() = Some((clock, handler));
+    }
+
+    fn unfollow_layout(&self) {
+        if let Some((clock, handler)) = self.after_layout.take() {
+            clock.disconnect(handler);
+        }
+    }
+
+    /// The grid's rows.
+    fn rows(&self) -> u64 {
+        u64::from(self.list.spaced().n_items()).div_ceil(u64::from(self.columns.get().max(1)))
+    }
+
+    /// Takes the scroll position for the one to keep, unless it is the one last set to
+    /// keep it, or GTK's own while the width it is laid out for is another.
+    fn note_anchor(&self) {
+        let adjustment = self.scrolled.vadjustment();
+        let value = adjustment.value();
+        // The view sets whole pixels: less than one apart is the value last set.
+        if self.scrolled.width() == self.laid_width.get()
+            && (value - self.anchor.get().1).abs() >= 1.0
+        {
+            self.take_anchor();
+        }
+    }
+
+    /// Takes the position the view stands at for the one to keep.
+    fn take_anchor(&self) {
+        let adjustment = self.scrolled.vadjustment();
+        let value = adjustment.value();
+        let above = layout::rows_above(value, adjustment.upper(), self.rows());
+        self.anchor.set((above, value));
+    }
+
+    /// Scrolls so that the row at the top stays there, by the same part of it.
+    fn keep_anchor(&self) {
+        let adjustment = self.scrolled.vadjustment();
+        let above = self.anchor.get().0;
+        let value = layout::scroll_to_rows(
+            above,
+            adjustment.upper(),
+            adjustment.page_size(),
+            self.rows(),
+        );
+        // A whole pixel, as the view would cut it to one.
+        let value = value.round();
+        // Noted before it is set, so that the change it makes is not taken for another.
+        self.anchor.set((above, value));
+        adjustment.set_value(value);
+    }
+
+    /// The same for a grid `width` wide that is `full` wide with nothing beside it, none
+    /// if `width` is not above 0.
+    fn lay_out_at(self: &Rc<Self>, width: i32, full: i32) {
         if width <= 0 {
             return;
         }
         let was = self.laid_width.replace(width);
+        let was_full = self.laid_full.replace(full);
         self.held
             .set(layout::held_at_width(self.held.get(), was, width));
         let scale = gtk::Settings::default().map_or(1.0, |settings| text_scale(&settings));
-        let margin = layout::margin(width, scale);
-        let inside = width - 2 * margin;
-        let columns = layout::columns(inside, self.size.get());
+        let fit = layout::fit(width, full, self.size.get(), scale);
+        let (margin, columns) = (fit.margin, fit.columns);
+        // Whether the width changed and left the rows as they were, and whether that was
+        // only what is beside the grid coming, going or moving.
+        let same_rows = was != width && self.columns.get() == columns;
+        let slid = same_rows && was_full == full;
         let narrow = margin < layout::margin(i32::MAX, scale);
         if narrow {
             self.view.add_css_class("narrow");
@@ -2063,15 +2177,15 @@ impl GridPage {
             self.view.remove_css_class("narrow");
         }
         self.row.set_narrow(narrow);
-        let side = (inside + GAP) / columns.max(1) as i32 - GAP;
-        self.side.set(side);
+        self.side.set(fit.side);
+        self.full_side.set(fit.full_side);
         // The fillers after the folder tiles follow the columns.
         self.list.set_columns(columns);
         if self.columns.replace(columns) != columns || self.view.max_columns() != columns {
             self.view.set_max_columns(columns);
         }
         // The bound tiles change to the thumbnails of the new size.
-        let thumbnail = layout::thumbnail_for(side, self.view.scale_factor());
+        let thumbnail = layout::thumbnail_for(fit.full_side, self.view.scale_factor());
         if self
             .thumbnail
             .replace(Some(thumbnail))
@@ -2081,6 +2195,15 @@ impl GridPage {
         }
         self.laid_out.set(true);
         self.scrolled.set_opacity(1.0);
+        if self.scroll_to.get().is_none() {
+            if slid {
+                self.keep_anchor();
+            } else if same_rows {
+                // The window's own change of width, where GTK has placed the view: the
+                // change of value it made was passed over.
+                self.take_anchor();
+            }
+        }
         self.queue_scroll();
         self.show_shown();
     }
@@ -2177,6 +2300,7 @@ impl GridPage {
 
 impl Drop for GridPage {
     fn drop(&mut self) {
+        self.unfollow_layout();
         self.menu.unparent();
         self.grid.unwatch(self.watch);
         if let Some(timer) = self.counting.borrow_mut().take() {

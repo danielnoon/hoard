@@ -84,6 +84,51 @@ pub fn columns(grid_width: i32, size: TileSize) -> u32 {
     (room + per - 1) as u32 / per as u32
 }
 
+/// A grid as laid out in its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fit {
+    pub margin: i32,
+    pub columns: u32,
+    /// A tile's side as drawn.
+    pub side: i32,
+    /// A tile's side were the grid as wide as `full`: what its thumbnail is chosen by.
+    pub full_side: i32,
+}
+
+/// The layout of a grid `width` wide that is `full` wide with nothing beside it: the
+/// margin and the columns are those of `full`, so that the details pane shrinks the
+/// tiles and moves none to another row or column.
+pub fn fit(width: i32, full: i32, size: TileSize, text_scale: f64) -> Fit {
+    let full = full.max(width);
+    let margin = margin(full, text_scale);
+    let columns = columns(full - 2 * margin, size);
+    let side = |width: i32| ((width - 2 * margin + GAP) / columns as i32 - GAP).max(1);
+    Fit {
+        margin,
+        columns,
+        side: side(width),
+        full_side: side(full),
+    }
+}
+
+/// How many rows are above the view's top, of a grid of `rows` rows scrolled to `value`
+/// of `upper`: by the view's own height, which a row's whole pixels do not add up to.
+pub fn rows_above(value: f64, upper: f64, rows: u64) -> f64 {
+    if upper <= 0.0 {
+        return 0.0;
+    }
+    value * rows as f64 / upper
+}
+
+/// The scroll value that puts `above` rows over the view's top, as far as a grid `upper`
+/// high seen through `page` reaches.
+pub fn scroll_to_rows(above: f64, upper: f64, page: f64, rows: u64) -> f64 {
+    if rows == 0 {
+        return 0.0;
+    }
+    (above * upper / rows as f64).min(upper - page).max(0.0)
+}
+
 /// The tile a change of size keeps in view, in the core's positions. `held` is the one a
 /// change of size last scrolled to, with the view's scroll value there: it stays the one
 /// until the person has scrolled, so that steps one way and back cannot drift by a row.
@@ -275,6 +320,71 @@ mod tests {
         assert_eq!(row(620), [5, 3, 3, 2]);
         assert_eq!(row(1200), [7, 5, 4, 3]);
         assert_eq!(row(3440), [23, 16, 12, 8]);
+    }
+
+    #[test]
+    fn the_details_beside_the_grid_shrink_its_tiles_and_move_none() {
+        // At 1200 the sidebar takes 280 of it, and the details 320 of the rest.
+        let (full, beside) = (920, 600);
+        let medium = fit(full, full, TileSize::Medium, 1.0);
+        assert_eq!(
+            medium,
+            Fit {
+                margin: 18,
+                columns: 5,
+                side: 167,
+                full_side: 167
+            }
+        );
+        let shrunk = fit(beside, full, TileSize::Medium, 1.0);
+        assert_eq!(
+            shrunk,
+            Fit {
+                margin: 18,
+                columns: 5,
+                side: 103,
+                full_side: 167
+            }
+        );
+        // Every width of the slide, and every size.
+        for size in SIZES {
+            let columns = fit(full, full, size, 1.0).columns;
+            for width in beside..=full {
+                let fit = fit(width, full, size, 1.0);
+                assert_eq!(fit.columns, columns, "{width} {size:?}");
+                assert_eq!(fit.margin, 18, "{width} {size:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_grid_with_nothing_beside_it_is_laid_out_as_before() {
+        for size in SIZES {
+            for width in [360, 499, 500, 920, 3160] {
+                let margin = margin(width, 1.0);
+                let n = columns(width - 2 * margin, size);
+                let side = (width - 2 * margin + GAP) / n as i32 - GAP;
+                let fit = fit(width, width, size, 1.0);
+                assert_eq!((fit.margin, fit.columns), (margin, n), "{width} {size:?}");
+                assert_eq!((fit.side, fit.full_side), (side, side), "{width} {size:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_row_at_the_top_stays_by_the_same_part_of_it() {
+        // 100 rows of 180, scrolled a quarter into the 21st.
+        let above = rows_above(3645.0, 18_000.0, 100);
+        assert_eq!(above, 20.25);
+        // The rows shrink to 116.
+        assert_eq!(scroll_to_rows(above, 11_600.0, 600.0, 100), 2349.0);
+        assert_eq!(scroll_to_rows(above, 18_000.0, 600.0, 100), 3645.0);
+        // At the end, as far as the grid reaches.
+        assert_eq!(scroll_to_rows(99.0, 11_600.0, 600.0, 100), 11_000.0);
+        // A grid that fits, or has nothing.
+        assert_eq!(scroll_to_rows(2.0, 500.0, 600.0, 4), 0.0);
+        assert_eq!(rows_above(0.0, 0.0, 0), 0.0);
+        assert_eq!(scroll_to_rows(0.0, 0.0, 600.0, 0), 0.0);
     }
 
     #[test]

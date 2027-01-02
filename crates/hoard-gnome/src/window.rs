@@ -25,7 +25,7 @@ use crate::grid::layout::TileSize;
 use crate::grid::order::{self, DirectionRow};
 use crate::grid::place_row::detach;
 use crate::grid::thumbnails::Thumbnails;
-use crate::grid::view::{GridPage, Kept, PageEvents, utc_offset_minutes};
+use crate::grid::view::{GridPage, Kept, PageEvents, Widths, utc_offset_minutes};
 use crate::grid::view_options::ViewOptions;
 use crate::item_actions::{ItemActions, Target, Verb};
 use crate::item_states::{
@@ -376,7 +376,7 @@ impl Content {
         self: &Rc<Self>,
         model: Arc<GridModel>,
         kept: Option<Kept>,
-        width: i32,
+        width: Widths,
     ) -> Option<Rc<GridPage>> {
         let (_, loader) = self.maker.borrow().clone()?;
         let weak = Rc::downgrade(self);
@@ -603,7 +603,7 @@ impl Content {
         self.title.set_title(&Self::title_of(&location));
         self.cancel_delay();
         self.waiting.borrow_mut().take();
-        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
+        let width = (self.grid.borrow().as_ref()).map_or_else(Widths::default, |page| page.width());
         self.drop_page();
         self.grid_bin.set_child(None::<&gtk::Widget>);
         let place = location.place;
@@ -1853,7 +1853,7 @@ impl Content {
             eprintln!("hoard-gnome: could not set the search: {error}");
             return;
         }
-        let width = self.grid.borrow().as_ref().map_or(0, |page| page.width());
+        let width = (self.grid.borrow().as_ref()).map_or_else(Widths::default, |page| page.width());
         let Some(page) = self.make_page(model, None, width) else {
             return;
         };

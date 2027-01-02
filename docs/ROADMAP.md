@@ -846,7 +846,7 @@ the owner about the dependencies it adds.
   new one for a server it starts again. Its tests run the real server in the `windows`
   job. Its plan settles what it shares with the GNOME app's `supervisor.rs`. Large for
   a process's lifetime under concurrency and the check of whose pipe was reached.
-- [ ] `windows-token-store` (large; after `windows-supervisor`): the core's
+- [x] `windows-token-store` (large; after `windows-supervisor`): the core's
   `SecretStore` over Windows Credential Manager, one generic credential per paired
   library, kept on that PC only
   ([windows.md](design/windows.md#tokens),

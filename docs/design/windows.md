@@ -426,8 +426,9 @@ it yet.
   version 2 can go on holding it.
 - A sign-in over the network may have no Credential Manager: over the virtual machine's SSH
   every call failed with `ERROR_NO_SUCH_LOGON_SESSION` (2027-01-02,
-  [tooling.md](tooling.md#the-windows-virtual-machine)). The tests therefore run in CI's
-  `windows` job, under names of their own, never the app's.
+  [tooling.md](tooling.md#the-windows-virtual-machine)). CI's runner has one: the tests write,
+  read and remove entries there, in the `windows` job, under names of their own, never the
+  app's (first run 2027-01-02).
 - The persistence is local. The Rust keyring store for Windows defaults to one that
   roams in a domain profile, and `PasswordVault` roams with the Microsoft account: a
   device token must do neither.
@@ -644,7 +645,7 @@ the GNOME app follows alongside Android's, in M4.
 |---|---|
 | How the core is made from C#, what `hoard-windows` exports, and whether every shape exported generates and runs | `spike-windows-bindings` |
 | Whether `ItemsView` holds 100,000 items, the cost of pictures decoded in Rust, how pixels reach the interface and what bounds the caches | `spike-windows-grid` |
-| Whether dav1d builds for MSVC; whether CI's runner has a Credential Manager to test against | `windows-pictures`, `windows-token-store` |
+| Whether dav1d builds for MSVC | `windows-pictures` |
 | How the app asks whether a graphics card decodes AV1; that a damaged file's early end is told from a seek near the end; whether the player and the server share one FFmpeg, of the 8.1 series | The first slice that plays a video |
 | Whether the Store certifies the app; where a packaged app's files land; which firewall profiles; whether a running app is updated; how a CI build reaches a test machine | `spike-windows-package`; the firewall's profiles are then the owner's |
 | What happens when the app and a library are of different versions: the Store updates a friend's app on its own schedule and cannot go back, and a library it hosts is migrated by whatever the Store installs | Not scheduled; before the first release to friends |

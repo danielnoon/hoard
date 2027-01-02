@@ -154,6 +154,8 @@ pub struct Watched {
     /// The phase, and the count of its changes, from 1.
     phase: Mutex<(Phase, u64)>,
     listeners: Listeners<dyn WatchedListener>,
+    /// Held through a round of calls: one at a time, as the core's one notifier makes them.
+    telling: Mutex<()>,
 }
 
 #[uniffi::export]
@@ -164,6 +166,7 @@ impl Watched {
             core,
             phase: Mutex::new((Phase::Starting, 1)),
             listeners: Listeners::default(),
+            telling: Mutex::default(),
         })
     }
 
@@ -201,6 +204,7 @@ impl Watched {
     /// Tells the listeners from a thread of Rust's, as the core does.
     fn tell(self: Arc<Self>) {
         std::thread::spawn(move || {
+            let _one = self.telling.lock().expect("telling lock");
             let version = self.phase.lock().expect("phase lock").1;
             let state = self.state();
             self.listeners

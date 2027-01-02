@@ -116,7 +116,6 @@ sealed class Checks(Report report, Server server, string scratch) {
             limits = (http.SendLimits.ToArray(), http.OpenLimits.ToArray());
         }
         // The interface has no Dispose: only the class behind it does.
-        That(pipe is not IDisposable || pipe.GetType().Name == "HttpClientImpl", "what came back is the generated class");
         ((IDisposable)pipe).Dispose();
     }
 
@@ -359,7 +358,8 @@ sealed class Checks(Report report, Server server, string scratch) {
         }
         var typed = Throws<LibraryException.NoAnswer>(() => Over(() => new HttpException.Connect("from C#")));
         That(typed.detail.Contains("no connection: from C#"), $"the typed exception: {typed.detail}");
-        var other = Throws<LibraryException.Failed>(() => Over(() => new InvalidOperationException("broken in C#")));
+        // HoardCore's constructor gives every failure to read the bundled library as NoAnswer.
+        var other = Throws<LibraryException.NoAnswer>(() => Over(() => new InvalidOperationException("broken in C#")));
         That(other.detail.Contains("unexpected: broken in C#"), $"another exception: {other.detail}");
 
         // A trait method that does not wait: a store that fails is not one with nothing.

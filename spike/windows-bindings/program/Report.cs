@@ -8,7 +8,15 @@ sealed class Report {
     public int Failed { get; private set; }
     public int Passed { get; private set; }
 
-    public void Note(string text) => Console.WriteLine($"     {text}");
+    readonly List<string> notes = [];
+
+    /// Printed under the check's line, or the names'.
+    public void Note(string text) => notes.Add(text);
+
+    public void PrintNotes() {
+        foreach (var note in notes) Console.WriteLine($"     {note}");
+        notes.Clear();
+    }
 
     public async Task Check(string name, Func<Task> body) {
         try {
@@ -18,8 +26,9 @@ sealed class Report {
         } catch (Exception error) {
             Failed++;
             Console.WriteLine($"FAIL {name}: {error.GetType().FullName}: {error.Message}");
-            Console.WriteLine(error.StackTrace);
+            Note(error.ToString());
         }
+        PrintNotes();
     }
 
     public static void That(bool holds, string what) {

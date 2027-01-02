@@ -98,7 +98,7 @@ sealed class Checks(Report report, Server server, string scratch) {
         var pipe = HoardWindowsSpikeMethods.PipeClient(server.Pipe);
         var http = new WrappedHttp(pipe);
         using (var core = await Opened(() => new HoardCore(http, secrets, Store("store-csharp"), http))) {
-            Same(Core.State().Libraries[0], core.State().Libraries[0] with { Addresses = Core.State().Libraries[0].Addresses }, "the library");
+            Same(Core.State().Libraries[0], core.State().Libraries[0], "the library");
             using var grid = core.Grid(new Place.All(), 0, TextUnits.Utf16);
             var heard = new GridHeard();
             var id = grid.Watch(heard);
@@ -258,10 +258,9 @@ sealed class Checks(Report report, Server server, string scratch) {
         Same<Place>(place, state.Place, "the place, an enum with data");
         Same("Spike", state.Name, "the collection's name");
         Same(ShellCollectionKind.Regular, state.CollectionKind, "a plain enum in an option");
-        Same<GridStatus>(new GridStatus.Empty(EmptyKindOf("Place")), state.Status, "an enum with data in an enum with data");
+        Same<GridStatus>(new GridStatus.Empty(new EmptyKind.Place()), state.Status, "an enum with data in an enum with data");
         grid.SetOrder(new GridOrder.Field("title", true));
         await heard.Next(s => s.Order == new GridOrder.Field("title", true), "the order, given and told back");
-        static EmptyKind EmptyKindOf(string _) => new EmptyKind.Place();
     }
 
     async Task Bytes() {

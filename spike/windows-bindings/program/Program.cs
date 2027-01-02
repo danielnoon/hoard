@@ -14,7 +14,9 @@ using (var server = new Server(args[0], Path.Combine(scratch, "library"))) {
         Report.Same(0, await server.Stop(), "the server's status");
     });
 }
+Console.WriteLine("NAMES");
 Names.Print(report);
+report.PrintNotes();
 Console.WriteLine($"{report.Passed} passed, {report.Failed} failed");
 // run.ps1 times the exit from this line.
 Console.WriteLine("LAST CHECK DONE");

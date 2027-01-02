@@ -880,7 +880,9 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   While the page is shown a handler after the frame clock's `layout` phase lays it out
   again in the same frame when the grid's width changed, and when only the details did
   that it sets the scroll so that the row at the top stays by the same part of it
-  (`keep_anchor`). The grid's margin is CSS padding on the
+  (`keep_anchor`), or so that a
+  tile the focus was put on meanwhile is in view, and it stops a fling as the details
+  begin to slide. The grid's margin is CSS padding on the
   grid view, 12 px under a 500 px wide content and 18 px otherwise, and the gaps are its
   `border-spacing`, 12 px everywhere. They are not a margin of the tiles', which a rubber
   band begun in a gap would touch; the breakpoint

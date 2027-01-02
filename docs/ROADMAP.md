@@ -240,7 +240,7 @@ slice of its track above, but the last three, which are the track
   change, and the edits over a selection with their undo
   ([core.md](design/core.md#a-selection)). Large for a read that must not answer for a
   selection that has changed since.
-- [ ] `gnome-selection-details` (medium; after `gnome-sensitive` and
+- [x] `gnome-selection-details` (medium; after `gnome-sensitive` and
   `vm-selection-edits`): the details of a selection, as the pane beside the grid and as
   the sheet, with its tags, added to and removed from every selected item, and their
   toasts and Undo. Measures issue #442.

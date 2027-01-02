@@ -255,7 +255,7 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
 | 3440 sp, sidebar shown | 23 | 16 | 12 | 8 |
 
 - **Thumbnails:** a 256 px texture while the tile is at most 256 device pixels, a
-  512 px one above that: extra large tiles, and every size but small on a display
+  512 px one above that, by its size without the details of a selection beside it: extra large tiles, and every size but small on a display
   scaled to 200% ([gnome.md](gnome.md#grid), [tile-sizes](mockups/gnome/tile-sizes.png)
   (2)). A resize or a change of scale that crosses 256 device pixels has the tiles on
   screen change to the other size.
@@ -269,7 +269,9 @@ A `GtkGridView` in a `GtkScrolledWindow`, built as [gnome.md](gnome.md#grid) say
   ([selection-sensitive](mockups/gnome/selection-sensitive.png) (1);
   [Marking sensitive](#marking-sensitive)).
 - **Folder tiles** ([collection](mockups/gnome/collection.png) (3)): the same square,
-  with the collection's or tag's icon, its name on one line and "86 items" beneath.
+  with the collection's or tag's icon, its name on one line and "86 items" beneath. In a
+  tile too small for all three, as small tiles are beside the details of a selection,
+  the icon is smaller and the count is left out (owner, 2027-01-02).
   They come first, and the items begin on a new row: the grid's list holds empty
   filler positions after the folder tiles to the end of their row, which draw
   nothing, take no pointer and are not focusable, and change with the columns (owner,

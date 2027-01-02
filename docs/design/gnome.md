@@ -872,7 +872,15 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   columns that keep a tile at or under the chosen size
   ([gnome-screens.md](gnome-screens.md#tiles), `grid/layout.rs`), and `min-columns` is 1.
   The width is read in an idle after the horizontal adjustment's page size changes, so
-  the property is not set during an allocation. The grid's margin is CSS padding on the
+  the property is not set during an allocation. Beside the details of a selection the
+  columns and the margin are those of the width without them, the details'
+  `AdwOverlaySplitView`'s, and only the tiles' side is of the width that is left
+  (`layout::fit`, [decision
+  0216](../decisions/0216-the-details-of-a-selection-shrink-the-grid-and-move-no-tile.md)).
+  While the page is shown a handler after the frame clock's `layout` phase lays it out
+  again in the same frame when the grid's width changed, and when only the details did
+  that it sets the scroll so that the row at the top stays by the same part of it
+  (`keep_anchor`). The grid's margin is CSS padding on the
   grid view, 12 px under a 500 px wide content and 18 px otherwise, and the gaps are its
   `border-spacing`, 12 px everywhere. They are not a margin of the tiles', which a rubber
   band begun in a gap would touch; the breakpoint
@@ -928,7 +936,8 @@ Tags top level (`crates/hoard-gnome/src/grid/`).
   with `gnome-grid`, over the glycin crate and an in-process dav1d).
 - **Texture size.** 256 px textures for grid tiles; 512 px only where tiles are drawn
   larger than 256 device pixels (extra large tiles, or HiDPI), chosen from the tile's
-  side as laid out and the widget's scale. When a resize or a change of scale changes
+  side without the details of a selection beside it and the widget's scale, so that
+  opening them asks for no thumbnail. When a resize or a change of scale changes
   the choice, the bound tiles are filled again and ask for the other size.
 - **Cache.** Decoded textures are kept by URL in a cache bounded by bytes of decoded
   pixels (width × height × 4), 192 MiB: about 770 textures of 256 px, the least recently

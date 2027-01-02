@@ -146,23 +146,23 @@ The review's fixes are in f974b0d8, pushed; CI run 53228813803 on it passed on e
 copy on 2027-01-02, and decided: the grid as in "Next step"; tags that only some items carry shown in the next track, as
 concept 2 of `tags-of-a-selection.html` (in the session's shared notes folder); #442 closes.
 
+The grid's change is in 32c506d5, pushed, and approved by the owner in the development copy on 2027-01-02. Its own review found no
+high defect; what is fixed of it is in "Next step", and one rare case is an issue.
+
 ## Next step
 
-The implementer's, in `crates/hoard-gnome` alone (the orchestrator writes the documents):
+One round for the implementer, in `crates/hoard-gnome` alone, each point with a test where it is logic, seen to fail first:
 
-1. **The columns are counted for the width the grid has without the pane**, whether the pane is there or not: the width of the
-   details' `AdwOverlaySplitView`, which does not change as the pane slides. The tiles share what width is left, so each
-   keeps its row and column and shrinks, at every step of the slide. In `grid/layout.rs` as a function of the two widths, with its
-   test: at 1200 sp with the sidebar, 5 columns at medium with and without the pane; without the pane everything is as before.
-   In the sheet's place (under 1000 sp) nothing changes, for the sheet takes no width.
-2. **The scroll keeps its place**: the row at the top stays at the top, by the same part of it, when the pane comes and goes, in the
-   middle of a long grid and at its end as far as the grid reaches. Opening and closing it again leaves the grid where it was.
-   Ctrl++ and Ctrl+- still work with the pane open and keep the tile they keep now.
-3. **The folder fillers, the rubber band, the arrow keys and Page Up and Down** go by the same columns as before with the pane open.
-4. **See it** under the nested compositor, with screenshots in `details/shots3/`: before, with and after the pane, at 1200 sp for each of the
-   four sizes, scrolled to the middle of a long grid, and in a tag's place with folder tiles; the small size at 1000 sp,
-   where a tile comes to about 54 px: say whether the mark and the badge still fit. Take frames during the slide: no tile
-   may change its column in any, and no tile may go blank (extra large tiles cross 256 device pixels, where the thumbnail changes).
-   Say how long the frames take with a grid of 100,000 items, if the slide stutters.
+1. **A scroll to the focused tile during the slide stays** (`note_anchor`, `keep_anchor`): Down, Shift+Down or Page Down to a tile off the screen
+   while the pane slides, and the focus going to the grid as the mode ends. GTK does these in the frame's allocation, where the width
+   changes too, so the value is taken for GTK's own and put back. The focused tile is in view when the slide is over.
+2. **A fling still running when the pane comes or goes** is stopped as the slide begins (GTK's deceleration sets an absolute
+   position of its own, in the old rows' height), so that the rows stay.
+3. **Near the top of a grid** opening and closing comes back exactly: GTK can hand the value back 1 px lower, which `note_anchor`
+   takes for a scroll (`>= 1.0`, `grid/view.rs`).
+4. **A folder tile too small for its contents** (owner, 2027-01-02) shows a smaller icon and its name, and no count, so that nothing is cut
+   off, by a function of the tile's drawn side and the text scale in `grid/layout.rs`. Where all of it fits, nothing changes. It changes
+   as the pane slides. Seen at the small size at 1200 and 1000 sp, with and without the pane.
+5. The comment on `side` in `grid/tile.rs` says it is the side without the pane.
 
-Then the orchestrator's: a review of this change alone, CI, the owner's look at the slide, the close-out.
+Then the orchestrator's: CI, the close-out.

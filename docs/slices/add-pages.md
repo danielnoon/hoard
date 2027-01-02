@@ -131,6 +131,26 @@ Steps 1 to 10 are built, tested and described. `reshape` is checked in the handl
 an operation declares one capability or alternatives: its security is `edit_items`, and
 its row in auth.md says it needs `reshape` as well.
 
+Reviewed once, on the extra-large model. Main was merged in after the slice was built.
+What follows is fixed in one round and not reviewed again. Dropped: the sweep giving an
+item its `thumbnails` again at each start while it waits for an added page (finished jobs
+leave no row to tell by, and the job finds them made).
+
 ## Next step
 
-The review, then CI on the pushed head.
+1. Becoming ready is not an edit (data-model.md, "State"): pages that join a processing
+   item as it becomes ready leave its changed date and changed by as they are. Only a
+   joining to a ready item sets them. Test first, and say so in server.md, "Pages".
+2. `thumbnails::unless_gone` asks only whether the item, or the added page, exists, as it
+   did before, rather than reading every page.
+3. `GET /api/items/{id}/pages/{page}` of an unknown page of a known item says that there is
+   no such page, not no such item, in its message. Its code stays `not_found`.
+4. Two requests at once that together would take one item past `ITEM_PAGES`: a test that
+   one is refused with its uploads kept, and the other's pages are added.
+5. server.md, stale: the `probe` bullet (failing for good refuses the item's own pages and
+   goes on when an added one is left); `refuse_pages` "while the item is processing"; the
+   `thumbnails` bullet (the item's own job leaves pending pages out); "Ready" and the
+   events table (the notice, and an `item_refused`, name the device of the job that ended
+   last, which is the adder's when an added page's did); "does nothing once the page has
+   joined", true of `convert` only. And that a processing item left with pending pages
+   alone answers no pages until it is ready.

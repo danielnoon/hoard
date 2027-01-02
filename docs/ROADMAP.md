@@ -793,7 +793,7 @@ screens' design, was approved on 2026-12-24.
 - [x] `spike-windows-playback` (medium): one file of every video and audio format in the
   set through FFmpegInteropX and a stream of the spike's own, with LibVLCSharp tried if
   it fails. It needs no bindings and no Hoard server.
-- [ ] `spike-windows-bindings` (large; after `core-on-windows`): C#
+- [x] `spike-windows-bindings` (large; after `core-on-windows`): C#
   bindings generated on CI's Windows runner and driven from a console program against
   the server. It generates from `uniffi-bindgen-cs`'s unreleased upgrade to the pinned
   UniFFI, at the commit

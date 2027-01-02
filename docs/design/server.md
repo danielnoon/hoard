@@ -329,8 +329,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   read. The
   refused pages are deleted together in a step (`Context::step`), as one of `purge`'s batches
   is: take the store's `Removal`; in one write `items::refuse::refuse_pages` deletes them, while the item is
-  processing, and the `blobs` rows nothing else names (`purge::delete_unnamed`), closes up
-  the positions of the pages left, and keeps
+  processing or the page itself is pending, and the `blobs` rows nothing else names
+  (`purge::delete_unnamed`), closes up the positions of the pages left, and keeps
   a `refused_pages` row for each, `not_media` for a file `ffprobe` refused or that is neither
   and `not_convertible` for a version with no local file; remove those blobs' files and
   thumbnails (`purge::remove_files`); drop the guard; publish a `page_refused` for each with the
@@ -353,11 +353,13 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   judges, it then publishes `items_changed` with `device: null` when it changed
   anything; for a processing one it publishes nothing of its own (below). The write
   that ends it, when it fails for good (a missing `ffprobe`, its last attempt) and the
-  item is still processing, [refuses](#from-a-file-to-a-ready-item) the item: `items::refuse`
-  deletes it with `not_convertible`, the job answers `item_refused` with its payload's
-  device, enqueues nothing, and leaves the files to reconcile. Otherwise, on success or
-  on failing for good on an item ready or gone, when the item still exists and is
-  processing, it enqueues a `convert` for each page whose default version is
+  item is still processing, [refuses](#from-a-file-to-a-ready-item) the item's own pages
+  (`items::refuse::refuse_chain`) with `not_convertible` and leaves the files to reconcile.
+  With no [added page](#pages) left that is the whole item: the job answers `item_refused`
+  with its payload's device and enqueues nothing. With one left it answers a `page_refused`
+  for each, enqueues nothing either, and the item goes on with the added pages. Otherwise,
+  on success or on failing for good on an item ready or gone, when the item still exists
+  and is processing, it enqueues a `convert` for each page whose default version is
   convertible and not an original (`convert::enqueue_for`, unless a `convert` of the
   item is queued or running already), and when it enqueued none, the item's
   `thumbnails` if it has no `thumbnails` job queued or running
@@ -422,7 +424,8 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
 - **`thumbnails`** (`hoard_server::thumbnails::MakeThumbnails`): one job
   per new item, enqueued by the write that ends its `probe`, or its last `convert`, payload `{item, device}` as
   `probe`'s; concurrency 2, the other settings the defaults. It makes the thumbnails of
-  every page's default version, one job for the item; a page that fails does not stop
+  the default version of every page of the item's own, one job for them all, leaving
+  pending pages out; a page that fails does not stop
   the rest, and the job then fails. Migration `0024-page-thumbnails` enqueues it too
   ([Pages](#pages)). Details under [Derivatives](#derivatives).
 - **Ready** ([decision
@@ -441,27 +444,30 @@ image edit, import, export. How a slice adds one: [adding a job kind](#adding-a-
   enqueues `thumbnails`, so each finds a job pending and
   `thumbnails` is the one that makes the item ready, its first notice carrying the
   device that committed it: that device reloads at once, others read "may have
-  changed". No `items_changed` names a processing item but one that says it was deleted
-  from the Trash ([Events](#events)), so nothing about
-  a tile changes after it appears. Each item's own jobs end and announce it, so a second item sharing
-  a blob whose thumbnails exist is announced as the first was (issue #108). The pages
-  added to it while it was processing have their own jobs (below), which it waits for too,
-  and they join in the write that makes it ready. A job requeued by a stop or a crash
-  leaves the item processing until it ends; an item purged or refused while processing is
-  gone, and its jobs find nothing to set.
+  changed". When pages were added to it meanwhile and the last job to end is one of
+  theirs, the notice, or the `item_refused`, carries the device that added that page. No
+  `items_changed` names a processing item but one that says it was deleted from the Trash
+  ([Events](#events)), so nothing about a tile changes after it appears. Each item's own
+  jobs end and announce it, so a second item sharing a blob whose thumbnails exist is
+  announced as the first was (issue #108). The pages added to it while it was processing
+  have their own jobs (below), which it waits for too, and they join in the write that
+  makes it ready, which is no edit: the changed date and changed by stay. A job requeued
+  by a stop or a crash leaves the item processing until it ends; an item purged or refused
+  while processing is gone, and its jobs find nothing to set.
 - **An added page's jobs** ([decision
   0168](../decisions/0168-a-page-joins-its-item-once-it-is-ready.md)). Each page
   [added to an item](#pages) has a `probe`, a `convert` if its format is outside the set,
   and a `thumbnails` of its own, whatever its item's state. Their payloads carry `added`,
   the page's ID, left out of the item's own jobs' (`json_extract(payload, '$.added')`
   tells them apart, through the same index by item). A job with it works on that page
-  alone, and does nothing once the page has joined or is gone; one without it leaves the
-  pending pages out. The probe judges the page, sets its version's metadata and fills
-  nothing of the item. A failure worth retrying, `ffprobe`'s included, fails the run as
-  any job's does, and the write that ends a `probe` or a `convert` for good refuses the
-  page (`items::refuse::refuse_chain`). Each ends with `items::ready::settle`: for a ready
-  item it lets its pending pages join in order, up to the first that still has a job
-  queued or running. `thumbnails` that fail for good do not keep a page from joining.
+  alone, and does nothing once the page is gone, nor a `convert` once it has joined; one
+  without it leaves the pending pages out. The probe judges the page, sets its version's
+  metadata and fills nothing of the item. A failure worth retrying, `ffprobe`'s included,
+  fails the run as any job's does, and the write that ends a `probe` or a `convert` for
+  good refuses the page (`items::refuse::refuse_chain`). Each ends with
+  `items::ready::settle`: for a ready item it lets its pending pages join in order, up to
+  the first that still has a job queued or running. `thumbnails` that fail for good do not
+  keep a page from joining.
 - **The ready sweep.** `Server::open`, after recovering the jobs, ends in one write
   (`items::ready::sweep`) every processing item that has no queued or running `probe`,
   `convert` or `thumbnails` job: those whose job the runner ended itself (failed at recovery after
@@ -1064,13 +1070,13 @@ measured, and a 10-bit encode's speed is not known.
   - A commit that matched a ready item made no item and is not affected.
   - **The notice** (owner's choice, 2026-12-17, over a field on `items_changed`): an
     `item_refused` event ([Events](#events)) with the item, the reason and the device
-    that committed it, published once the refusing write commits, to the streams a
-    ready notice would reach: every stream, or only those that see sensitive items
-    when the item is sensitive. The reason is `not_media` (the file is not media Hoard
-    takes: `ffprobe` refused it, or it holds no stream that counts, or it is an SVG)
-    or `not_convertible` (the library could not read or convert it: no local file, a
-    `probe` or a `convert` that failed for good or that the runner failed itself, a
-    conversion that failed).
+    that committed it (or that added a page, when that page's job ended last), published
+    once the refusing write commits, to the streams a ready notice would reach: every
+    stream, or only those that see sensitive items when the item is sensitive. The reason
+    is `not_media` (the file is not media Hoard takes: `ffprobe` refused it, or it holds
+    no stream that counts, or it is an SVG) or `not_convertible` (the library could not
+    read or convert it: no local file, a `probe` or a `convert` that failed for good or
+    that the runner failed itself, a conversion that failed).
   - **A missed notice** (owner's choice, 2026-12-17, over no record and over keeping
     it forever): the refusing write keeps a row of the item's ID, the reason, whether
     it was sensitive, whether it was trashed and when (`refused_items`), and `GET /api/items/{id}` answers 410
@@ -2089,8 +2095,9 @@ client knows the constant. [The commit](#the-commit) and adding pages (below) re
   joined, `{"state": "joined"}` for one of the item's pages, and 410 with the reason as its
   code for a refused one, by the rules of a refused item's read: whoever may not see the
   item, or could not have seen the refused one, gets 404, as does anyone for a page the
-  item never had or whose item was deleted for good. That is how a client
-  that missed the notice learns what became of a file.
+  item never had (the message then says no such page, and not no such item, to who sees
+  the item) or whose item was deleted for good. That is how a client that missed the
+  notice learns what became of a file.
 
 **Adding pages to an item.** `POST /api/items/{id}/pages` (`edit_items` and
 `reshape`; operation `add_pages`) takes `{"uploads": […], "time_zone": …}`, as
@@ -2111,18 +2118,21 @@ again in the write (`ingest::check_room`).
   its format is outside the set, `thumbnails`. A page **joins**, at the item's end,
   when the last of its jobs has ended and no page pending before it is still being
   judged ([Ready](#jobs)), so that pages join in the order they were given whichever is
-  ready first. The write that joins it sets the item's changed date and changed by (the
-  user who added it, or nobody when that user is gone) and publishes `items_changed` with
-  the device that added it, one notice for each device when one write joins pages of
-  several. An added page's probe fills none of the item's fields, tags or cover.
+  ready first. The write that joins it to a ready item sets the item's changed date and
+  changed by (the user who added it, or nobody when that user is gone) and publishes
+  `items_changed` with the device that added it, one notice for each device when one write
+  joins pages of several. An added page's probe fills none of the item's fields, tags or
+  cover.
 - A refused page is deleted and announced by `page_refused`, as above; the item is
   not touched.
 - `converting` carries `page` beside `item`, as it does for an item's own pages, and
   counts that page alone.
 - A processing item takes pages the same way: it becomes ready once they are judged too,
-  and they are its pages then. When its own files are all refused, it is made of the
-  added pages that are fine, with no fields from a file (owner's choice, 2027-01-01);
-  it is refused when none is. An item
+  and they are its pages then. Becoming ready is not an edit, so the pages that join by it
+  leave its changed date and changed by as they are. When its own files are all refused,
+  it is made of the added pages that are fine, with no fields from a file (owner's choice,
+  2027-01-01); it is refused when none is. Until it is ready such an item has pending
+  pages alone, and `GET /api/items/{id}` answers it with no pages. An item
   that is gone, that the caller may not see, or that is in the Trash and the caller lacks
   `triage`, is `not_found`; to who may see it there, an item in the Trash takes none
   (`invalid_request`), and one that would pass `ITEM_PAGES`, its pending pages counted,
@@ -3502,8 +3512,8 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
 
   | `type` | Carries |
   |---|---|
-  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection, or of a collection's items, or a merge or a deletion of tags, is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device that committed it, and a page joining an item the one that added it) |
-  | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, the device that committed the item: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
+  | `items_changed` | `items`, the IDs; `many`, left out when false: true, with `items` empty, when a change over a selection, or of a collection's items, or a merge or a deletion of tags, is of more than 500 (`events::MOST_NAMED`; [Many items at once](#many-items-at-once)), and a client then takes every grid of the places named as maybe changed and reads again any item it shows; `places`, the places (`all`, `inbox`, `trash`) they were in before the change or are in after it; `device`, the ID of the device that made it, or null for the server's own work (an item becoming ready names the device of the job that ended last, which is the one that committed it, or the one that added a page when that page's job did; a page joining a ready item names the one that added it) |
+  | `item_refused` | `item`, the ID; `reason`, `not_media` or `not_convertible`; `device`, that of the job that ended last, the device that committed the item or added a page to it: a processing item was [refused](#from-a-file-to-a-ready-item) and deleted, and will never be ready |
   | `page_refused` | `item`, `page`, the IDs; `reason`, `not_media` or `not_convertible`; `device`, the device that added the file: one page of an item was [refused by itself](#pages), and the item goes on without it |
   | `converting` | `item`, `page`, the IDs; `done`, the milliseconds converted; `total`, the item's whole length in milliseconds, or a [pending page](#pages)'s own: a processing item's or a pending page's video or sound is being [converted](#from-a-file-to-a-ready-item), published at most once a second while it converts, live only (below) |
   | `version_refused` (designed, not built) | The same as `page_refused` for a version added to a page, with `version` and the reason `wrong_kind` beside ([Attachments and versions](#attachments-and-versions)) |
@@ -3605,18 +3615,18 @@ last event seen after a reconnect. Built by `event-stream`; the core reads it in
   `POST /api/items` ([Ingest](#ingest)) for an item it found; the `probe` job does so
   with `device: None`, the item's places and its sensitivity as `hidden`, when it
   changed something of a ready item; whichever of an item's `probe` and `thumbnails`
-  jobs makes it ready does so with the device that committed the item ([Jobs](#jobs)),
-  so that device reloads at once and others read "may have changed". The `purge` job publishes once per batch with
-  the device that asked for the emptying or the deletion and places `trash`, its sensitive items in a
-  notice of their own, its processing items named beside the ready ones ([Jobs](#jobs)).
-  `DELETE /api/items/{id}` ([Trash](#trash)) publishes one the same way, naming its item,
-  ready or processing, once its files are removed.
-  A refused item is announced with `events.item_refused(Refusal { item, reason, device,
-  hidden })`, by the `probe` that refuses it once its files are removed, or by the
-  runner after the write that ends a `probe` failed for good, `hidden` its sensitivity;
-  a page refused by itself is announced the same way, with
-  `events.page_refused(PageRefusal { item, page, reason, device, hidden })`, by the `probe`
-  or the runner after a `convert`'s ending write;
+  jobs makes it ready does so with the device its payload names, which committed the item
+  or added a page to it ([Jobs](#jobs)), so that device reloads at once and others read
+  "may have changed". The `purge` job publishes once per batch with the device that asked
+  for the emptying or the deletion and places `trash`, its sensitive items in a notice of
+  their own, its processing items named beside the ready ones ([Jobs](#jobs)). `DELETE
+  /api/items/{id}` ([Trash](#trash)) publishes one the same way, naming its item, ready or
+  processing, once its files are removed. A refused item is announced with
+  `events.item_refused(Refusal { item, reason, device, hidden })`, by the `probe` that
+  refuses it once its files are removed, or by the runner after the write that ends a
+  `probe` failed for good, `hidden` its sensitivity; a page refused by itself is announced
+  the same way, with `events.page_refused(PageRefusal { item, page, reason, device, hidden
+  })`, by the `probe` or the runner after a `convert`'s ending write;
   the ready sweep's refusals are announced to no one. A video's or a sound's `convert`
   publishes its progress with `events.converting(Conversion { item, page, done, total,
   hidden })`, `hidden` the item's sensitivity. `PATCH /api/items/{id}/tags` does so too, when it

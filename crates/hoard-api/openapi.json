@@ -1774,7 +1774,7 @@
         "tags": [
           "items"
         ],
-        "summary": "What became of one page of an item: `pending` while the item is processing, or until a\npage added to an item that exists has joined it; `joined` after that. A page refused in the last 30 days, by itself or with its item, is\ngone (410), with the reason as the code, `not_media` or `not_convertible`. A page the\nitem never had is not found, and so is any page of an item the caller may not see, or\ncould not have seen, by the rules of `/items/{id}`.",
+        "summary": "What became of one page of an item: `pending` while the item is processing, or until a\npage added to an item that exists has joined it; `joined` after that. A page refused in\nthe last 30 days, by itself or with its item, is gone (410), with the reason as the code, `not_media` or `not_convertible`. A page the\nitem never had is not found, and so is any page of an item the caller may not see, or\ncould not have seen, by the rules of `/items/{id}`.",
         "operationId": "page_state",
         "parameters": [
           {
